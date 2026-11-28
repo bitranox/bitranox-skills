@@ -130,7 +130,8 @@ carries a two-tier routing table. How to build one, evaluate its descriptions an
 ## SKILL.md Structure
 
 **Frontmatter (YAML):**
-- Only two fields supported: `name` and `description` (custom fields are stripped by Claude Code)
+- Most skills need only `name` and `description`. Claude Code reads more fields (table below); a
+  key it does not know is ignored, not refused
 - Caps are PER FIELD, not combined: `name` 64 characters, `description` 1024
 - **Over the cap is not refused, and past the harness cut it is silently truncated.** No warning, no
   error, and nothing in the file to see: the SKILL.md still reads perfectly while the injected
@@ -155,6 +156,25 @@ carries a two-tier routing table. How to build one, evaluate its descriptions an
   - Include specific symptoms, situations, and contexts
   - **NEVER summarize the skill's process or workflow** (see CSO section for why)
   - Keep under 500 characters if possible
+
+**The other frontmatter fields.** Add one only for the case its row names. Re-check the list
+against the skills doc (`https://code.claude.com/docs/en/skills.md`) after a Claude Code upgrade:
+
+| Field                               | What it does                                                                              | Use it when                                                                                                                                                       |
+|-------------------------------------|-------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `when_to_use`                       | Appended to the description in the skill listing, inside the same per-entry character cap | Rarely: a router that reads only `description` (this marketplace's prompt router does) never sees it                                                              |
+| `disable-model-invocation: true`    | Takes the skill out of the model's listing; only the user's `/name` starts it             | Only a person starts the skill, and nothing (a hook, a nudge, another skill) tells Claude to invoke it                                                            |
+| `user-invocable: false`             | The skill is not offered as `/name` (default `true`)                                      | Background knowledge nobody types as a command                                                                                                                    |
+| `argument-hint`, `arguments`        | The `/name` argument hint, and names for the skill's argument placeholders                | The skill takes arguments                                                                                                                                         |
+| `allowed-tools`, `disallowed-tools` | Tool permissions while the skill is active                                                | The skill must run a tool without a prompt, or must never run one                                                                                                 |
+| `model`, `effort`                   | Model (`inherit` or an id) and effort while the skill runs                                | The work needs another tier than the session's                                                                                                                    |
+| `context: fork`, `agent`            | Runs the skill in a forked subagent                                                       | A heavy report-style skill; probe first what the fork inherits and whether it can still ask the user                                                              |
+| `paths`                             | Glob list limiting which files activate the skill                                         | A file-type skill; probe whether its description still sits in the listing before a matching file                                                                 |
+| `hooks`                             | Hooks active while the skill is                                                           | A guard while the skill runs; `PreToolUse` and `PermissionRequest` go UNDER `hooks:`, since at the top level the skill loads with no hooks and no `allowed-tools` |
+
+`shell`, `background`, `version`, `metadata` and `fallback` are read too; check the skills doc
+before using one. A skill served over MCP ignores `allowed-tools`, `disallowed-tools`, `hooks`,
+`model`, `effort`, `context`, `agent`, `background`, `shell`, `paths` and `metadata`.
 
 ```markdown
 ---
@@ -273,6 +293,27 @@ repo-specific - see that repo's `CONTRIBUTING.md` (for this marketplace, `skill-
 ### 4. Token Efficiency (Critical)
 
 **Problem:** getting-started and frequently-referenced skills load into EVERY conversation. Every token counts.
+
+**Size a SKILL.md in tokens, and split it past about 10,000.** Words, lines and bytes mislead
+both ways: table padding made one skill read twice its real token count by bytes, and a
+table-heavy skill of 8,487 words loaded 30,797 tokens. Read the cost from Claude Code itself:
+
+```bash
+claude --plugin-dir <plugin dir> plugin details <plugin>   # the working tree, uncommitted edits included
+claude plugin details <plugin>                              # the installed copy
+```
+
+`--plugin-dir` is a global option, so it goes BEFORE `plugin details`. The `on-invoke` column is
+what one invocation of each skill costs; it is an estimate, a little above real request usage
+(10.3k against 9,286 measured), so compare a before and an after with the same command. When an
+edit takes a SKILL.md past about 10,000 on-invoke tokens (the estimate, as printed), split it with
+the recipe under "Trimming or splitting a SKILL.md into reference pages". This token figure
+decides when to split; the word targets below are a writing aim for short process skills.
+
+**Put the must-hold rules in the first 5,000 tokens.** After a compaction Claude Code re-attaches
+only the first 5,000 tokens of each invoked skill (25,000 for all skills together, newest first),
+so a rule further down is gone for the rest of the session. A split serves this too: what stays
+in SKILL.md is what must survive.
 
 **Target word counts (tiered by skill type):**
 - getting-started workflows: <150 words each
@@ -574,7 +615,12 @@ When: Reference material too large for inline
 - extend any test that scans SKILL.md (a skill-vs-CLI check) to the pages, or it stays green while
   no longer covering what moved;
 - probe ROUTING on `opus` and `haiku` (SKILL.md alone: which page would you open?) and add the
-  keywords their gaps name to the routing table; a reading review misses them.
+  keywords their gaps name to the routing table; a reading review misses them;
+- run `skill_decisions.py check <skill>` after the repoints: a ledger anchor is counted over the
+  skill's tracked `.md` files, so `git add` a new page first, or an anchor that moved reads as gone;
+- do not move a table that copies, row for row, an index page shipped beside it: replace it with
+  a list of the names plus a pointer to that page, so each name still routes in one hop and no
+  third copy goes stale. The loss check passes either way, so it will not catch the copy.
 
 ### Bundled scripts, hooks and their tests
 
@@ -1308,7 +1354,8 @@ Deploying untested skills = deploying untested code. It's a violation of quality
 
 **GREEN Phase - Write Minimal Skill:**
 - [ ] Name uses only letters, numbers, hyphens (no parentheses/special chars)
-- [ ] YAML frontmatter with only name and description (`name` <= 64 chars, `description` <= 1024)
+- [ ] YAML frontmatter: `name` and `description`, plus another field only for the case its row
+      in "The other frontmatter fields" names (`name` <= 64 chars, `description` <= 1024)
 - [ ] Description length MEASURED with `len()`, not eyeballed - over the cap is truncated silently,
       not refused, and the lost triggers never reach the router
 - [ ] Description starts with "Use when..." and includes specific triggers/symptoms
@@ -1366,6 +1413,9 @@ Deploying untested skills = deploying untested code. It's a violation of quality
 - [ ] Hub skills: routing table passes coverage check (file -> table) and accuracy check (table -> file) for all columns (both distilled reference and upstream source if tier 2 exists)
 - [ ] Hub skills: if upstream reference documents exist in subdirectories (e.g., `docs/`, `tutorial/`, `api/`), tier 2 table is present and lists every upstream file with concrete API symbols - run `find docs/ tutorial/ api/ -name '*.md'` (adjust paths) and confirm each result has a row in the tier 2 column
 - [ ] Token budget (tiered): `wc -w SKILL.md` body under 500 words for process/technique skills; reference/hub skills may exceed but keep the body a lean index and push detail to reference files
+- [ ] Size in tokens: `claude --plugin-dir <plugin dir> plugin details <plugin>` shows the skill's
+      on-invoke cost under about 10,000 tokens, or it was split; the must-hold rules sit in its
+      first 5,000 tokens
 - [ ] External doc references are INSTALL-REACHABLE (see "Referencing external DOCS"): every `README`/`docs/`/`see ...md` the reader is sent to either ships in the skill dir, is a version-pinned URL, or is install-local `--help`/`help()` - no bare package-local path. Verify: `grep -nE '(docs/|README|see [^ ]*\.md)' SKILL.md | grep -v http` shows only bundled-or-discoverable hits
 
 **Deployment:**
@@ -1396,9 +1446,10 @@ Deploying untested skills = deploying untested code. It's a violation of quality
     that runs the universal procedure with those bindings.
 - [ ] Verify frontmatter parses with a real YAML loader after every edit to it, never by eye:
       `uv run --no-project --with pyyaml python -c 'import sys, yaml; t = open(sys.argv[1], encoding="utf-8").read().split("\n"); print(sorted(yaml.safe_load("\n".join(t[1:t.index("---", 1)]))))' SKILL.md`
-      prints `['description', 'name']`. A `: ` inside the plain-scalar description (`drive C: will
-      not extend`) makes the block invalid YAML while regex readers still recover the value and
-      report nothing; reword it with ` - ` (`drive C will not extend`)
+      prints the field names you set (`['description', 'name']` for most skills). A `: ` inside
+      the plain-scalar description (`drive C: will not extend`) makes the block invalid YAML
+      while regex readers still recover the value and report nothing; reword it with ` - `
+      (`drive C will not extend`)
 - [ ] Check token budget: `wc -w SKILL.md` - target under 500 words for process/technique SKILL.md bodies; reference/hub skills may exceed but should keep the body lean and push detail to reference files
 - [ ] **If the skill ships Python scripts: `tests/` exists, covers every main function, and PASSES** (`uv run --with pytest pytest tests/`). Do not ship with missing or failing tests.
 - [ ] **Security review before any PR/push:** review the full diff for secrets, credentials, private hostnames/IPs, internal paths, PII, and unsafe code (`shell=True` on untrusted input, `eval`/`exec`, command injection, path traversal, unpinned `curl | sh`). Run the `security-review` skill/command on the change. Fix findings before opening the PR.

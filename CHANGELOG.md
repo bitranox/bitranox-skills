@@ -30,6 +30,22 @@ a hole nobody has drawn a line under is one that gets rediscovered and half-fill
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 
+## [11.29.8]
+
+### Changed
+
+- `meta-skill-writer`: a SKILL.md is now sized in tokens, read from
+  `claude --plugin-dir <plugin dir> plugin details <plugin>` (the on-invoke column), and split
+  past about 10,000; must-hold rules go in its first 5,000 tokens, the part Claude Code re-attaches
+  after a compaction. The word targets stay as a writing aim and no longer decide a split.
+- `meta-skill-writer`: the frontmatter section lists the fields Claude Code reads beyond `name` and
+  `description` (`when_to_use`, `disable-model-invocation`, `user-invocable`, `argument-hint`,
+  `arguments`, `allowed-tools`, `disallowed-tools`, `model`, `effort`, `context`, `agent`,
+  `paths`, `hooks`), each with the case it is for. The old "only two fields supported" line is
+  gone.
+- `meta-skill-writer`: the split recipe runs `skill_decisions.py check` after repointing, and
+  replaces a table that copies an index page shipped beside it with a list of names plus a pointer.
+
 ## [11.29.7]
 
 ### Changed
