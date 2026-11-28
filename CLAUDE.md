@@ -70,7 +70,8 @@ does not silently break it. These rules are enforced/encoded by `.gitattributes`
   block code: a script that vanishes or cannot be opened degrades instead.
 
 When a learning here applies beyond this repo (it usually does), it also belongs in the shared
-`skill-writer` skill's "Bundled scripts and hooks: keep them cross-platform" section.
+`meta-skill-writer` skill's `references/bundled-scripts.md` ("Bundled scripts and hooks: keep
+them cross-platform").
 
 ## A skill that also ships from its own tool repo has a twin to keep in sync
 

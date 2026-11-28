@@ -443,7 +443,7 @@ not find, then start a new session. A PowerShell guard hook that must block on f
 in PowerShell).
 
 For cross-platform packaging of a shipped hook script - LF endings, UTF-8, the interpreter probe, the exec bit,
-fail-open discipline - see `bitranox:meta-skill-writer`, section "Bundled scripts and hooks". For auditing hooks
+fail-open discipline - see `bitranox:meta-skill-writer`, `references/bundled-scripts.md`. For auditing hooks
 already installed on a machine, see `bitranox:meta-audit-local-skills-and-hooks`. To edit `settings.json`, use the
 host `update-config` skill rather than hand-editing.
 

@@ -30,6 +30,18 @@ a hole nobody has drawn a line under is one that gets rediscovered and half-fill
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 
+## [11.29.5]
+
+### Changed
+
+- `meta-skill-writer` keeps the procedure in SKILL.md and moves reference detail consulted in one
+  situation into `references/` pages: bundled scripts and hooks, the decision-ledger entry format,
+  probe arms that mislead, the two Iron Law exceptions, the fix-round check script, the skill
+  listing, routing tables and external docs. The text moved verbatim, and the Reference Files table
+  routes to each page. Invoking the skill costs 29.5k tokens instead of 41.0k (claude -p request
+  usage), so more of it survives a compaction; a routing probe on opus and haiku sent ten
+  situations to the right page.
+
 ## [11.29.4] - 2026-11-27
 
 ### Changed

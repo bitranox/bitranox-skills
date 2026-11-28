@@ -25,14 +25,22 @@ You write test cases (pressure scenarios with subagents), watch them fail (basel
 
 ## Reference Files
 
-| Topic                                                                      | File                             |
-|----------------------------------------------------------------------------|----------------------------------|
+| Topic | File |
+|---|---|
 | Testing methodology - pressure scenarios, RED/GREEN/REFACTOR, meta-testing | testing-skills-with-subagents.md |
-| Persuasion principles - authority, commitment, scarcity, social proof      | persuasion-principles.md         |
-| Anthropic official best practices - conciseness, freedom, structure        | anthropic-best-practices.md      |
-| Graphviz conventions - node shapes, edge labels, naming patterns           | graphviz-conventions.dot         |
-| Flowchart rendering - SVG output from dot diagrams                         | render-graphs.js                 |
-| Worked example - full test campaign testing CLAUDE.md variants             | examples/CLAUDE_MD_TESTING.md    |
+| Persuasion principles - authority, commitment, scarcity, social proof | persuasion-principles.md |
+| Anthropic official best practices - conciseness, freedom, structure | anthropic-best-practices.md |
+| Graphviz conventions - node shapes, edge labels, naming patterns | graphviz-conventions.dot |
+| Flowchart rendering - SVG output from dot diagrams | render-graphs.js |
+| Worked example - full test campaign testing CLAUDE.md variants | examples/CLAUDE_MD_TESTING.md |
+| Bundled scripts and hooks - cross-platform (Windows, Git Bash, LF not CRLF, UTF-8, run-python.sh, --hook, exec bit), library preference order, Python sub-skills, decisions in the module docstring, required tests, bare-environment imports (a stdlib fallback when a third-party import raises ModuleNotFoundError) | references/bundled-scripts.md |
+| Decision ledger detail - entry fields, kinds (rule, removed, rejected, void: withdrawing an entry written in error), evidence tiers, origin, picking an anchor, baseline pass, how add counts anchors, old-base worktree with the installed skill_decisions.py | references/decision-ledger.md |
+| Probe arms that mislead - inherited CLAUDE.md cascade and memory (redcheck --corpus-cascade), a "no skill" arm loading the installed skill, guards per arm, arms that tie on the action, untestable description or routing rewrites | references/probe-validity.md |
+| Iron Law exceptions - syntax-only front-matter repair, whitespace-only table re-padding, their conditions | references/iron-law-exceptions.md |
+| Fix-round check script - line width over 100 columns, split code spans, unclosed fences in the added lines, reflowing a paragraph (mdwrap.py) | references/fix-round-checks.md |
+| Skill listing - description truncation (skillListingMaxDescChars), dropped descriptions (skillListingBudgetFraction), reading the skill_listing attachment from a transcript or a hook | references/skill-listing.md |
+| Routing tables for hub skills - upstream doc linking, two-tier tables, building, evaluating and verifying them (coverage check, accuracy check, presence gate) | references/routing-tables.md |
+| External docs - install-reachable references, --help and help() first, default-branch URLs, distilled bundled copies, the verify grep | references/external-docs.md |
 
 Use the Read tool to load referenced files identified as relevant for full details.
 
@@ -115,92 +123,9 @@ Use the Read tool to load referenced files identified as relevant for full detai
 
 Only add this for hub/reference skills with supporting files. Self-contained skills (where everything is in SKILL.md) don't need it - the full body is already loaded when invoked.
 
-**Upstream doc linking:** When hub skills consolidate content from original source documents in subdirectories (e.g., `docs/`, `tutorial/`, `api/`), include a two-tier routing table in SKILL.md:
-1. **Tier 1** - distilled reference files (same directory as SKILL.md)
-2. **Tier 2** - original upstream docs (subdirectory paths for deeper detail)
-
-Don't rely on passive `> Source:` annotations in supporting files - agents treat these as attribution, not as actionable links. The hub must provide an explicit routing table for upstream docs.
-
-```markdown
-## Reference Files
-
-| Topic                                           | Distilled reference | Upstream source (full detail)      |
-|-------------------------------------------------|---------------------|------------------------------------|
-| Core API - Client, Session, request(), stream() | api-reference.md    | docs/api/full-reference.md         |
-| Config - Settings, env vars, pyproject section  | configuration.md    | docs/guides/configuration.md       |
-| Tutorials - quickstart, first app, deployment   | quick-start.md      | tutorial/getting-started/README.md |
-
-Use the Read tool to load a distilled reference first.
-If it lacks the detail you need, load the upstream source.
-```
-
-The upstream table should work as a comprehensive index so an agent can jump straight to the right file for any specific class, function, or method. Each row needs to list the concrete API symbols the file covers, not just a prose summary.
-
-```markdown
-| Topic                                                   | Upstream source |
-|---------------------------------------------------------|-----------------|
-| NO Widgets                                              | docs/widgets.md |
-| OK Widgets - DataTable, Tree, OptionList, Select, Input | docs/widgets.md |
-```
-
-**Building routing tables:** For each supporting file, use `grep -E '^#{2,3} ' filename.md` to extract H2/H3 headings. For tier 1 (distilled reference) rows, list the 3-5 most important headings, class names, or function names as the topic description. If a file covers more than 5 key terms, pick the ones an agent is most likely to search for and add an "etc." or "and more" suffix. For tier 2 (upstream source) rows, list all classes, functions, API endpoints, and key concepts - the upstream column serves as a comprehensive index, so every symbol must be findable through the topic description.
-
-**Evaluating routing descriptions:** For each row in a routing table, ask: given a realistic user query, could Claude pick the right file from the topic description alone? If two rows sound equally plausible for the same query, the descriptions need more differentiation.
-
-Common failures:
-- Topic names too generic ("API", "Config") - Claude can't distinguish files
-- Overlapping scope - two files both sound relevant for the same query
-- Missing subtopics - key content buried inside a file isn't mentioned in the description
-
-Fix: expand topic descriptions to include 2-3 disambiguating subtopics or keywords.
-
-```markdown
-| Topic                                         | Distilled reference |
-|-----------------------------------------------|---------------------|
-| NO API                                        | api-reference.md    |
-| NO Config                                     | configuration.md    |
-| OK Core API - endpoints, auth, rate limits    | api-reference.md    |
-| OK Config - env vars, CLI flags, config files | configuration.md    |
-```
-
-**Verifying routing tables:** After writing a routing table, run two checks to confirm it is both complete and accurate. For two-tier tables, run both checks independently for the distilled reference column and the upstream source column:
-
-1. **Coverage check (file -> table):** For each referenced file, run `grep -E '^#{2,3} ' filename.md` to extract its headings. For each heading or key term, confirm it appears in the routing table's topic description for that file. Missing terms = content agents can't find through the table.
-2. **Accuracy check (table -> file):** For each search term listed in the routing table, run `grep -i "term" filename.md` to confirm the file actually contains it. Mismatches = stale entries that route agents to the wrong file.
-
-A routing table passes when every key term in the file appears in the table (coverage) and every term in the table appears in the file (accuracy). For tier 1 rows with 10+ headings, coverage is sufficient if the top 5 most-queried terms are represented. For tier 2 rows, coverage requires all classes, functions, and API endpoints - no "top 5" shortcut. Both columns must pass independently.
-
-Example:
-
-```markdown
-Referenced file `widgets.md` contains headings: DataTable, Tree, Select, Input, OptionList
-
-OK Coverage check passes - routing table says:
-| Widgets - DataTable, Tree, OptionList, Select, Input | widgets.md |
-
-NO Coverage check fails - routing table says:
-| Widgets                                              | widgets.md |
-(agent searching for "DataTable" won't find the right file)
-
-OK Accuracy check passes - grep widgets.md for "DataTable" -> found
-NO Accuracy check fails - routing table lists "TreeView" but file only contains "Tree"
-```
-
-Tier 2 example (upstream source column):
-
-```markdown
-Routing table row:
-| Core API - Client, Session, request(), stream() | api-reference.md | docs/api/full-reference.md  |
-
-Upstream file `docs/api/full-reference.md` contains headings: Client, Session, request, stream, Connection, Retry
-
-NO Tier 2 coverage check fails - topic lists 4 of 6 symbols; missing Connection and Retry -> add them to topic description
-NO Tier 2 accuracy check fails - topic lists "stream()" but upstream file heading is "Streaming" -> fix topic or confirm alias
-
-Fixed topic: Core API - Client, Session, request(), Streaming, Connection, Retry
-```
-
-**Presence gate:** Before checking coverage and accuracy, first confirm a tier 2 table exists at all. Run `find <upstream-dirs> -name '*.md'` to list all upstream files. If any exist but the routing table has no tier 2 (upstream source) column, the skill is incomplete - add the column and populate it before proceeding with coverage/accuracy checks.
+**Upstream doc linking and routing tables:** a hub skill that consolidates upstream docs
+carries a two-tier routing table. How to build one, evaluate its descriptions and verify it
+(coverage check, accuracy check, presence gate) is in `references/routing-tables.md`.
 
 ## SKILL.md Structure
 
@@ -215,62 +140,15 @@ Fixed topic: Core API - Client, Session, request(), Streaming, Connection, Retry
   - **Measure the field, do not eyeball it:** extract the frontmatter `description` and take `len()`.
     This repo's commit gate measures it too and fails over the cap, so the rule is mechanical rather
     than remembered.
-  - **The cut is a setting, not the documented 1024.** Claude Code keeps a description whole up to
-    `skillListingMaxDescChars` (settings.json, default 1536) and truncates anything longer, so a
-    description between 1024 and 1536 still arrives whole today and one under 1024 is not at risk
-    from truncation. Stay under 1024 anyway: the default is a harness detail that can change, the
-    commit gate above fails anything over 1024 whatever the harness delivers, and the 500-character
-    target below is the margin worth aiming at.
-  - **A description under every cap can still be dropped WHOLE.** When the available-skills listing
-    as a whole runs over its character budget (sized by `skillListingBudgetFraction` of the
-    context, default 0.01), every non-bundled entry falls back to its bare name and descriptions are
-    restored by how often and how recently each skill was used, so a skill never invoked loses its
-    description first. Length does not protect against this; a shorter description only costs the
-    listing less.
-    - The budget is `context_tokens * chars_per_token * skillListingBudgetFraction`, with
-      `chars_per_token` 4 for some models and 3 for the rest. Over it, descriptions are restored in
-      descending `usageCount * 0.5^(days_since_last_use / 7)`, so a skill nobody has used yet
-      scores 0, loses its description first and stays unused. Anthropic's bundled skills are
-      exempt.
-    - **Fix it by raising `skillListingBudgetFraction`, never by trimming the description.**
-      Trimming deletes the keywords the router matches on, and the budget is a ceiling, not a
-      reservation, so raising it costs nothing when the catalogue is small. Size it for the
-      smallest context you run: the same fraction buys a 200k-token model a fifth of what it buys a
-      1M one. Uninstalling other plugins frees little, since their entries are usually already
-      bare names. This plugin's SessionStart hook `skill-listing-budget.py` raises the user-level
-      value in `settings.json` to fit the installed catalogue and never lowers it; a project that
-      sets its own fraction in `.claude/settings.json` is left alone, so check that value there.
-    - Confirm it in the session's `skill_listing` attachment (below): the skill's line is
-      `- <name>` with no `: <description>` after it.
+  - **The harness cut and the listing budget:** a description longer than
+    `skillListingMaxDescChars` is truncated, and one under every cap can still be dropped
+    WHOLE when the listing runs over its budget. How both work, and why the fix is raising
+    `skillListingBudgetFraction` and never trimming, is in `references/skill-listing.md`.
   - **A bloated description is a REWRITE, not an append.** An appended trigger lands in the dead
     tail, and inserting one early only pushes a different one out.
-  - To see what a live session actually received, read that session's own `skill_listing`
-    attachment from its transcript (a record whose attachment `type` is `skill_listing`, usually
-    written only after the first prompt) and diff the entry for that skill against the field in the
-    file. A bare name with nothing after it is a description the listing budget dropped.
-    - **Where and how:** the transcript is the session's `.jsonl` under `~/.claude/projects/`.
-      Parse it as JSON lines and select records with `type == "attachment"` and
-      `attachment.type == "skill_listing"`. Take the latest `isInitial: true` record (one is
-      written at startup and again after each plugin reload) and merge the `isInitial: false`
-      deltas after it, which carry only the skills added since. In its `content`, each entry is
-      `- <name>: <description>`; a description can run over several lines, so anchor on the names
-      in `names`, not on every line starting with `- `.
-    - **Pitfalls that report the wrong text:** grepping the transcript for the description's
-      prose finds `tool_result` blocks from a session that READ the SKILL.md or a catalogue file,
-      which describe the file on disk, not the listing; a delta read alone is not the installed
-      set; a dispatched subagent's listing is in its own `subagents/agent-<id>.jsonl`, not in the
-      parent transcript. The listing is built from the INSTALLED plugin, so a repo commit alone
-      does not change it: check a session started after the new version was installed.
-    - **Reading it from a hook or script:** a hook that reads its own session's transcript (a
-      `UserPromptSubmit` router, for one) finds NO listing on the session's first prompt, because
-      the first full record is normally written after that prompt (measured: 52 of 53 sessions
-      that had one). Cache the last listing seen, per project since project skills differ, and
-      fall back to it. Key entries by the full name in `names`: plugin skills are namespaced
-      (`plugin:skill`), built-in, user and project skills are bare, and bare names collide across
-      sources (`code-review` and `code-review:code-review` can both be listed). Other injected
-      context sits in the same `attachment` channel under its own `attachment.type`
-      (`deferred_tools_delta`, `nested_memory`, `hook_additional_context`, and more) and is read
-      the same way.
+  - To see what a live session actually received, read its `skill_listing` attachment from
+    the transcript: where it is, how to merge it, the pitfalls that report the wrong text and
+    how a hook reads it are in `references/skill-listing.md`.
 - `name`: Use letters, numbers, and hyphens only (no parentheses, special chars)
 - `description`: Third-person, describes ONLY when to use (NOT what it does)
   - Start with "Use when..." to focus on triggering conditions
@@ -490,45 +368,11 @@ section) and let the members cite it; a script referenced from OUTSIDE its ownin
 that always needs the path - within its own skill's SKILL.md the announced base directory resolves a
 bare name.
 
-**Referencing external DOCS must be INSTALL-REACHABLE (the same rule, applied to docs).** A skill
-teaching a tool or library usually points at that project's fuller docs (its `README`, a `docs/`
-folder). But the skill ships ALONE - only its own directory - and a package's `README`/`docs/` are
-usually STRIPPED from the installed wheel (the wheel ships `src/` + `py.typed`, not docs). So a bare
-`see docs/api.md` or "the package's README" is a DANGLING pointer on any machine that installed the
-skill: it resolves to nothing. This shipped for real in more than one skill. Every reference you send
-a reader to must resolve FROM AN INSTALL, by one of:
-
-- **Install-local discovery FIRST - the installed code's own truth (zero rot, no network, always the
-  reader's version).** For CLI options, the skill must direct the reader/LLM to RUN `<tool> --help`
-  (and `<tool> <subcommand> --help`) instead of freezing a flag list that goes stale; for the API,
-  `python -c "import mod; help(mod)"` / docstrings. When a command's flags or an API signature are in
-  question, running `--help`/`help()` beats reading any doc - it is the authoritative, always-current
-  source. Author every tool/library skill this way: do NOT enumerate every flag in the SKILL.md when
-  `--help` covers it - point the reader at `--help` and keep the body to the judgment `--help` cannot
-  give.
-- **For narrative docs not in `--help`, link the LATEST docs (the default branch).** Tools here are
-  installed/updated via `uv`/`uvx`, so the reader is normally on the latest release and latest docs
-  match: `https://github.com/<owner>/<repo>/blob/<default-branch>/docs/x.md` (use the repo's real
-  default branch - `master` or `main`; `blob/HEAD/...` is branch-name-agnostic and survives a
-  default-branch rename). The one fragility: a deep file link 404s if that file is later renamed or
-  moved - mitigate by linking the `docs/` dir or repo root when the file set is unstable. Do NOT
-  hard-code a version tag as the default - it silently goes STALE as the tool moves past it. Use a
-  tag-anchored URL plus a "swap `<tag>` for your installed version" hint ONLY when the skill is pinned
-  to one library version or version drift would actively mislead.
-- **A DISTILLED copy bundled in the skill dir** (it then ships with the skill) - use when offline use
-  matters or the skill is pinned to one library version; stamp it with the source URL + version so it
-  can be refreshed, and keep it distilled so drift stays bounded.
-- **NEVER a bare package-local path** (`docs/api.md`, "its `docs/`") that is neither shipped in the
-  skill dir nor a URL.
-
-First make the SKILL.md SELF-SUFFICIENT for the common path, so any external reference is for the
-deep minority of cases only: then a rotted link or a stale bundle degrades gracefully instead of
-breaking the skill. Neither a URL (network + link-rot) nor a bundle (drift) is free - the
-self-sufficient body is what makes either safe.
-
-Verify before shipping: `grep -nE '(docs/|README|see [^ ]*\.md|its .docs.)' SKILL.md | grep -v http`
-should surface only references that (a) ship as files in the skill dir (`ls` them) or (b) are
-install-local `--help`/`help()`. Any remaining bare package-local path is the bug.
+**Referencing external DOCS must be INSTALL-REACHABLE.** A skill ships alone, and a package's
+`README` and `docs/` are usually stripped from the installed wheel, so a bare `see docs/x.md`
+dangles on every install. Point at `--help` / `help()` first, then a default-branch URL or a
+distilled copy in the skill dir. The full rule and its verify grep are in
+`references/external-docs.md`.
 
 ## Flowchart Usage
 
@@ -638,8 +482,8 @@ narrative around it does not.
 **A decision is not a story.** Why a rule in the skill's text was added, removed or rejected, the
 evidence, and what would reopen it go in the skill's decision ledger (see "Step 0b" under Planning
 Before You Start), not in a checklist, and that holds for a decision that reverses an earlier one.
-A decision about a bundled script or hook goes in that file's module docstring instead (see "A
-bundled script's decisions go in its docstring, not the skill's ledger"). A user decision is cited
+A decision about a bundled script or hook goes in that file's module docstring instead (see
+`references/bundled-scripts.md`). A user decision is cited
 by date ("user decision 2026-11-05"), never as a conversation; the ledger holds no session
 narrative either.
 
@@ -732,135 +576,15 @@ When: Reference material too large for inline
 - probe ROUTING on `opus` and `haiku` (SKILL.md alone: which page would you open?) and add the
   keywords their gaps name to the routing table; a reading review misses them.
 
-### Bundled scripts and hooks: keep them cross-platform
+### Bundled scripts, hooks and their tests
 
-Any script you ship inside a skill or as a hook (a `.sh`, `.py`, `.js`, scripts in
-`scripts/`, or a hook command) runs on a user's machine that may be Windows. Author it
-so Windows does not silently break it:
-
-- **Write the logic in Python, not bash or `jq`.** A script's or hook's real work belongs in a
-  typed, testable language (Python with the standard library is the default); use bash only as a
-  thin launcher shim. Bash/`jq` pipelines are hard to unit-test, behave differently across OSes,
-  and are the usual source of silent Windows breakage.
-- **Line endings: LF only.** Commit a `.gitattributes` that pins `*.sh text eol=lf`
-  (and `*.py`/`*.json` for stable hashing). A CRLF `.sh` makes Git Bash on Windows fail
-  with "cannot execute: required file not found" or `$'\r': command not found`, and a
-  Stop/PreToolUse hook that exits cleanly on failure then disappears with no error.
-- **Force UTF-8 in launched interpreters.** A non-UTF-8 Windows locale (e.g. German
-  cp1252) corrupts IO. For Python set `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8`
-  before exec; read/write files with explicit `encoding="utf-8"`.
-- **Do not assume an interpreter name resolves.** On Windows `python3` is usually the
-  Microsoft Store stub (exits non-zero in a subprocess), `python` may be Python 2, and
-  `py -3` is Windows-only. Launch Python through a small bash shim that probes
-  `python3 -> python -> py -3` and converts the script's own path with `cygpath` when present
-  (only that path: the script's arguments are its own business).
-  The plugin's `hooks/run-python.sh` is the working reference; reuse it. It is strict by default:
-  when it cannot run the script (missing file, no Python 3, an unexpected shell) it exits 2, so
-  a hook registration must pass `--hook` as the FIRST shim argument, before the script path, to
-  get the exit-0 contract below. Copy the exact command form from any entry in the plugin's
-  `hooks/hooks.json`; a skill step that launches a script never passes `--hook`.
-- **Git Bash on Windows.** Write hooks for Git Bash (Git for Windows). `run-python.sh` also
-  runs them under Cygwin, best-effort and untested there. WSL reports `Linux` to `uname -s`, so
-  nothing can tell it apart from Linux; it runs as Linux and resolves a Linux interpreter. Guard
-  `uname -s` and skip loudly to stderr under any other shell.
-- **A hook must never wedge a turn.** Every failure path exits 0; degrade silently
-  (with a one-line stderr note) rather than erroring. Through `run-python.sh` that holds only with
-  `--hook`; a CLI or gate call leaves it off, so a mistyped path there fails loudly.
-- **Set the executable bit in git, not the working tree.** A file run directly (`./script`, or a
-  hook invoked by path with a `#!` shebang) needs its exec bit recorded in git. A working-tree
-  `chmod +x` does NOT persist when `core.fileMode = false`; set it in the index with
-  `git update-index --chmod=+x <file>` and verify with `git ls-files -s` (mode `100755`).
-  Interpreter-run files with no shebang (a `.py`/`.js` run as `python x.py`) are never `./`-run,
-  so they stay `100644`.
-- **Match signals to their source.** A gate that scans transcript text for a trigger
-  must run intent/correction patterns against the *user* role and self-admission
-  patterns against the *assistant* role; matching both over concatenated text fires on
-  ordinary assistant phrasing.
-- **Do real work in this preference order; drop a level only when the one above cannot do it:**
-  1. **A modern, well-maintained library for the job.** Consult the
-     **`bitranox:coding-python-use-modern-libraries`** skill and use its pick (httpx2 for HTTP, orjson for
-     JSON, rtoml for TOML, ruamel.yaml for YAML, and so on). Do not fall back to dated
-     defaults (`urllib`/`requests`, stdlib `json`) when a clearly better library exists.
-     Declare deps via `uv` so they land in an isolated, reproducible environment, never the
-     user's system Python: a CLI tool via `uvx <tool>`, or a script with PEP-723 inline
-     metadata run by `uv run script.py` (uv fetches the deps on run, no prompt).
-     - **Libraries on the `bitranox:coding-python-use-modern-libraries` list are pre-approved** - use them and
-       let `uv` fetch them; do NOT ask first.
-     - For a library NOT on that list, first vet it: trustworthy (reputable maintainer or
-       community, not a typo-squat), common (widely adopted), and modern (actively maintained,
-       current releases). If it passes, propose adding it to the `bitranox:coding-python-use-modern-libraries`
-       list so the curated set grows. Each new entry needs: a proper one-line description of
-       what it is for, the older library/libraries it replaces, and why it is better. Then use
-       it. If it fails vetting, prefer a curated alternative or stdlib. Either way surface the
-       choice to the user (name it, say why, note it is new to the list).
-     - `uv` itself is the one prerequisite: if it is not installed, STOP and ask permission to
-       install it (explaining what for) rather than installing it silently.
-  2. **Standard library when no third-party library is warranted** (small glue, no hot path,
-     or the stdlib module is genuinely the best tool: `pathlib`, `dataclasses`, `zoneinfo`,
-     `re`, `subprocess`). The goal is the best tool, not the most dependencies.
-  3. **An external command (last resort).** Only when neither of the above fits. Shelling out
-     is the least portable choice because the program and its flags differ per OS:
-     - **It must EXIST on every target OS.** Windows usually has no `grep`, `sed`, `awk`,
-       `curl`, `jq`, `timeout`, or `make`. Probe with `shutil.which(prog)` and fail with a
-       clear message (or fall back to stdlib) instead of crashing with "file not found".
-     - **Its flags must be valid for THAT OS's build.** The same tool name is often a
-       different program with different options (GNU vs BSD/macOS `sed`/`date`/`stat`; the
-       Windows port of a tool; PowerShell vs `cmd.exe` builtins). Do not assume a Linux flag
-       works elsewhere; stick to the common documented subset or branch per platform.
-     - **Pass an argv list, never a shell string.** Use `subprocess.run([...])`, not
-       `shell=True`. A shell string (pipes, `||`, `$?`, redirects, `case`) is POSIX-only,
-       breaks under Windows `cmd.exe`, and is a command-injection risk. Decide success from
-       the return code plus an output-file or output-text check in your own code, not shell
-       glue. If you must accept a user-supplied command template, parse it once with
-       `shlex.split` and substitute placeholders into the list elements (no shell).
-
-### A bundled Python script or hook gets the data-architecture and performance skills
-
-**REQUIRED SUB-SKILLS for Python code:** before you write or edit a bundled Python script, a hook
-or a jig, load `bitranox:coding-python-data-architecture` (typed models at the boundaries, enums
-for fixed values, no raw dicts passed around) and `bitranox:coding-python-performance-review` (no
-per-item I/O in a loop, compiled regexes, bounded memory, measured claims). Apply both to new code
-as a whole, and on an edit to an existing script to the code the edit touches. A bash script
-follows `bitranox:coding-bash-clean-architecture` and `bitranox:coding-bash-reference` instead.
-
-### A bundled script's decisions go in its docstring, not the skill's ledger
-
-When a bundled script (`skills/<skill>/scripts/*.py`) or a hook settles a choice a later editor
-could plausibly undo (a threshold picked from a measurement, an alternative tried and dropped),
-record it in a `Decisions:` block in that file's module docstring, each decision naming the test
-that pins it (or why no test can). The block's form is in `bitranox:meta-claude-hooks`,
-`references/authoring.md`, "Record a decision in the module docstring". Read the block, and the
-tests it names, before you change such a file. The skill's decision ledger (Step 0b) holds
-decisions about the skill's TEXT only, and a `rule` anchor quotes the skill's Markdown, never
-code: a change that touches only a script records nothing in the ledger, and when the change
-also edits SKILL.md, its checklist's `Decisions:` line names only the ledger entries.
-
-### Ship tests for every script (and they MUST pass)
-
-A skill that bundles Python scripts MUST also ship a `tests/` directory with pytest tests, and
-those tests MUST pass before the skill is considered done. This is not optional.
-
-- **Cover every important/main function** - each script's public/main functions need a test
-  with decent coverage (happy path plus the key edge cases), not just an import smoke test.
-- **Tests must pass.** Run them (`uv run --with pytest pytest tests/` or the project's runner)
-  and confirm green. A skill with failing or missing tests does not ship.
-- **Test by behaviour with real inputs:** build a tiny fixture project/data, run the function,
-  assert on the actual output (e.g. the analyzer flags the planted case and skips the
-  decorated/compiled one). Writing the tests routinely surfaces real bugs (argv ignored,
-  order-sensitive regex, wrong thresholds) - fix the script, do not weaken the test.
-- **Keep scripts import-safe** so they can be tested: all run-time work behind
-  `if __name__ == "__main__":`, never at module top level (a script that executes on import
-  cannot be unit-tested and will run side effects when imported).
-- **A bundled script must IMPORT in a BARE environment.** The contribution gate (and any plain
-  `pytest`) imports your test modules with the interpreter as-is - it does NOT provision a script's
-  PEP 723 `dependencies`; only `uv run <script>` does. So a hard top-level `import orjson` collects
-  fine under `uv run` yet fails the gate with `ModuleNotFoundError` on a clean runner. Guard every
-  third-party import with a stdlib fallback (`try: import orjson ... except ModuleNotFoundError:
-  import json as ...`) - keep the fast path, import anywhere. VERIFY in a fresh venv that has ONLY
-  pytest, not your deps (`uv venv x && uv pip install --python x pytest && x/bin/python -m pytest`);
-  your own machine having the dep installed is exactly what hides this until CI.
-- A `tests/conftest.py` that puts the skill dir on `sys.path` lets tests `import <script>` by
-  module name.
+A skill that ships a script or a hook (`scripts/`, a hook command, a `.py`, `.sh` or `.js`
+helper): read `references/bundled-scripts.md` before writing it. It holds the cross-platform
+rules (logic in Python, LF line endings, UTF-8, the `run-python.sh` shim and its `--hook`
+flag, the exec bit, the library preference order), the REQUIRED sub-skills for Python code
+(`bitranox:coding-python-data-architecture`, `bitranox:coding-python-performance-review`),
+where a script's decisions go (its module docstring, not the skill's ledger), and the
+`tests/` every bundled script ships, which must pass and import in a bare environment.
 
 ### Universal rules vs. marketplace plumbing
 
@@ -921,47 +645,9 @@ Edit skill without testing? Same violation.
 Every item on that list is a JUDGEMENT - "this one is small enough to skip". The list forbids the
 judgement, not the existence of a carve-out, and there are exactly two carve-outs, each decided by
 a proof you can run rather than by how the change feels:
-
-**The first named exception, defined by a mechanical proof rather than by judgement: a SYNTAX-ONLY
-FRONT-MATTER REPAIR.** A change that makes the front matter parse while altering nothing a reader
-or the router sees is tested by a parser and the derived artifacts, not by a pressure scenario.
-There is no behaviour to watch an agent get wrong, so a RED run has nothing to fail on - the RED
-step exists to show what agents naturally do before there is teaching content, and a syntax repair
-adds none.
-
-It applies ONLY when all three hold, and the review artifact must state each one - three
-conditions that were true but never written down do not count, because the artifact is
-where the proof lives:
-
-- a real parser REJECTS the front matter before the change and ACCEPTS it after;
-- the derived trigger artifact regenerates BYTE-IDENTICAL, so no routing keyword moved;
-- the diff touches the front matter only - no body line, no `name:`, no trigger added or removed.
-
-Fail any one of the three and the Iron Law applies unchanged. The byte-identical regeneration IS
-the test; "the change is obviously inert" is not, and neither is a unit test you wrote yourself.
-Rewording a description to say something DIFFERENT is never this exception, however small the edit
-looks - that changes what the router matches, which is behaviour.
-
-**The second named exception: WHITESPACE-ONLY TABLE RE-PADDING, proven cell by cell.** A change
-that only re-pads markdown tables - the output of a table formatter - renders the same table and
-leaves the router's input untouched, so there is again nothing for a RED run to fail on. It
-applies ONLY when all four hold:
-
-- the line count is unchanged;
-- every changed line is a table row on both sides - not in the front matter, a non-markdown code
-  fence or an indented code block - with the same indentation and blockquote prefix;
-- every cell is equal after stripping its surrounding whitespace, and every separator cell keeps
-  its alignment colons;
-- the result is canonical: the formatter's own check reports nothing left to change.
-
-Where the repository's commit gate proves all four itself and then waives the review artifact,
-that proof is the record; a gate that proves only some of them is not. Anywhere else the review
-artifact states each one, under the same rule
-as the first exception: conditions true but never written down do not count. A re-pad that also
-fixes one word, a cell whose inner spacing changed, or a table inside a code fence is not this
-exception, and neither is a re-pad that leaves the table still not canonical - the Iron Law
-applies unchanged, to the whole change. To keep the exception for the re-pad, commit it on its
-own and make the word fix a separate, ordinary edit.
+a SYNTAX-ONLY FRONT-MATTER REPAIR and WHITESPACE-ONLY TABLE RE-PADDING. Their conditions are
+in `references/iron-law-exceptions.md`. Fail any one condition and the Iron Law applies
+unchanged; where no commit gate proves them, the review artifact states each one.
 
 **REQUIRED BACKGROUND:** The bitranox:process-test-driven-development skill explains why this matters. Same principles apply to documentation.
 
@@ -1175,22 +861,9 @@ lines for a skill whose ledger at origin listed 2). A skill that also ships from
 the marketplace copy: run the command from the marketplace repo, or add
 `--skill-dir <marketplace>/plugins/bitranox/skills/<skill>` after the marketplace skill name.
 
-A worktree branched before `skill_decisions.py` existed has no such file, and the command exits 2
-("can't open file"). Run the installed plugin's copy instead, pointed at the worktree's skill,
-where `<installed>` is the plugin's version directory under
-`~/.claude/plugins/cache/<marketplace>/bitranox/`:
-
-```bash
-python3 <installed>/hooks/skill_decisions.py show <skill> \
-  --skill-dir <worktree>/plugins/bitranox/skills/<skill> --kind rejected,removed --full
-python3 <installed>/hooks/skill_decisions.py show <skill> \
-  --skill-dir <worktree>/plugins/bitranox/skills/<skill>
-python3 <installed>/hooks/skill_decisions.py add \
-  --skills-dir <worktree>/plugins/bitranox/skills --from-file <entries.json>
-```
-
-The two `show` commands read that worktree's own ledger. `add` takes the skills directory under the
-plural `--skills-dir`, not one skill's directory, and writes the entries into the worktree's ledger.
+A worktree branched before `skill_decisions.py` existed has no such file (exit 2): run the
+installed plugin's copy against the worktree's skill, as `references/decision-ledger.md`
+shows.
 
 **Resuming a skill edit after a compaction:** the summary can list `show` and the RED baseline as
 done when they never ran. Re-run both before any GREEN probe or commit.
@@ -1209,57 +882,15 @@ rule's anchor: an edit that deletes or rewords such a sentence records a `remove
 
 **Record every decision the edit makes about the skill's text, in REFACTOR, before the
 commit.** A decision about a bundled script or hook goes in that file's module docstring instead
-(see "A bundled script's decisions go in its docstring, not the skill's ledger"). Write each
+(see `references/bundled-scripts.md`). Write each
 ledger decision through
 `python3 plugins/bitranox/hooks/skill_decisions.py add --from-file <entries.json>`, never by
 editing the ledger: the file holds one entry object or a list, and each entry names its `skill`.
 Write the entries once the new text exists, since an anchor quotes the text as written. The
-`kind` field is one of:
+entry fields, the four kinds (`rule`, `removed`, `rejected`, `void`), the evidence tiers, how
+`add` counts an anchor, picking an anchor and the baseline pass are in
+`references/decision-ledger.md`: read it before writing an entry.
 
-- `rule` - a rule the text now states. Carries `anchors`, phrases quoted from the skill; every
-  other kind has `"anchors": []`.
-- `removed` - a rule the edit takes out.
-- `rejected` - an alternative not adopted, or a gap declined for a reason that will still hold the
-  next time someone proposes it. A decline that only fits this edit stays in the checklist.
-- `void` - withdraws an entry written in error, named in `supersedes`, together with what that
-  entry did: voiding an entry that superseded another makes the other live again. A void cannot
-  target a void (`add` refuses it). To restore a voided entry, add it again with its `why` saying
-  it restores that entry: the id is a hash of the entry, so an unchanged copy with the same date
-  is refused as identical, while the changed `why` gives it a new id.
-
-Each entry also has `topic` (lowercase letters, digits and dashes, at most 40 characters,
-starting with a letter or digit; reuse the topic of an entry it supersedes), `decision`, `why`,
-`reopen_if` (not needed for `void`), `evidence`, `origin`, and three lists: `anchors`,
-`supersedes` (ids this entry replaces) and `refs` (free-text pointers such as a checklist file
-name or a commit subject; `[]` when none). `origin` is one of `authored` (an editor's own entry,
-the usual one), `baseline` (the baseline pass below), `ab` (a decision an A/B test settled) and
-`imported` (carried over from an older record). `evidence` is `{"tier": ..., "text": ...}`,
-exactly those two fields, the tier saying how the decision was established:
-
-- `measured` - you ran or measured it (a probe, a test, a replay).
-- `user` - a user decision, cited by date in `text`.
-- `argued` - reasoning, no measurement.
-- `inherited` - taken from a source nobody here re-checked (a changelog, a reviewer's claim).
-
-`add` always assigns `v` and `id`, keeps a `date` you supply (`YYYY-MM-DD`) and otherwise sets
-today's UTC date, and refuses an invalid entry with one line per problem. A file naming several
-skills is all or nothing: one refused entry writes none of them. An anchor is counted in the
-working-tree text of the files git tracks, so `git add` a new Markdown file before quoting from it
-(an edit to a tracked file counts unstaged). `add` counts it in the skill directory whose ledger it
-writes (under `--skills-dir`, else `plugins/bitranox/skills` at the git top of the cwd): the
-marketplace copy, never in a tool repo's twin. For a mirrored skill edited in its tool repo, write
-the same text into that marketplace checkout or worktree before the `add`, or every anchor of the
-new text reads found 0. Entry text is public, so it names no private host, path or repo.
-
-- **Picking an anchor:** quote 20 to 200 characters that are the stable core of one rule: unique
-  in the skill's Markdown (`add` refuses a phrase it finds zero times or twice), not a heading,
-  not inside a table row, preferably the clause that would have to change if the rule changed.
-  Line wraps, blockquote and list markers and table padding do not break a match; rewording does.
-  In a mirrored skill avoid the three by-convention divergences: the `name:` field, a trailing
-  `(<name>)` on the H1, the self-install blockquote.
-- **Baseline pass:** when a skill has no `rule` entries yet and the edit is a rewrite or an A/B
-  test, first record its load-bearing rules as `rule` entries with `"origin": "baseline"`, in a
-  commit of their own, so the rewrite is checked against them.
 - **The checklist names them** on one line the commit gate reads: `Decisions: <id>, <id>` (ids in
   the ledger the commit ships) or `Decisions: none - <reason>`. The line may be indented and may
   stand in a list item, ticked or not (`- Decisions: ...`, `1. Decisions: ...`,
@@ -1379,59 +1010,11 @@ or injected context handed it over. That third one is silent and a scratch direc
 it; the tell is a quoted sentence you cannot find in the file you supplied. See
 testing-skills-with-subagents.md, "Watch for baseline contamination", before trusting a pass.
 
-**An inert probe agent type bounds TOOLS, not CONTEXT.** Stripping Bash, Read and Write stops an
-agent exploring its way to the answer; it does not stop it already knowing. A dispatched subagent
-still inherits the CLAUDE.md cascade and always-loaded memory index of the machine it runs on, so
-when the lesson under test is ALREADY recorded there, the RED cannot fail honestly. Check that
-before trusting it with `redcheck --corpus-cascade <dir>` from
-`bitranox:process-test-driven-development`, which assembles that machine's cascade and memory fact
-bodies itself and names the document that already teaches your scenario. Read a hit as strong
-evidence once you have opened the named document and seen it state the claim (a hit is a term
-overlap, not a reading), a clean result as only "not caught", and exit 2 with `data.unchecked` true as "the
-corpus was empty, nothing was checked". If it is inherited, either make the coverage check against the skill FILE the
-evidence (a text check of the artifact, immune to inherited context) or de-telegraph the
-behavioural arm into a domain that text does not teach - and state in the review artifact which
-route you took. A RED that does not flip is a reportable outcome, not a reason to escalate the
-scenario until something fails.
-
-**The probe can also fetch the skill under test.** The `baseline-probe` agent drops Bash, Read,
-Write and Edit but keeps the Skill tool, so when the skill is installed a "no skill" arm can load it
-and answer from the shipped text. For a NEW skill, test a draft that is not installed yet. For an
-EDIT, the old version stays installed, so that arm measures the old text, not a no-skill baseline:
-make the coverage check against the skill FILE the evidence, run on the pre-edit text (`git show
-HEAD:<path>`). That holds for EVERY file the RED arm is shown, not only SKILL.md: a RED fed the
-pre-edit SKILL.md beside a reference file you already edited has been handed the fix, so take each
-companion file from `git show HEAD:<path>` too. Naming the skill off-limits in the prompt is prose
-and does not bind. In a RETRIEVAL or GREEN arm it is worse than weak, it inverts the result: when
-the tool under test lives inside that skill, the agent finds the right row and still answers NONE,
-because it may not open the skill to produce a command. There, drop the off-limits line, say the
-index in the message is complete and no tool call is needed, show the whole row including its
-invocation column, and ask which row it would REACH FOR rather than for a verified command. Decide
-the guard per arm instead of reusing one prompt, and record a void arm as void in the review
-artifact: a contaminated arm manufactures a pass, an inverted one a failure, and both look like
-data. A GREEN arm with the edited text pasted in can load the installed OLD version the same way, so
-tell it the pasted text is the skill under test and check every quote it returns against the pasted
-text.
-
-**When the arms tie on the ACTION, read their REASONS.** A RED and a GREEN that choose the same
-action read as "no gap", the cheapest conclusion there is, and nothing in either transcript flags
-it. Check each arm's stated justification against the system as it was for THAT arm: the pre-edit
-text, and the pre-change code when the change touched code too. A RED that reaches the right action
-through a belief the old text or code does not support got lucky, and the next question in the
-same area inverts it. That false belief is the finding: it names exactly what the old text failed
-to tell the reader, and it can show that a code change, not the doc edit, is what made the reader's
-natural assumption true. Record the tie and both reasons as they are; do not escalate the scenario
-until an arm fails.
-
-**A description or routing rewrite cannot be A/B-tested live where the skill is installed.** A
-probe asked "given only this description, should the skill load?" answers from the installed
-description and the machine's own context beside your candidate, and silently prefers them;
-telling it to judge from the prompt alone does not bind, and an inert agent type bounds tools, not
-context. Take the evidence from a text check of the candidate instead (it fits the cap, keeps every
-distinctive keyword, covers every listed tool) and record routing as unverified in the review
-artifact. A live routing answer can come only from a machine that does not have the skill
-installed. The discoverability check under Deployment is a different question: it tests the text
-that shipped, not a candidate against it.
+**Four more ways a probe arm misleads; read `references/probe-validity.md` before trusting a
+RED or GREEN arm.** An inert probe still inherits the machine's CLAUDE.md cascade and memory
+(check with `redcheck --corpus-cascade`); a "no skill" arm can load the installed skill
+through the Skill tool; arms that tie on the action can differ in their reasons; and a
+description or routing rewrite cannot be A/B-tested where the skill is installed.
 
 ### GREEN: Write Minimal Skill
 
@@ -1598,42 +1181,8 @@ or a CLAUDE.md.
 see.** A quote-back checks that a sentence is present, not what the edit did to the text around
 it, and each fix round can break the layout again. Two checks, every round:
 
-- **Mechanical: line width and fence closure over the ADDED lines.** The script below reads
-  `git diff -U0` for the file, maps each hunk to the new file's line numbers, and reports an added
-  prose line over 100 columns (fenced code and `|` table rows skipped), an added line outside a
-  fence with an odd backtick count (a code span split across lines), and any closing fence with
-  text after it. A closer that carries text does not close the fence, so everything after it
-  renders as code until the next bare fence. Fix an overflow by reflowing the WHOLE paragraph,
-  never one wide line at a time: each single fix pushes the overflow onto the next line.
-  `mdwrap.py` (home: `skills/compuse-toolbox/scripts/`) reflows one paragraph by anchor, but it
-  wraps inside a code span, so rejoin any span this check reports. A hand-rolled reflow asserts
-  the word sequence is unchanged and protects spans (a sentinel for their spaces).
-
-  ```bash
-  git diff -U0 -- SKILL.md | python3 -c '
-  import re, sys
-  added = set()
-  for h in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", sys.stdin.read(), re.M):
-      added.update(range(int(h[1]), int(h[1]) + int(h[2] or 1)))
-  fence = None
-  for no, line in enumerate(open(sys.argv[1], encoding="utf-8").read().splitlines(), 1):
-      m = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
-      if fence:
-          if m and m[1][0] == fence[0] and len(m[1]) >= len(fence):
-              if m[2].strip():
-                  print(f"{no}: text after a closing fence, so the fence stays open")
-              else:
-                  fence = None
-          continue
-      if m:
-          fence = m[1]
-          continue
-      if no in added and line.count("`") % 2:
-          print(f"{no}: odd backtick count, so a code span is split across lines")
-      if no in added and not line.lstrip().startswith("|") and len(line) > 100:
-          print(f"{no}: {len(line)} columns")
-  ' SKILL.md
-  ```
+- **Mechanical: line width and fence closure over the ADDED lines.** Run the script in
+  `references/fix-round-checks.md` over the file; it must print nothing.
 
 - **Read the paragraph AFTER each insertion point.** A back-reference there ("the same symptom",
   "this", "Measured: ...", "see the next paragraph") now binds to your new text instead of what it
