@@ -30,6 +30,17 @@ a hole nobody has drawn a line under is one that gets rediscovered and half-fill
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 
+## [11.30.1]
+
+### Changed
+
+- `coding-python-pwshpy`: follows pwshpy 1.14.0. Service status, start type, event level and
+  registry value type read as `"Unknown"` for a value pwshpy does not name; the translation table
+  gains a bounded `invoke_web_request` (`max_bytes`, `ResponseTooLargeError`) and a bounded-output
+  `exec` (`max_output_bytes`, `.truncated`); the errors section names `ResponseTooLargeError`, the
+  new `ConfigurationError` cases, and every `NativeCallError` subclass to catch first; the public
+  names add `LineEnding`.
+
 ## [11.30.0]
 
 ### Added

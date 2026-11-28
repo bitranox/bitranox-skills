@@ -80,8 +80,10 @@ and `pwshpy <command> --help`.
 An enum field in the JSON is the enum's **value**, never the upper-case member name - filter on the
 exact string: service status `"Running"` / `"Stopped"`, event level `"Error"` / `"Warning"` /
 `"Information"` / `"Verbose"`, but process status lowercase (`"running"`, psutil's values) and
-connection state upper-case (`"LISTEN"`). So the jq above uses `.status == "Running"`, not
-`"RUNNING"`. In Python compare the enum member directly (`s.status is ServiceState.RUNNING`).
+connection state upper-case (`"LISTEN"`). Service status, start type, event level and registry
+value type read as `"Unknown"` when the OS reports a value pwshpy does not name. So the jq above
+uses `.status == "Running"`, not `"RUNNING"`. In Python compare the enum member directly
+(`s.status is ServiceState.RUNNING`).
 
 ## Translate a cmdlet / .ps1
 
@@ -108,9 +110,11 @@ UTF-16/BOM, and localized `Administrators` / SID (records key on SID / uid, not 
 | `Test-Connection H` | `ps.test_connection("H")` | `pwshpy test_connection H` |
 | `Resolve-DnsName N` | `ps.resolve_dns_name("N")` | `pwshpy resolve_dns_name N` |
 | `Invoke-WebRequest U` | `ps.invoke_web_request("U")` | `pwshpy invoke_web_request U` |
+| `Invoke-WebRequest U` (bounded) | `ps.invoke_web_request("U", max_bytes=N)` (longer body raises `ResponseTooLargeError`) | `pwshpy invoke_web_request --max-bytes N U` |
 | `Get-ADUser` (module) | `ps.get_ad_user(Filter="*")` / `ps.cmdlet("Get-ADUser", Filter="*")` | `pwshpy get_ad_user -p Filter=*` |
 | `Stop-Service N -NoWait` | `ps.stop_service("N", wait=False)` (returns at once, typically `StopPending`) | `pwshpy stop_service --no-wait N` |
 | `& prog a b` | `ps.exec(["prog", "a", "b"], timeout=S).check()` | `pwshpy exec --timeout S -- prog a b` |
+| `& prog a b` (bounded output) | `ps.exec(["prog", "a", "b"], max_output_bytes=N)` (first N bytes of each stream; `.truncated` says one was cut) | `pwshpy exec --max-output-bytes N --json -- prog a b` |
 | `Start-Process P -Wait` (whole tree) | `ps.exec(["P"], wait_tree=True, timeout=S)` | `pwshpy exec --wait-tree --timeout S -- P` |
 | `Get-WindowsImage -ImagePath W -Index N` | `ps.get_windows_image("W")` (every image), `index=N` (one; any OS, no DISM) | `pwshpy get_windows_image W [--index N]` |
 | Windows Update search (`Get-WindowsUpdate`, `IUpdateSearcher.Search`) | `ps.get_windows_update(criteria=C, timeout=S)` (read-only) | `pwshpy get_windows_update --timeout S` |
@@ -261,7 +265,9 @@ catch a subclass before its parent:
   default 30 s) and, on Linux, the local-account verbs (`new_local_user`, `remove_local_user`,
   `enable_local_user`, `disable_local_user`, `new_local_group`, `remove_local_group`,
   `add_local_group_member` and `remove_local_group_member`, whose `timeout=`, default 30 s, bounds
-  all of the verb's commands together)) and `ElevationDeclinedError` (the UAC prompt or sudo's
+  all of the verb's commands together)), `ResponseTooLargeError` (`.limit` holds the cap: an
+  `invoke_web_request` / `invoke_rest_method` body longer than `max_bytes=`, CLI `--max-bytes`, exit
+  1; at most `max_bytes + 1` bytes are read) and `ElevationDeclinedError` (the UAC prompt or sudo's
   password refused, or a sudo that caches no credential, `timestamp_timeout=0`: `elevate()` first
   runs the program the relaunch runs (its Python interpreter) as `<python> -c pass` under `sudo -n`,
   silently, to learn whether it may run without a password, and if so relaunches under `sudo -n`
@@ -284,8 +290,9 @@ catch a subclass before its parent:
   failure, where the type and `errno` are the signal): branch on it, never on the localized
   message. `.dbus_error_name` holds the error name of a failed D-Bus call (systemd, Secret Service),
   such as `org.freedesktop.systemd1.NoSuchUnit` (the unit is not loaded), and is `None` for any other
-  failure: on Linux branch on that, never on the message text. Catch `NativeAccessDeniedError` and
-  `OperationTimeoutError` first, then `NativeCallError`. The wait and read-back of a Linux service verb (`stop_service(wait=False)` reads back too) raise
+  failure: on Linux branch on that, never on the message text. Catch `NativeAccessDeniedError`,
+  `OperationTimeoutError`, `ResponseTooLargeError` and `ElevationDeclinedError` first, then
+  `NativeCallError`. The wait and read-back of a Linux service verb (`stop_service(wait=False)` reads back too) raise
   `NativeCallError` when systemd does not answer (only `NoSuchUnit` reads as a stopped unit), while the `get_service`
   listing keeps a field's default. `register_scheduled_task`, `enable_scheduled_task` and `disable_scheduled_task` raise
   `NativeCallError` when a read of the unit file state, the unit or its `ActiveState` fails, while the `get_scheduled_task` listing
@@ -300,7 +307,10 @@ catch a subclass before its parent:
   console-script `.exe`, or a `python.exe` running a local script, on the drive is never refused: Windows runs the
   program from the UNC path. An `argv` that differs from `sys.argv`, and a `python -m` start, are not judged.
 - `ElevationRequiredError` (`require_elevation()`), `PlatformUnsupportedError` (no analog on this OS),
-  `ConfigurationError`, `PowerShellError` / `FeatureUnavailableError` (.NET, `[full]`; `run`, `cmdlet`
+  `ConfigurationError` (also an enum argument naming no member, or `UNKNOWN` for a write such as
+  `set_service`, a `newline` outside `LineEnding`, a `max_bytes` / `max_output_bytes` below 1 - on the
+  CLI `--max-bytes 0` / `--max-output-bytes 0` is a usage error, exit 2), `PowerShellError` /
+  `FeatureUnavailableError` (.NET, `[full]`; `run`, `cmdlet`
   and the module wrappers `get_ad_user`, `get_ad_group`, `get_ad_computer`, `get_mailbox`, `get_az_vm`
   and `get_az_resource_group` raise `PowerShellError` past their `timeout`, default none), `PackError`,
   `CimMethodNotAllowedError` (`invoke_cim_method` with a method outside the read-only allowlist, raised by the
@@ -483,8 +493,9 @@ From `pwshpy`: the facade `ps` (an instance of `Ps`; `build_ps()` builds a fresh
 `pwshpy info` prints). Object model: `Pipeline` (the lazy stream the listing calls return) and
 `PSRecord` (the frozen base of every record). Inputs: `TaskPrincipal`, `TaskSettings`,
 `TaskTrigger`, `OnceTrigger`, `DailyTrigger`, `BootTrigger`, `LogonTrigger`, `PackOptions`,
-`RunnerFormat`. Enums to compare against: `ProcessStatus`, `ConnectionState`, `TransportProtocol`,
-`AddressFamily`, `ServiceState`, `ServiceStartType`, `TaskMultipleInstances`, `ServiceKind`,
+`RunnerFormat`, `LineEnding` (the `newline` of `write_text` / `write_text_stream`). Enums to
+compare against: `ProcessStatus`, `ConnectionState`, `TransportProtocol`, `AddressFamily`,
+`ServiceState`, `ServiceStartType`, `TaskMultipleInstances`, `ServiceKind`,
 `EventLevel`, `TaskState`, `TaskRunLevel`, `TaskLogonType`, `RegistryHive`, `RegistryValueType`,
 `AceType` (allow or deny), `AclEntryKind` (whose ACL entry: owner, user, group, mask, ...),
 `FileItemType` (the input of `new_item`), `WellKnownSid` (SID strings), `IntegrityLevel`,
