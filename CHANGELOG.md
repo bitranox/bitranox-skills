@@ -30,6 +30,17 @@ a hole nobody has drawn a line under is one that gets rediscovered and half-fill
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 
+## [11.29.7]
+
+### Changed
+
+- `coding-python-textual`: SKILL.md shrinks from about 30,800 to 9,300 tokens. The examples
+  index moves verbatim to `references/examples.md`. The Styles, Events and API Reference tables,
+  which repeated the vendored `styles/`, `events/` and `api/` index pages row for row, become a
+  name list per section plus a pointer to that index page; the property naming rule now says a
+  grouped property's page sits in its group's directory (`styles/grid/column_span.md`). The
+  gotchas and the Getting Started, Guide, Widgets, CSS Types and How-To tables are unchanged.
+
 ## [11.29.6]
 
 ### Changed
