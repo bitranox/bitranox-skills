@@ -85,6 +85,7 @@
   "inside",
   "fixed-shape",
   "type-safe",
+  "coding-python-data-architecture",
   "coding-rust-data-architecture"
  ],
  "coding-failure-modes": [
@@ -113,14 +114,16 @@
   "application",
   "facing-api",
   "boundary",
+  "language",
   "http",
   "rest",
   "endpoint",
   "form",
   "file",
   "upload",
-  "webhook",
   "unbounded-input",
+  "coding-python-input-sanitization",
+  "coding-rust-input-sanitization",
   "boundary-parsing"
  ],
  "coding-performance-review": [
@@ -214,6 +217,29 @@
   "git-compatible",
   "memory-bounded",
   "config.d"
+ ],
+ "coding-python-input-sanitization": [
+  "python",
+  "code",
+  "handles",
+  "untrusted",
+  "input",
+  "writes",
+  "sink",
+  "pydantic",
+  "decimal",
+  "date",
+  "field",
+  "query",
+  "form",
+  "text",
+  "re.match",
+  "str.isdigit",
+  "upper-case-only",
+  "csv.reader",
+  "html.escape",
+  "hand-built",
+  "yaml.load"
  ],
  "coding-python-layered-config": [
   "building",
@@ -438,6 +464,7 @@
   "remote",
   "service",
   "self-healing",
+  "coding-python-clean-architecture",
   "coding-python-use-modern-libraries"
  ],
  "coding-rust": [
@@ -494,6 +521,24 @@
   "thiserror",
   "anyhow",
   "data-architecture"
+ ],
+ "coding-rust-input-sanitization": [
+  "rust",
+  "code",
+  "handles",
+  "untrusted",
+  "input",
+  "writes",
+  "sink",
+  "parse",
+  "form",
+  "query",
+  "text",
+  "accepting",
+  "regex",
+  "is_match",
+  "serde_json",
+  "starts_with"
  ],
  "coding-rust-performance-review": [
   "rust",
@@ -1470,8 +1515,7 @@
   "order-dependent",
   "low-value",
   "red-green",
-  "process-test-driven-development",
-  "coding-input-sanitization"
+  "process-test-driven-development"
  ],
  "process-test-driven-development": [
   "implementing",

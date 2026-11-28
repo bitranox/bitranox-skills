@@ -30,6 +30,24 @@ a hole nobody has drawn a line under is one that gets rediscovered and half-fill
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 
+## [11.30.0]
+
+### Added
+
+- `coding-rust-input-sanitization`: Rust mechanisms for each input-sanitization rule and sink:
+  serde unknown fields, field bounds, duplicate keys and nesting depth, `str::parse` and `f64`
+  (`inf`, `NaN`, `1e400`), the `regex` crate's `\d`, `is_match` and `(?m)`, sqlx binding, askama
+  escaping, `std::process::Command`, `Path::join` and `canonicalize`, and the `url` crate's host
+  normalisation (IPv4-mapped IPv6, trailing dot, `0.0.0.0`). Every stated behaviour ran as a test.
+- `coding-python-input-sanitization`: the Python mechanisms (Pydantic lax mode, `re` anchoring,
+  `isdigit`, the per-character case rule, strict `csv`, `html.escape`, URL host checks), now with
+  the `ipaddress` range checks and the `csv` field limit.
+
+### Changed
+
+- `coding-input-sanitization` is a language-neutral router: a "Route by language" table sends
+  Python and Rust to their companions, and the sink table names no Python call.
+
 ## [11.29.9]
 
 ### Changed
