@@ -30,6 +30,15 @@ a hole nobody has drawn a line under is one that gets rediscovered and half-fill
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 
+## [11.29.6]
+
+### Changed
+
+- `coding-python-pwshpy`: follows pwshpy 1.13.2. The exit-code list names exit 78 (a configuration
+  `config` or `logdemo` cannot load, or a permission setting `config-deploy` refuses), and the list
+  of public names adds the object model (`Pipeline`, `PSRecord`), `AclEntryKind` and `FileItemType`
+  with what each enum means, and the CIM and PowerShell result records.
+
 ## [11.29.5]
 
 ### Changed
