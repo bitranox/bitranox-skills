@@ -1,4 +1,4 @@
-# Handover - 2026-11-26 17:11 CET (session "skill-research")
+# STALE - read 2026-11-28 19:27 CET, work continued
 
 ## In flight (read first)
 
