@@ -30,6 +30,16 @@ def _executor():
     return EXECUTOR.read_text(encoding="utf-8")
 
 
+def _skill_pages():
+    """SKILL.md and every reference page, each flattened on its own.
+
+    Pointers and sentences moved to references/ still steer the executor, so checks about the
+    whole skill read every page; a window never spans two files.
+    """
+    pages = [EXECUTOR, *sorted((EXECUTOR.parent / "references").glob("*.md"))]
+    return [_flat(page.read_text(encoding="utf-8")) for page in pages]
+
+
 def _section():
     text = _executor()
     start = text.index(SECTION_HEADING)
@@ -68,15 +78,18 @@ def test_the_section_no_longer_infers_an_absent_human_from_the_launch():
 
 
 def test_no_sentence_of_the_skill_routes_by_a_headless_run():
-    assert "in a headless run" not in _flat(_executor()).lower()
+    for flat in _skill_pages():
+        assert "in a headless run" not in flat.lower()
 
 
 def test_every_pointer_to_the_section_names_the_mark():
-    flat = _flat(_executor())
-    pointers = [m.start() for m in re.finditer(re.escape('"When No Human Can Answer"'), flat)]
-    assert len(pointers) == 5
-    for at in pointers:
-        assert MARK_PHRASE in flat[at - 120:at], flat[at - 120:at + 30]
+    count = 0
+    for flat in _skill_pages():
+        pointers = [m.start() for m in re.finditer(re.escape('"When No Human Can Answer"'), flat)]
+        count += len(pointers)
+        for at in pointers:
+            assert MARK_PHRASE in flat[at - 120:at], flat[at - 120:at + 30]
+    assert count == 5
 
 
 def test_a_question_that_ends_the_turn_cannot_read_as_completion():

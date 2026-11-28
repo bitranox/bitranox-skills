@@ -30,6 +30,18 @@ a hole nobody has drawn a line under is one that gets rediscovered and half-fill
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 
+## [11.29.9]
+
+### Changed
+
+- `process-agents-subagent-driven-development`: the bodies of four sections moved verbatim to
+  reference pages, each read at the step that needs it: the later pre-flight checks to
+  `references/pre-flight-checks.md`, constructing reviewer prompts and the review loop to
+  `references/reviewer-prompts.md`, the final whole-branch review's inputs and instructions to
+  `references/final-review.md`, and file handoffs to `references/file-handoffs.md`. Every heading
+  stays in SKILL.md with a stub that says when to read its page and what it holds. The skill now
+  loads about 18,600 tokens on invoke instead of about 30,300.
+
 ## [11.29.8]
 
 ### Changed

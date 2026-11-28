@@ -159,67 +159,12 @@ proceed without comment. The
 review loop remains the net for conflicts that only emerge from
 implementation.
 
-**Check the plan's SHAPE in the same pass.** `task_brief.py` extracts a task by its
-`Task <id>` heading and prepends the plan's `Global Constraints` section. A plan written in plan
-mode as Context / Design / Verification prose, or with its tasks as a numbered list
-(`1. **Spike**: ...`) or as numbered sections (`## 1. Parser`), has neither, and the script exits 1
-saying the plan has no task headings at all. Do not hand-cut briefs with `sed`: they lose the
-constraints block, and with it the decisions every task relies on. Restructure the PLAN first,
-content unchanged: the decisions, measured facts and design under `## Global Constraints`, one
-`### Task <id>: <name>` heading per task. Commit it where the plan is tracked, and log the
-restructure in `EXECUTION-USER-REVIEW.md` as a decision you took.
-
-**In a worktree-isolated session (EnterWorktree) that log is a different file.** The worktree guard
-refuses an edit of the main checkout's `EXECUTION-USER-REVIEW.md`, and the file is gitignored, so
-the worktree has no copy. Keep a gitignored copy at the worktree root and fold it into the main
-log at merge (after ExitWorktree keep).
-
-**A task that ADDS or TIGHTENS a refusal** (a new validator, an empty-directory check, a stricter
-path rule) also breaks every existing test, fixture and doc example that relied on the old
-leniency, and those are part of the task. Before dispatching it, find them: grep the tests and
-fixtures for the shape the new check refuses, or apply only the new check with compuse-toolbox's
-`mutation_arm --mutate` and run the affected test files once. Name each one in the task's Files
-list (amend the plan and regenerate the brief). A brief silent about them reaches the implementer
-as a STOP, or as a test edit nobody can explain in review.
-
-**A brief's "stop if an existing test asserts the old behaviour" must add: decide by the test's
-SUBJECT.** A bug fix also breaks tests that passed only because the bug masked an input they
-never meant to depend on (a rounding that swallowed a default offset under a scaling test). Such
-a test keeps its subject and its expectation: the implementer pins the masked input with a
-comment saying why, and STOPs only when the test is about the old behaviour itself. The
-implementer template carries this rule; keep it when you write a brief's constraints by hand.
-
-**Plan mode must have ended before the first dispatch.** A subagent dispatched
-while the session is still in plan mode has been observed to inherit it: it
-explores, writes a plan file of its own and returns "ready to execute on
-approval" instead of code. A user who approves by REJECTING the ExitPlanMode
-call with approving text ("yes, do it") has not ended plan mode, and the
-session can stay in it for several turns. Before dispatching an implementer,
-confirm plan mode has actually ended: the "Exited Plan Mode" notice has
-arrived, or a Write outside the plan file succeeds. An implementer that comes
-back with a plan and no code is obeying the mode, not being timid: resume that
-same agent with an approval message via SendMessage ("approved, execute now")
-rather than re-dispatching from scratch, since its plan and context are
-already right. Plan mode switched on while writers are ALREADY running is a different case, with
-code already written: see "Interrupted Runs".
-
-**Before the first dispatch, settle what the session itself writes into the shared worktree.**
-Implementers and fixers commit from the tree you work in, and the commit gate reads that working
-tree whole. Commit your own edits there (a record file, an in-session task) before a writer
-commits, or give the writers a separate worktree: otherwise a writer's pathspec commit is refused
-over a file only you touched, and a fixer round is lost. The `reformat-md-tables` hook also writes
-there: it realigns the tables of every markdown file a Write or Edit targets or a Bash call leaves
-freshly changed. When the plan forbids editing markdown, or the checkout is a vendored upstream
-whose docs follow someone else's style, run `git config bitranox.reformatMdTables false` inside
-the checkout before the first Bash call (at once, if Bash already ran, then check `git status`
-for tables it already realigned), and after the first dispatch check `git status` for markdown
-nobody meant to change.
-
-**Never resume a FINISHED writer while another writer works in the same worktree.** Send a late
-item to the writer that is running, or to the next one. And tell every fixer to undo only the
-gate's own hunks, after reading `git diff`, never `git checkout -- <file>` on a whole file.
-Measured: a resumed fixer ran `git checkout -- pyproject.toml uv.lock` to undo the gate's version
-bump, wiped the other writer's uncommitted step, and that writer's gate then ran on a changed file.
+Before dispatching Task 1, also Read
+[references/pre-flight-checks.md](references/pre-flight-checks.md) and settle each point it
+lists: the plan's shape (task headings and Global Constraints, which `task_brief.py` needs),
+the decision log in a worktree-isolated session, tasks that add or tighten a refusal, the
+test-subject rule for a stop clause, plan mode having ended, what the session itself writes
+into the shared worktree, and never resuming a finished writer while another one works.
 
 ## When No Human Can Answer
 
@@ -520,144 +465,12 @@ review  -  send it back to the implementer and re-review.
 Per-task reviews are task-scoped gates. The broad review happens once, at the
 final whole-branch review. When you fill a reviewer template:
 
-- Do not add open-ended directives like "check all uses" or "run race tests
-  if useful" without a concrete, task-specific reason
-- Do not ask a reviewer to re-run tests the implementer already ran on the
-  same code  -  the implementer's report carries the test evidence
-- Do not pre-judge findings for the reviewer  -  never instruct a reviewer to
-  ignore or not flag a specific issue. If you believe a finding would be a
-  false positive, let the reviewer raise it and adjudicate it in the review
-  loop. If the prompt you are writing contains "do not flag," "don't treat X
-  as a defect," "at most Minor," or "the plan chose"  -  stop: you are
-  pre-judging, usually to spare yourself a review loop.
-- The global-constraints block you hand the reviewer is its attention
-  lens. Copy the binding requirements verbatim from the plan's Global
-  Constraints section or the spec: exact values, exact formats, and the
-  stated relationships between components ("same layout as X", "matches
-  Y"). The reviewer's template already carries the process rules (YAGNI,
-  test hygiene, review method)  -  the constraints block is for what THIS
-  project's spec demands.
-- Hand the reviewer its diff as a file: run this skill's
-  `python3 "$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/scripts/review_package.py" BASE HEAD` (from the repo under review) and pass the reviewer the file path
-  it prints (or, without bash: `git log --oneline`, `git diff --stat`,
-  and `git diff -U10` for the range, redirected to one uniquely named
-  file). The output never enters your own context, and the reviewer sees
-  the commit list, stat summary, and full diff with context in one Read
-  call. Use the BASE you recorded before dispatching the implementer  - 
-  never `HEAD~1`, which silently truncates multi-commit tasks.
-- Tests written FROM the plan encode its assumptions, so they cannot catch
-  a defect IN the plan: when the plan is wrong, the implementation and its
-  tests agree with each other and are wrong together, and the gate stays
-  green. Treat the plan as a hypothesis under review. Give the reviewer
-  the shipped code, not only the brief and the plan: the review package
-  (the diff with its HEAD context), plus an instruction to Read the
-  changed files at HEAD where a hunk is not enough. Say in the dispatch
-  that a finding contradicting the plan is still a finding: it reports it
-  labeled plan-mandated, at the severity the reviewer template's rubric
-  gives it (a rubric defect the plan mandates is Important there).
-- A dispatch prompt describes one task, not the session's history. Do not
-  paste accumulated prior-task summaries ("state after Tasks 1-3") into
-  later dispatches  -  a real session's dispatch hit 42k chars of which 99%
-  was pasted history. A fresh subagent needs its task, the interfaces it
-  touches, the global constraints, and any earlier review finding restated as
-  a short rule (see "Stale brief" under File Handoffs). Nothing else.
-  A rule you stated only in an earlier dispatch does not exist for the next
-  subagent, which inherits no earlier prompt. Put every standing rule (who
-  may spend money or reach a network, what is read-only, what must never be
-  committed) into the plan's Global Constraints, which every brief opens
-  with, never into one dispatch; when an agent breaks a rule, first check
-  that it was in THAT agent's dispatch.
-- Dispatch fix subagents for Critical and Important findings. Record Minor
-  findings in the progress ledger as you go, and point the final
-  whole-branch review at that list so it can triage which must be fixed
-  before merge. A roll-up nobody reads is a silent discard.
-- Minors never get a fix round of their own. A review with no open
-  Critical or Important finding completes the task, so do not put a
-  minor-only round to the user as the recommended option either - a project
-  rule like "accept no technical debt" is met by the ledger and the final
-  review's triage, not by fixing now. Every fix round is new code the next
-  re-review reads with fresh eyes, so rounds for minors breed more minors:
-  that is how one task reached ten fix rounds. Two kinds of finding never
-  go to the ledger, whatever severity they carry. One that conflicts with
-  a user decision, a Minor or a note in a log, goes to your human partner
-  at once as a decision (in a run marked "no human" or "full automatic",
-  "When No Human Can Answer" decides it). One labeled plan-mandated in security (an input path
-  outside an origin or auth check), layering (an inner layer naming an
-  adapter library's type) or test coverage (no real-dependency test of a
-  new write path) is routed by the plan-mandated rule below before the
-  final review, whatever severity the reviewer filed it at.
-- A finding labeled plan-mandated  -  or any finding that conflicts with
-  what the plan's text requires  -  is decided by what its FIX changes.
-  If the fix only makes the plan's code obey a rule the plan itself states
-  elsewhere, or only adds tests, dispatch the fix yourself and log the
-  decision in the git-ignored `EXECUTION-USER-REVIEW.md` at the repo root,
-  with a reopen-if line naming what would make it the human's question
-  after all. Any other fix, one that changes what the plan TEXT requires
-  the task to do, is the human's decision: present the finding and the
-  plan text, ask which governs, and do not dispatch that fix without
-  asking (in a run marked "no human" or "full automatic", "When No
-  Human Can Answer" decides it instead). Never dismiss a finding because the plan mandates it.
-- Before dispatching any fix, check the remedy it prescribes against what your human partner
-  asked for in this feature: the request or backlog line the work came from, and
-  `USER-DECISIONS.jsonl` at the main checkout's root. A remedy that removes, suppresses or changes
-  an output the user required is the user's decision, decided as for a fix that changes the plan
-  text, even when the finding itself is real.
-- A further instance of a defect CLASS your human partner already ordered
-  fixed in this pass is in scope, even when the order named only two
-  instances: fix it in the same round or ask the one question. Recording it
-  as found and left is the wave-off the Pathfinder rule forbids.
-- A re-review after a fix round gets that round's REAL parent (the commit the
-  fixer started from) as its BASE and named risks on the code the round ADDED (a refactor, a new helper, a new
-  test that must go RED), not only the question whether the listed findings
-  are fixed: the next round's defects sit in the last round's new code.
-  Two named risks belong in every such re-review. A fix that closes a race or conflict by
-  DROPPING an outcome (a new base record, a result, a write): was the dropped value the store's
-  truth? Dropping it leaves state on a stale base; the right shape applies the authoritative value
-  first, then re-applies the user's later edits. A fix that ADDS a public method, setter or
-  browser-side limit is new API: does it check its input's kind before mutating, and does a limit
-  set at the field's own maximum turn a visible error into silent truncation (set it one past)?
-  Measured in one run: a dropped new base reverted saved values, a new setter accepted a bool for
-  a number field and wedged the form, and `maxlength` at the maximum truncated pastes silently.
-- When the plan requires each commit of a task to stand alone (it may be cut
-  upstream by itself), verify per commit: cherry-pick ONLY that commit onto
-  the task's parent in a throwaway worktree and run the repo's lint and suite
-  there; a conflict or a failure means it does not stand alone. A report that
-  commit 1 alone passes says nothing about commit 2, which ran only on top of
-  commit 1. Put the check in the brief and in the reviewer's named risks.
-- When a dispatch asks an agent to work on a scratch copy of the repo or of a run or work
-  directory (to replay, simulate or review on a copy), name the copy method in the brief:
-  `git clone --no-local` of the repo plus only the journals or score files the check reads, one
-  copy (two at most), each deleted by its exact path when done. Forbid `cp -a` and `cp -r` of the
-  whole directory: a run directory can hold gigabytes of streams, and the session scratchpad
-  often sits on a size-limited `/tmp` that every session on the host shares, so a few whole
-  copies fill it and fail other sessions' writes.
-- A regression test that comes with a fix is only a restatement until it
-  FAILS against the defect. Require the fix report to show it failing with
-  the exact defect the fix removes put back: compuse-toolbox's
-  `mutation_arm --revert FILE <pre-fix commit>` runs it against the
-  pre-fix text, or `--mutate` reintroduces the defect, or a copy in a
-  fresh `mktemp -d` dir (see "Proving a Test Can Fail by Mutating Code" in
-  implementer-prompt.md). A test that passes there does not discriminate.
-- The final whole-branch review gets a package too: run
-  `python3 "$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/scripts/review_package.py" MERGE_BASE HEAD` (from the repo under review; MERGE_BASE = the commit the
-  branch started from, e.g. `git merge-base main HEAD`) and include the
-  printed path in the final review dispatch, so the final reviewer reads
-  one file instead of re-deriving the branch diff with git commands. What
-  else it reads and what it reports is "Final Whole-Branch Review" below.
-- Every fix dispatch carries the implementer contract: the fix subagent
-  re-runs the tests covering its change and reports the results, and commits under the same
-  attribution policy line the implementer got (see File Handoffs). Copy implementer-prompt.md's
-  gate.py paragraph, the scratch-output paragraph after it, and its "Committing" section into
-  the dispatch: a fixer committing beside
-  other writers needs the same no-amend rule and the same way to wait for a gate. Name the
-  covering test files in the dispatch and put them in the gate.py command as its suite  -  a
-  one-line fix does not need the whole suite. Before re-dispatching the reviewer, confirm the fix
-  report contains the covering tests, the command run, and the output; dispatch
-  the re-review once all three are present.
-- If the final whole-branch review returns findings, dispatch ONE fix
-  subagent with the complete findings list  -  not one fixer per finding.
-  Per-finding fixers each rebuild context and re-run suites; a real
-  session's final-review fix wave cost more than all its tasks combined.
+Before filling the first reviewer template, Read
+[references/reviewer-prompts.md](references/reviewer-prompts.md). It holds what a reviewer
+prompt must not add or pre-judge, the global-constraints lens, the review package, the plan
+treated as a hypothesis, which findings get a fix round (Critical and Important) and which are
+recorded (Minor), the plan-mandated rule, the check of a fix against the user's requirements,
+the re-review against the round's real parent, and the contract every fix dispatch carries.
 
 ## Final Whole-Branch Review
 
@@ -667,78 +480,10 @@ names), and a defect BETWEEN tasks (each task correct alone, wrong together: sta
 another consumes, an input one task produces that another cannot handle). The final review exists
 for those, so it reads more than the plan.
 
-Dispatch it to a fresh `opus` agent (or one per system, as below; effort `medium`, like every
-review) after the last task's review is approved, with the review package and these inputs, each
-by path:
-
-- the SOURCE DESIGN the plan implements: the document its header or Global Constraints names as
-  its source. Read it in full. If the plan names none, say so in the dispatch.
-- the plan at HEAD, with every amendment made during the run. The amended plan is the plan: judge
-  the branch against it, not against the plan as it stood at the start.
-- `.bitranox/sdd/progress.md` (or this plan's `progress-<plan>.md`), `.bitranox/sdd/decisions.md`
-  when present, and `EXECUTION-USER-REVIEW.md` when present: the decisions and amendments, and
-  the Minor findings the task reviews deferred to this review.
-- `USER-DECISIONS.jsonl` at the main checkout's root, when present: the user's recorded answers,
-  verbatim. If there is none, say so in the dispatch.
-
-When the branch touches several external systems (a database and a printer, a network service and
-a file format), split this review by system: one reviewer per side, each with the same inputs and
-told to probe the edges the plan never named on its side, such as a different service answering on
-the expected port, non-ASCII or out-of-codepage credentials and text, CPU or time spent before a
-size cap fires, and every exception type the system's library can raise. Every task's tests replay
-the plan's own model of each system, so a defect at an edge the plan never named passes all of
-them. Every reviewer reports DEFECTS; give the PLAN CHANGES part of instruction 2, the Minor
-triage of instruction 3 and the decision check of instruction 4 to one of them only. Merge their
-DEFECTS into one list before the confirmation step below.
-
-When the plan changes a user interface, the final review also includes a real-browser pass of the
-finished page: a screenshot of each state (opened, success, confirmation, refusal, warning,
-keyboard focus), each read back and judged. Code review and test-harness UI tests cannot see
-layout, focus rings or colours. Measured: a final review said ready to merge, and a separate
-screenshot pass then found four visual defects (no focus ring, a layout jump on a field error, a
-boxed form on a white page, reversed header colours), which cost a library release.
-
-Its instructions, in the dispatch:
-
-1. Hunt defects across the whole branch, design first: where does the delivered behaviour differ
-   from what the design requires, and where do two tasks' pieces fail together? Every finding
-   names the code lines and a CONCRETE failing input or event sequence (values, keystrokes, sizes);
-   a suspicion without one is not a finding. When the branch adds or changes a writer of shared
-   state (a store, a file tree, a database), run a concurrency check with two REAL processes
-   writing that state at once against one real instance, for each pairing: the changed writer
-   against itself and against every other writer of the same state, existing ones included.
-   Compare what the state holds afterwards with what the same writes leave when run one after the
-   other, from the same starting state, in either order; a state neither order gives is a DEFECT.
-   Per-task reviews run a single process and cannot see a race between one writer's plan and
-   another's writes, and such a race leaves every command at rc 0.
-2. Report in two parts. DEFECTS: each with severity (Critical, Important, Minor), the failing input,
-   the lines, and whether the plan's own text caused it. PLAN CHANGES: every way the branch extends
-   or departs from the plan as it stood at MERGE_BASE - what changed, where it is recorded (plan
-   amendment, decisions file, review log, nowhere), and whether the design supports it. A departure
-   recorded nowhere is also a DEFECT.
-3. Triage the deferred Minor list: fix before merge, or keep as recorded debt, one line each.
-   Re-judge each item labeled plan-mandated at the rubric's severity, not the one it was filed at.
-4. Check every decision the PLAN took (an accepted exception, a narrowed scope, a numbered
-   decision entry in the plan or the decisions file) against the user's recorded answers in
-   `USER-DECISIONS.jsonl`. A plan decision that narrows a user decision, or adds an exception the
-   user's answer does not carry, is a DEFECT however faithfully the code follows the plan; in
-   place of a failing input it quotes the plan's line and the user's answer. A plan decision on a
-   point no recorded answer covers is no DEFECT here. Then check the SHIPPED behaviour against
-   every recorded answer, the plan aside: quote each answer verbatim beside what the branch does
-   for it, defaults and pre-filled values included; a behaviour that departs from an answer is a
-   DEFECT even where the plan prescribes it. With no such file, report this check as not made.
-   The task reviews judge code against the plan, so they approve code that follows such a
-   decision. Measured: a plan accepted one error path that named less than the user's answer
-   required, six task reviews approved the code, and only a final review that read the user's
-   answers found it.
-
-Then, before fixing anything, confirm each Critical and Important defect yourself: run its failing
-input, or read the code path it names far enough to see it fail (a decision defect from
-instruction 4: read its two quotes in the files they come from). Dispatch ONE fix subagent with
-the confirmed list (see the bullet above), under the same regression-test rule: each test it adds
-must fail with that defect put back. A defect the fix would resolve by changing what the plan text
-requires goes through the plan-mandated rule above. The PLAN CHANGES list goes, unchanged, into the
-final message to the user, after the result.
+Before dispatching it, Read [references/final-review.md](references/final-review.md): its
+inputs (source design, amended plan, progress and decision files, `USER-DECISIONS.jsonl`),
+the split by external system, the real-browser pass for a user interface, the four
+instructions of the dispatch, and the confirmation of each defect before its one fix round.
 
 ## Failure-Modes Review
 
@@ -789,7 +534,8 @@ the plan is then the only source of the required behaviours. Its instructions, i
 In the subagent flow, handle its findings as you handle the final review's DEFECTS: the same
 confirmation before any fix, ONE fix subagent with the confirmed list under the same
 regression-test rule, and the same routing for a fix that changes what the plan text requires or an
-output your human partner asked for (the plan-mandated rule and the user-requirement check above;
+output your human partner asked for (the plan-mandated rule and the user-requirement check in
+[references/reviewer-prompts.md](references/reviewer-prompts.md);
 in a run marked "no human" or "full automatic", "When No Human Can Answer" decides it). It rates
 findings High, Medium or Low. **Its rating is a claim until you have checked it against the code:**
 run the finding's concrete input, or read the code path far enough to see what the code does with
@@ -808,183 +554,12 @@ Everything you paste into a dispatch prompt  -  and everything a subagent
 prints back  -  stays resident in your context for the rest of the session
 and is re-read on every later turn. Hand artifacts over as files:
 
-- **Task brief:** before dispatching an implementer, run this skill's
-  `python3 "$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/scripts/task_brief.py" PLAN_FILE N` (from the repo under review)  -  it extracts the task's full text to a
-  uniquely named file and prints the path. The brief opens with the plan's
-  `Global Constraints` section, verbatim: a constraint that names the
-  tasks it binds ("applies to Tasks 1, 2 and 6, so tests/test_launch.py is
-  in scope") lives there and not in the task, so without it the task's
-  Files list reads complete and is wrong. A plan that files constraints
-  under any other heading gets none of them carried: reconcile the brief's
-  Files list against those constraints yourself and forward each one that
-  names this task. Exit 1 means no such task; exit 2 with a list of
-  `line N:` headings means two headings share the id (a plan whose phases
-  restart numbering) - never dispatch the pair as one task: ask the human
-  which heading is meant, as for a plan contradiction whose fix changes
-  the plan text, and re-run once
-  the plan gives each its own id.
-  Compose the dispatch so the
-  brief stays the single source of requirements. Your dispatch should
-  contain: (1) one line on where this task fits in the project; (2) the
-  brief path, introduced as "read this first  -  it is your requirements,
-  with the exact values to use verbatim"; (3) interfaces and decisions
-  from earlier tasks that the brief cannot know; (4) your resolution of
-  any ambiguity you noticed in the brief; (5) the report-file path and
-  report contract; (6) for any agent that may commit, the repo's commit-attribution policy
-  line (see the next bullet). Exact values (numbers, magic strings, signatures, test
-  cases) appear only in the brief; the policy line is the one the dispatch repeats. Never add a
-  merge, version bump, release or build step to an implementer or fixer dispatch: the agent does
-  it before any independent review, and a defect the review finds is already on the main branch.
-  You merge once the task review is clean and the commit messages pass the attribution check
-  below; a release or build is a dispatch of its own after that. Nor ask an agent to squash or
-  amend: have it leave plain new commits and hand back the exact squash command and message file,
-  and run the squash yourself. In auto mode the permission classifier judges each subagent's
-  history rewrite on its own and refuses some, and a rewrite refused for the subagent is not yours
-  to run on its behalf: that one goes to your human partner.
-- **Commit attribution is a stated policy, never the subagent's default.** A subagent's harness
-  can carry a system reminder telling it to append attribution lines to every commit (a
-  `Co-Authored-By:` trailer, a "Generated with" footer), and the subagent follows it unless its
-  dispatch says otherwise, whether the repo forbids such lines or requires different ones.
-  Determine the policy once per run: your human partner's instructions (their standing rules
-  included) first, then the project's `CLAUDE.md`/`AGENTS.md` or `CONTRIBUTING`, else the
-  convention the repo's own `git log` shows. Write it into the plan's Global Constraints, so every
-  brief states it, and into the `[ATTRIBUTION_POLICY]` line of every dispatch whose agent may
-  commit, as the rule that governs over any conflicting reminder in the agent's context:
-  "Commit messages: no tool attribution lines" and "Commit messages: end each with
-  `Co-Authored-By: <assistant>`" are both valid policies.
-- **Before merging or pushing a subagent's commits**, read their messages,
-  `git log --format=%B <base>..HEAD` (`<base>` = the BASE you recorded before the dispatch; the
-  branch's merge base before finishing the branch), and check each against the stated policy,
-  both what it forbids and what it requires. A forbidden tool trailer shows in
-  `git log --format=%B <base>..HEAD | grep -inE '^co-authored-by:|generated with'` (judge each
-  hit against the policy: a human co-author can be allowed); a required trailer `<Key>` shows on
-  every line of `git log --format='%h [%(trailers:key=<Key>,valueonly,separator=%x2C)]' <base>..HEAD`,
-  and `[]` marks a commit without it. Reword a violation before the merge (a fix dispatch
-  carrying the policy line, or a reword on the branch); never merge it to fix it later. A reword
-  that changes only messages keeps the clean review valid, and needs no test re-run, when
-  `git rev-parse --verify HEAD^{tree}` is the same before and after; then re-run the check.
-- **Before you send any dispatch**, read the assembled prompt once more for two things that
-  make an agent answer confidently from nothing:
-  - an unfilled placeholder token (`EXCERPT_PLACEHOLDER`, `[BRIEF_FILE]`, `<paste here>`) left
-    from a template or an earlier dispatch: the agent runs with no material and returns an
-    empty or invented answer instead of asking;
-  - a path that does not exist where the agent runs. A worktree holds only TRACKED files, so a
-    project `CLAUDE.md` (or any doc you point at) that is untracked or gitignored is absent from
-    every worktree: check with `git ls-files --error-unmatch CLAUDE.md` and, when it is not
-    tracked, give the main checkout's absolute path instead. The same goes for a report path:
-    name one the agent can write where it runs.
-- **Quote a user decision verbatim, never the plan's restatement.** When a task rests on a
-  decision your human partner took through a question, generate the brief with
-  `task_brief.py PLAN_FILE N --decision "<text>"` (repeatable, one per decision): it quotes the
-  decision's own text under "## User decisions" (the question, the chosen label, each chosen
-  option's description, any note), from `USER-DECISIONS.jsonl` at the main checkout's root, where
-  every answered question is logged. `<text>` must occur in exactly one record's question or
-  chosen label; the script refuses (exit 1, naming the text) when it matches none or several, so
-  lengthen it until it names one. Quote words of the question or the option label as recorded:
-  the question's short header chip and a paraphrase of the decision match nothing. A decision
-  given as a plain chat message has no record at all, so write it into the plan's Global
-  Constraints. The reviewer reads the same brief, so it judges against the same words. A plan's
-  one-line summary of an option drops qualifiers, and code built and reviewed against the summary
-  passes review while contradicting the decision.
-- **A requirement you add from a source document** (the design, a spec section) quotes its
-  sentence verbatim with the section it comes from, never your restatement: the implementer builds
-  to your wording, so a restatement that shifts one word ("the connection is marked broken"
-  restated as "that direction is broken") becomes the design. Tell the task reviewer to check each
-  requirement the dispatch adds against the text it cites, not against the dispatch.
-- **A test you require beyond the brief names the defect it must catch, never its shape.** For a
-  test of a wiring or a choice (which collaborator gets built, which branch runs), state the mutant
-  it must kill ("with the stand-in still wired, the test fails") and leave the method to the
-  implementer. A prescribed method is followed literally and can produce a test that asserts its
-  own setup and stays green with the wiring broken; the stated mutant is also what the reviewer
-  checks the test against.
-- **A requirement you add beyond the brief that names an observable** (assert a flag, a status
-  bit, a field): first grep that the code under change can PRODUCE it. A requirement copied from a
-  reference implementation is a premise, not a fact about this code. If the mechanism is missing,
-  say so in the brief: the plumbing is a decision of its own.
-- **A restriction you add beyond the brief** ("do not run X", "skip Y", "leave
-  Z alone") reaches the implementer with MORE force than the brief, and in auto
-  mode the permission classifier enforces it too, refusing the step the brief
-  asks for. Before adding one, read the task's FULL text in the brief file -
-  every step body, not only the step headers - and never decide from a filtered
-  view (a `grep` of step headers, `cut -c`, `head`): it drops a step's
-  continuation lines, which is where a step's second action ("roll back, then
-  restore-wu") sits. Short context is no exception: one brief costs less to
-  read than the rerun a wrong restriction causes. When the restriction NAMES A FILE and says what
-  it holds ("leave X alone, it is the deploy code"), read that file too: never characterise a
-  file from a file list (a stopped run's `git status`, a diff stat), where a deleted file next to
-  the one you worry about looks like part of it. Then:
-  - no step needs the action and nothing is ambiguous: drop the restriction -
-    the brief already does not ask for the thing you feared;
-  - a step needs the action you meant to forbid: the step wins. Drop the
-    restriction when your worry was the action itself; when the action is
-    still unacceptable HERE (the target it runs against, data it would
-    destroy), that is a constraint the plan does not state - last bullet;
-  - the brief is genuinely ambiguous and the plan or an earlier task settles
-    it: write that under item (4) as a positive pointer that quotes the brief
-    text it clarifies ("the rollback is Step 6's command"), never as a bare
-    prohibition;
-  - the plan settles nothing - a meaning nobody chose, or a constraint it does
-    not state ("never against staging", or a restriction you still want
-    although the first bullet says to drop it): ask the human before
-    dispatching, then put the answer into the PLAN and regenerate the brief,
-    as for a stale brief below. Never pick the answer yourself, in the
-    dispatch or in the plan.
-- **Stale brief:** a brief is a snapshot of the plan, and the work moves under
-  it. The brief is the implementer's requirements, so a stale line arrives with
-  full authority. Before generating or dispatching any task after the first,
-  re-read it and the plan's Global Constraints against the shipped code when
-  any of these happened since the plan was written:
-  - a review round changed behaviour (removed or reshaped a mechanism), not
-    just fixed a bug: later tasks still describe the old behaviour, in prose,
-    docs and CHANGELOG lines alike;
-  - a fix changed code the plan pins verbatim as a code block: a regenerated
-    brief, even for the same task's next fix round, hands the old block back;
-  - a task review ACCEPTED a deviation from its brief (a keyword not added, a
-    renamed function, a different signature): before marking the task
-    complete (or, once it is complete, now), grep the remaining tasks and the
-    plan for the planned name, then either have the deviation fixed in the
-    task's own fix round or correct every later task that depends on it - a
-    deviation the review rated Minor gets no fix round of its own, so for it
-    correct the later tasks - and record the deviation in the progress ledger
-    beside the task;
-  - a fix round ADDED something a later task must consume or carry on (a new counter or field, a
-    new session rule): write it into that later task's plan section in the same turn the fix
-    lands. That task's code block in the plan does not carry it, so a brief generated later from
-    the plan drops it;
-  - a decision changed how work is DONE (the gate command, a lock, the commit
-    form, the test invocation), wherever it was recorded: grep the Global
-    Constraints for the retired mechanism and replace it with the new one in
-    the same turn, because that block
-    reaches every later implementer with the most authority, and re-reading
-    "the task" never covers it.
-
-  Amend the PLAN, then regenerate the brief. When a correction cannot wait, put
-  it in the dispatch as governing over the brief and name the brief text it
-  supersedes. Check by grep that each symbol the Files list names lives where
-  the plan says. When an earlier task needed fix rounds, forward the review
-  findings that apply to later tasks as short rules under dispatch item (3),
-  never as that task's history.
-- **Agents already running are a bet on the plan.** Every dispatched brief
-  freezes the plan's assumptions into a fresh context, so a plan defect voids
-  every agent in flight at once, not only the next brief, and their tokens are
-  already spent. Dispatch no further ahead than the plan is validated: the next
-  task's implementer waits for the current task's review, and no background
-  queue of later-task implementers, reviewers or fixers runs ahead of it, however
-  much spare capacity there is (one more reason for the Never rule against
-  parallel implementers). Two signals are an order to stop dispatching, not to
-  backfill the queue: a review round that changes behaviour, and a pending user
-  decision that later tasks depend on. When the plan is being rewritten, stop
-  new dispatches first, then decide what to do with what is already running.
-- **Report file:** name the implementer's report file after the brief
-  (brief `.../task-<ID>-<plan8>-brief.md` -> report `.../task-<ID>-<plan8>-report.md`, where
-  `<plan8>` is the plan-path digest `task_brief.py` puts in the brief's name) and put it in
-  the dispatch prompt. The implementer writes the full report there and
-  returns only status, commits, a one-line test summary, and concerns.
-- **Reviewer inputs:** the task reviewer gets three paths  -  the same brief
-  file, the report file, and the review package  -  plus the global
-  constraints that bind the task.
-- Fix dispatches append their fix report (with test results) to the same
-  report file and return a short summary; re-reviews read the updated file.
+Before the first dispatch, Read [references/file-handoffs.md](references/file-handoffs.md):
+the task brief (`task_brief.py`) and what a dispatch adds to it, the commit-attribution policy
+and the check of a subagent's commit messages before merging, the reread of every dispatch
+before sending, quoting user decisions and source requirements verbatim, requirements and
+restrictions added beyond the brief, stale briefs and running agents, report files, and the
+reviewer's inputs.
 
 ## Durable Progress
 
@@ -1040,11 +615,15 @@ trample; the full procedure for each is in [references/interrupted-runs.md](refe
 
 Use the Read tool to load a file below when its topic comes up.
 
-| Topic                                                                                            | File                                                             |
-|--------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
-| Interrupted runs - plan mode mid-run, usage-limit stops, borrowed resources, resumed sessions    | [references/interrupted-runs.md](references/interrupted-runs.md) |
-| Worked example of one plan run; advantages and costs against other ways to execute a plan        | [references/example-workflow.md](references/example-workflow.md) |
-| Model tiers - the three effort channels, agent roster fixed at session start, model-switch hooks | [references/model-tiers.md](references/model-tiers.md)           |
+| Topic                                                                                                   | File                                                               |
+|---------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
+| Interrupted runs - plan mode mid-run, usage-limit stops, borrowed resources, resumed sessions           | [references/interrupted-runs.md](references/interrupted-runs.md)   |
+| Worked example of one plan run; advantages and costs against other ways to execute a plan               | [references/example-workflow.md](references/example-workflow.md)   |
+| Model tiers - the three effort channels, agent roster fixed at session start, model-switch hooks        | [references/model-tiers.md](references/model-tiers.md)             |
+| Pre-flight checks - plan shape, refusal-tightening tasks, plan mode ended, shared-worktree writes       | [references/pre-flight-checks.md](references/pre-flight-checks.md) |
+| Reviewer prompts and the review loop - fix rounds, Minors, plan-mandated rule, re-reviews, fix contract | [references/reviewer-prompts.md](references/reviewer-prompts.md)   |
+| Final whole-branch review - inputs, split by system, browser pass, four instructions                    | [references/final-review.md](references/final-review.md)           |
+| File handoffs - task brief, dispatch contents, commit attribution, stale briefs, report files           | [references/file-handoffs.md](references/file-handoffs.md)         |
 
 ## Red Flags
 
