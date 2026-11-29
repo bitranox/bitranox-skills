@@ -32,3 +32,13 @@ Decisions: d-20261129-79e484a0, d-20261129-789af87f, d-20261129-13eb5540
 - [x] SKILL.md 1,740 to 1,828 words (limit 1,860, `len(text.split())`); description 489 to 544
       characters (limit +80, cap 1024); front matter parses with a YAML loader.
 - [x] ASCII only; prose lines fit 100 columns; `skill_decisions.py check` 0 findings.
+
+## Review fix round
+
+- [x] The description phrase moved after "splitting a long function or module": placed early it
+      pushed renaming, moving, name and splitting out of the 14 head tokens the keyword router
+      keeps (`build_skill_triggers.py` MAX_HEAD). The rebuilt `skill_triggers.json` entry equals
+      the pre-change entry; the new words reach the model through the listed description only.
+- [x] The pointer opens with "These rules govern a refactor inside another task." so a reader
+      does not take the refactoring job as a fourth case of the in-task list. SKILL.md now
+      1,837 words, description 544 characters.
