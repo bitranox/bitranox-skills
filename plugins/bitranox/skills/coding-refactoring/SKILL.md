@@ -103,7 +103,7 @@ limits win over its fallback targets.
 
 ## Duplicates that differ
 
-Two copies that differ in one line are not one behaviour. Merging them into one picks a behaviour
+Two copies that differ, even in one line, are not one behaviour. Merging them picks a behaviour
 for the callers of the other copy: a behaviour change. As a refactor, extract one helper whose
 parameter reproduces each copy exactly, and keep both call sites' results unchanged. Then report
 the difference and ask which is right; making them agree is a separate fix commit with a test that
@@ -152,7 +152,7 @@ the shared mechanism rather than stacking a special case on it.
 | Mistake                                            | What happens instead                                                |
 |----------------------------------------------------|---------------------------------------------------------------------|
 | Refactor and behaviour change in one commit        | A reviewer cannot tell which line changed what callers see          |
-| Merging two copies that differ in one line         | One copy's callers silently get the other's behaviour               |
+| Merging two copies that differ, even in one line   | One copy's callers silently get the other's behaviour               |
 | Trusting a green suite that never covered the code | The refactor is unproven; nothing could have gone red               |
 | Renaming with the checker as the only proof        | A string, a patch target or a stored record still names the old one |
 | A repo-wide auto-fix inside a task                 | Hundreds of unreviewed lines bury the task's change                 |

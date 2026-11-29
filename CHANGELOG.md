@@ -37,6 +37,9 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   task itself: size and complexity targets (the project lint config first, research-based
   fallbacks), how to find and rank the work, when to merge duplicates and when not, when to
   extract or inline, a simplification catalogue, splitting a module, and judging the result.
+  The router's description gains the refactoring-job keywords (a job to reduce complexity,
+  nesting or duplicate code), and the Python and Rust companions each point to the page in
+  one line.
 
 ## [11.31.0]
 

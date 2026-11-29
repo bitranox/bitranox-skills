@@ -39,15 +39,22 @@ JOB_HEADINGS = (
 )
 JOB_MAX_WORDS = 2000
 ROUTER_MAX_WORDS = 1860
-# A key starts with a letter, so `[8:20]` (a pylint report excerpt) and `[tool.pylint]` are not
-# keys; `[text](url)` is a Markdown link, not a key.
+# A key starts with a letter and holds only letters, digits and hyphens, so `[<start>:<end>]` (a
+# pylint report excerpt) and `[tool.pylint]` are not keys; `[text](url)` is a Markdown link.
 SOURCE_KEY = re.compile(r"\[([A-Za-z][A-Za-z0-9-]*)\](?!\()")
 SOURCE_ENTRY = re.compile(r"^- \[([A-Za-z][A-Za-z0-9-]*)\]")
 EVIDENCE = re.compile(r"\b(?:MEASURED|CONVENTION)\b")
 URL = re.compile(r"https?://\S+")
 TABLE_SEPARATOR = re.compile(r"^\|[\s:|-]+\|$")
 IN_TASK_RULE = "Refactor only when one of these holds:"
-IN_TASK_LEADS = ("- **Preparatory:**", "- **A third copy:**", "- **A review finding names it.**")
+# The first line of each bullet, verbatim: a fourth bullet or a rewritten one widens the rule.
+IN_TASK_BULLETS = (
+    "- **Preparatory:** the restructure makes the change your task asks for smaller or safer"
+    ' ("make the',
+    "- **A third copy:** your change would otherwise add a third copy of logic that already exists"
+    " twice.",
+    "- **A review finding names it.** A fixer refactors what the finding asks, no more.",
+)
 
 
 def _text(skill):
@@ -192,16 +199,12 @@ def test_the_word_budget_holds(path: Path, limit: int):
     assert words <= limit, f"{path.name}: {words} words, over the budget of {limit}"
 
 
-def _first_line_starting(lines: list[str], lead: str) -> int:
-    """Index of the first line starting with `lead`, or -1 when none does."""
-    return next((i for i, line in enumerate(lines) if line.startswith(lead)), -1)
-
-
 def test_the_in_task_refactor_rule_is_unchanged():
     lines = _text(GENERIC).split("\n")
     assert IN_TASK_RULE in lines, f"{GENERIC} lost the line {IN_TASK_RULE!r}"
-    rule = lines.index(IN_TASK_RULE)
-    found = [_first_line_starting(lines, lead) for lead in IN_TASK_LEADS]
-    missing = [lead for lead, i in zip(IN_TASK_LEADS, found, strict=True) if i < 0]
-    assert missing == [], f"{GENERIC} lost the rule's bullets: {missing}"
-    assert rule < found[0] < found[1] < found[2], f"the rule's bullets moved out of order: {found}"
+    start = lines.index(IN_TASK_RULE) + 2
+    assert lines[start - 1] == "", "the rule's list no longer follows its line after one blank line"
+    end = lines.index("", start) if "" in lines[start:] else len(lines)
+    bullets = [line for line in lines[start:end] if line.startswith("- ")]
+    assert len(bullets) == 3, f"the rule lists {len(bullets)} conditions, not 3: {bullets}"
+    assert tuple(bullets) == IN_TASK_BULLETS, bullets

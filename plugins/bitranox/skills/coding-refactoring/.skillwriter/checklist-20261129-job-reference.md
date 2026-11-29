@@ -6,7 +6,7 @@ ranking, duplicates, extract or inline, a simplification catalogue, module split
 result. SKILL.md gains a pointer sentence after the in-task rule, a reference table and
 refactoring-job keywords in the description; the in-task rule itself is unchanged.
 
-Decisions: d-20261129-79e484a0, d-20261129-789af87f, d-20261129-13eb5540
+Decisions: d-20261129-79e484a0, d-20261129-789af87f, d-20261129-13eb5540, d-20261129-d93a01c1
 
 ## RED
 
@@ -42,3 +42,35 @@ Decisions: d-20261129-79e484a0, d-20261129-789af87f, d-20261129-13eb5540
 - [x] The pointer opens with "These rules govern a refactor inside another task." so a reader
       does not take the refactoring job as a fourth case of the in-task list. SKILL.md now
       1,837 words, description 544 characters.
+
+## Final review fix round
+
+- [x] "Judge the result": no function over a target got worse, and the clone count did not rise
+      and fell where clones were in scope (an Extract Function raises total complexity).
+- [x] "Find the work": the Python and Rust command blocks are labelled, and the Rust block runs
+      `uvx lizard -T nloc=25 -C 10 -a 7 <path>` (executed on a scratch `.rs` file: an 8-parameter
+      function flagged, exit 1).
+- [x] Targets: a limit is the project's only when its config file sets it; `--show-settings`
+      prints tool defaults too.
+- [x] Ranking: per-function history `git log -L :<function>:<file> -s --format=%h | grep -c .`,
+      executed on functions in `plugins/bitranox/hooks/`; an indented Python method and a Rust
+      method inside `impl` exit 128 "no match" until `.gitattributes` names `diff=python` or
+      `diff=rust`, which the page says. No git history: rank by size and say so.
+- [x] Size in "churn times size" is NLOC from lizard for a function, lines for a file; before
+      numbers go in the job's report and the commit message body.
+- [x] No Node and an in-file clone: read the file, report that no detector ran, no clone count.
+- [x] SKILL.md "Duplicates that differ" and its mistakes row cover any difference ("even in one
+      line"); the superseding rule d-20261129-d93a01c1 carries the new anchor.
+- [x] Parameters: other languages have no fallback; the project or the reviewer decides.
+- [x] PLR0912 and PLR0915 run at ruff's defaults (12 branches, 50 statements); every ruff
+      command reads `uvx ruff check`, and each added Python command executed.
+- [x] The test-edit line in "Judge the result" matches SKILL.md: a test file changes only where a
+      moved or renamed name is imported.
+- [x] [PMD-CPD] links the CPD page (HTTP 200); the pylint example reads
+      `==<module>:[<start>:<end>]`.
+- [x] `test_the_in_task_refactor_rule_is_unchanged` pins three bullets and each first line:
+      with mutation_arm, a fourth bullet and a rewritten bullet both SURVIVED the old test and
+      are KILLED by the new one, baseline green first and last.
+- [x] Both ledger anchors in the page stay verbatim; `skill_decisions.py check` 0 findings.
+- [x] Reference page 1,999 words (limit 2,000), SKILL.md 1,837 (limit 1,860); description
+      unchanged; ASCII only; prose lines fit 100 columns.

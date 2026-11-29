@@ -11,3 +11,5 @@ Decisions: none - a pointer to commands whose rules are recorded in the coding-r
 - [x] Every command the bullet names executed against a scratch sample (router checklist,
       "Commands").
 - [x] ASCII only; lines fit 100 columns.
+- [x] Final review fix round: the bullet lists ruff C901/PLR0913/PLR0917 and preview PLR1702 with
+      the targets and says PLR0912 and PLR0915 run at ruff's defaults, matching the router page.

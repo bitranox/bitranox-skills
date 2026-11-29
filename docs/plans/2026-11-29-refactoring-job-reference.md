@@ -124,10 +124,10 @@ Summarised here so each task can cite it; the URLs go into the file.
     parameters 5 (Python) / 7 (Rust), module length none (review prompt at pylint's 1000).
     Function length row: CONVENTION "rounded from Chowdhury's 24 SLOC finding" (SLOC excludes
     blanks and comments). Measured by: Python has no ruff or pylint line-count rule (PLR0915 counts
-    statements, ceiling 50), so lizard (`uvx lizard -L 25 -C 10 -a 5 <path>`) or reviewer count;
-    Rust `clippy::too_many_lines` with `too-many-lines-threshold`. Cognitive complexity: Python
-    complexipy (`uvx complexipy <path> --max-complexity-allowed 15`), Rust
-    `clippy::cognitive_complexity` with `cognitive-complexity-threshold`. Nesting: Rust
+    statements, ceiling 50), so lizard (`uvx lizard -T nloc=25 -C 10 -a 5 <path>`)
+    or reviewer count; Rust `clippy::too_many_lines` with `too-many-lines-threshold`.
+    Cognitive complexity: Python complexipy (`uvx complexipy <path> --max-complexity-allowed 15`),
+    Rust `clippy::cognitive_complexity` with `cognitive-complexity-threshold`. Nesting: Rust
     `excessive-nesting-threshold` in clippy.toml, Python ruff PLR1702 (preview) or reviewer.
     Other languages: lizard for length, CCN and parameters, jscpd for duplicates.
     Rules under the table: targets, never gates; never split below usefulness (do not create
