@@ -215,7 +215,8 @@ Summarised here so each task can cite it; the URLs go into the file.
 - Create: `plugins/bitranox/skills/coding-refactoring/.skillwriter/checklist-20261129-job-reference.md`
 
 - [ ] **Step 1:** Tests: the file exists and SKILL.md links it; every Interfaces heading is present;
-  each fallback table row carries MEASURED or CONVENTION and a URL; the file is within 2,000
+  each fallback table row carries MEASURED or CONVENTION and a [Key] that resolves to one
+  line under `## Sources` holding a URL; the file is within 2,000
   words and SKILL.md within 1,860 (both by `len(text.split())`); the in-task rule anchor in
   SKILL.md is unchanged; the companions are NOT required to link the file (they name commands). Prove two of them RED with
   `mutation_arm.py` (delete the SKILL.md link; drop the evidence word from one row).
