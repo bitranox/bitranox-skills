@@ -188,6 +188,12 @@ Summarised here so each task can cite it; the URLs go into the file.
   at most 80 more characters, measured with `len()`; rewrite rather than append if needed.
 - [ ] **Step 3:** Each companion: one line under its tool section naming the reference file's
   "Find the work" commands for its language.
+- [ ] **Step 4 (moved from Task 4, because the commit gate refuses a SKILL.md change without a
+  checklist in that skill's own `.skillwriter/`):** the three ledger entries of Task 4 Step 2,
+  written with `skill_decisions.py add --from-file` once the text exists, and one checklist per
+  touched skill dir (`checklist-20261129-job-reference.md`): the router's carries
+  `Decisions: <the three ids>` and the Task 0 RED result; each companion's carries
+  `Decisions: none - <reason>`. Task 5 appends its GREEN results to the router's checklist.
 
 ### Task 3: Verify every command the file prints
 
@@ -206,7 +212,7 @@ Summarised here so each task can cite it; the URLs go into the file.
   control, and the churn line must rank the most-touched file first; record exit
   codes. Fix the file where a command or exit-code claim is wrong.
 
-### Task 4: Tests, ledger, checklist
+### Task 4: Tests (ledger and checklists moved to Task 2 Step 4)
 
 **Files:**
 - Modify: `plugins/bitranox/hooks/tests/test_refactoring_skill_family_text.py`
