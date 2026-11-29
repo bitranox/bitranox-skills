@@ -2,8 +2,8 @@ Reference page of `bitranox:coding-refactoring`, read from its SKILL.md for a re
 
 # A refactoring job: targets, finding the work, judging the result
 
-SKILL.md holds the rules every refactor follows; this page adds what a job aimed at shorter,
-less duplicated, more readable code needs. Keys in square brackets resolve under "Sources".
+SKILL.md holds the rules every refactor follows; this page adds what a refactoring job needs.
+Keys in square brackets resolve under "Sources".
 
 ## When this file applies
 
@@ -14,10 +14,10 @@ lines that task changes goes to `OPEN-WORK.md` as a `FOUND:` line, not into the 
 
 ## Targets
 
-Read the project's own limits first; a target the project sets wins over every fallback below.
+Read the project's own limits first; a project target wins over every fallback below.
 
-- Python: `ruff check --show-settings` (look for `lint.mccabe.max-complexity` and the
-  `lint.pylint.*` limits), and `[tool.pylint]` in `pyproject.toml` or a `.pylintrc`.
+- Python: `ruff check --show-settings <file>` (look for `linter.mccabe.max_complexity` and the
+  `linter.pylint.*` lines), and `[tool.pylint]` in `pyproject.toml` or a `.pylintrc`.
 - Rust: `clippy.toml` or `.clippy.toml` (the `*-threshold` keys).
 - Any language: `sonar-project.properties`, a Sonar quality profile, a complexity step in CI.
 
@@ -25,10 +25,10 @@ Where the project sets none, use the fallback. "Lint ceiling" is the tool's defa
 
 | Metric | Fallback | Lint ceiling (tool default) | Evidence | Measured by |
 |---|---|---|---|---|
-| Function length | 25 lines | ruff: no line rule, PLR0915 counts statements (50); clippy `too_many_lines` 100 (pedantic) | CONVENTION: rounded from the MEASURED finding that methods of 24 SLOC or fewer are less change- and bug-prone (SLOC: no blanks, no comments) [Chowdhury22] | Python: `uvx lizard -L 25 -C 10 -a 5 <path>` or a reviewer count [lizard]; Rust: `clippy::too_many_lines` with `too-many-lines-threshold`; other: lizard |
+| Function length | 25 lines | ruff: no line rule, PLR0915 counts statements (50); clippy `too_many_lines` 100 (pedantic) | CONVENTION: rounded from the MEASURED finding that methods of 24 SLOC or fewer are less change- and bug-prone (SLOC: no blanks, no comments) [Chowdhury22] | Python: `uvx lizard -T nloc=25 -C 10 -a 5 <path>` (NLOC; `-L` also counts blanks and comments) or a reviewer count [lizard]; Rust: `clippy::too_many_lines` with `too-many-lines-threshold`; other: lizard |
 | Cyclomatic complexity | 10 | ruff C901 10; pylint none by default; clippy has no cyclomatic lint | CONVENTION: McCabe's 10, which NIST says has significant supporting evidence, with 15 used successfully [NIST235] | Python: ruff C901 or lizard `-C 10`; Rust: lizard `-C 10`; other: lizard |
 | Cognitive complexity | 15 | Sonar S3776 15; clippy `cognitive_complexity` 25 (restriction group, its docs disown it as a measure) [Clippy-CC]; complexipy 15 [complexipy] | CONVENTION: Sonar's rule default, "not a scientific constant" [Sonar-CC]; the metric MEASURED against comprehension time, no threshold [MunozBaron20] | Python: `uvx complexipy <path> --max-complexity-allowed 15`; Rust: `clippy::cognitive_complexity` with `cognitive-complexity-threshold`; other: Sonar |
-| Nesting depth | 3 | ruff PLR1702 5 (preview); pylint `max-nested-blocks` 5; clippy `excessive_nesting` inert (0) | CONVENTION: "more than 3 levels of indentation" is too many [Kernel]; the evidence supports the direction, not a number | Python: ruff PLR1702 (preview) or reviewer; Rust: `excessive-nesting-threshold` in clippy.toml; other: reviewer judgement, no tool |
+| Nesting depth | 3 | ruff PLR1702 5 (preview); pylint `max-nested-blocks` 5; clippy `excessive_nesting` inert (0) | CONVENTION: "more than 3 levels of indentation" is too many [Kernel], which counts the function body, so it maps to block depth only approximately; the evidence supports the direction, not a number | Python: ruff PLR1702 (preview) or reviewer; Rust: `excessive-nesting-threshold` in clippy.toml; other: reviewer judgement, no tool |
 | Parameters | 5 (Python), 7 (Rust) | ruff PLR0913 and PLR0917 5; pylint `max-args` 5; clippy `too_many_arguments` 7 | CONVENTION: the tool defaults [Ruff-settings] [Pylint-opts] [Clippy-conf]; no study isolates a number | Python: ruff PLR0913, PLR0917 or lizard `-a 5`; Rust: `clippy::too_many_arguments`; other: lizard `-a` |
 | Module length | none (review prompt: 1000) | pylint `max-module-lines` 1000; ruff and clippy have no module-length rule | CONVENTION: pylint's default [Pylint-opts]; no empirical threshold exists | Python: pylint C0302 or `wc -l`; Rust and other: `wc -l` |
 
@@ -38,25 +38,25 @@ says nothing about them.
 - **Targets, never gates.** A function over a target is a candidate to look at, not a defect.
 - **Never split below usefulness.** Do not create one- to three-line helpers called once whose
   body reads as easily as their name [APOSD-CC] [Beck-TF].
-- **A long but flat function is fine:** one `match`, a table of cases, a straight sequence of
-  steps [Kernel].
+- **A long but simple function is fine:** one long `match` or case statement that does a small
+  thing per case [Kernel].
 
 ## Find the work
 
 1. **Run the complexity checks with the targets on the command line**, even where the project
-   does not select those rules: pass the project's own value where it sets one, the fallback
-   where it does not.
+   does not select those rules: the project's value where it sets one, else the fallback.
 
    ```bash
    ruff check --select C901,PLR0912,PLR0913,PLR0915,PLR0917 \
      --config 'lint.mccabe.max-complexity = 10' \
      --config 'lint.pylint.max-args = 5' --config 'lint.pylint.max-positional-args = 5' <path>
    ruff check --preview --select PLR1702 --config 'lint.pylint.max-nested-blocks = 3' <path>
-   uvx lizard -L 25 -C 10 -a 5 <path>
+   uvx lizard -T nloc=25 -C 10 -a 5 <path>
    uvx complexipy <path> --max-complexity-allowed 15
    ```
 
-   For Rust, where the project has no `clippy.toml`, write one for the run and delete it after:
+   For Rust, give `clippy.toml` these keys for the run: with no file, write one and delete it
+   after; with a file that lacks some, add only the missing keys and revert the file after:
 
    ```toml
    too-many-lines-threshold = 25
@@ -96,7 +96,8 @@ says nothing about them.
    git log --format= --name-only -- <path> | sort | uniq -c | sort -rn
    ```
 
-4. **Pick the top items and list the rest** in the report.
+4. **Pick the items:** first those the task scope names, then the top 3 to 5 by churn times
+   size; list the rest in the report.
 
 ## Duplicates
 
@@ -107,10 +108,10 @@ groups were inconsistent and nearly every second unintentional inconsistent chan
 (MEASURED [Juergens09]), while up to 71% of clones were judged positive (MEASURED [Kapser08]) and
 most bugs had no link to clones (MEASURED [Rahman10]).
 
-1. **Diff the copies first.** A difference is either a bug (ask; a separate fix commit) or proof
-   of different knowledge, shown by a history where the copies change for different reasons.
-   Every other case follows SKILL.md "Duplicates that differ": one parameterised helper that
-   reproduces each copy exactly, agreement as a separate fix.
+1. **Diff the copies first.** If the history shows the copies change for different reasons,
+   they are different knowledge: leave them. Otherwise follow SKILL.md "Duplicates that differ":
+   one parameterised helper that reproduces each copy exactly, then report the difference and
+   ask; making them agree is a separate fix commit.
 2. **Use the moves in this order:** Slide Statements to bring the shared lines together, Extract
    Function, Parameterize Function, then Pull Up Method or Combine Functions into Class where the
    copies live on related types [Fowler-cat].
@@ -143,7 +144,7 @@ most bugs had no link to clones (MEASURED [Rahman10]).
 | Introduce Parameter Object                    | the same parameters travel together through several functions                                                                       | [Fowler-cat]               |
 | Extract Variable / Inline Variable            | an expression needs a name / a name says no more than its expression                                                                | [Fowler-cat] [Feitelson21] |
 | Extract Function / Inline Function            | see "Extract or inline"                                                                                                             | [Fowler-cat]               |
-| Remove Flag Argument                          | a boolean argument picks the branch                                                                                                 | [Fowler-cat]               |
+| Remove Flag Argument                          | a boolean argument picks the branch; one left by merging copies follows "Duplicates" step 3                                         | [Fowler-cat]               |
 | Slide Statements                              | related lines are apart                                                                                                             | [Fowler-cat] [Beck-TF]     |
 | Remove Dead Code                              | the code is shown unused (SKILL.md "Dead code")                                                                                     | [Fowler-cat] [Beck-TF]     |
 | Replace Conditional with Polymorphism         | the SAME switch on a type repeats in several places; not for one switch                                                             | [Fowler-cat]               |
@@ -169,10 +170,10 @@ is a default [Pylint-opts].
 1. **Record the before numbers:** the lint counts at the targets, the clone report, lines per
    file, and the churn ranking.
 2. **Change one kind of thing per commit** and follow SKILL.md "Keep the hats apart" and "Prove
-   nothing observable moved" for each; tidyings go in small reversible commits of their own
+   nothing observable moved"; tidyings go in small reversible commits of their own
    [Beck-TF].
-3. **Stop** when the ranked items are done or the next change would alter behaviour (report and
-   ask; do not make it).
+3. **Stop** when the ranked items are done or the next change would alter behaviour (report
+   and ask instead).
 4. **Report the before and after numbers,** the commands behind them, and the candidates left.
 
 ## Judge the result
