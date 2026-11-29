@@ -29,6 +29,15 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.0]
+
+### Added
+
+- `coding-refactoring` gains `references/refactoring-job.md` for a refactoring job that is the
+  task itself: size and complexity targets (the project lint config first, research-based
+  fallbacks), how to find and rank the work, when to merge duplicates and when not, when to
+  extract or inline, a simplification catalogue, splitting a module, and judging the result.
+
 ## [11.31.0]
 
 ### Added
