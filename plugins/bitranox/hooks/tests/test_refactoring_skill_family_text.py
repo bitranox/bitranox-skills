@@ -3,6 +3,10 @@
 Four properties of the family's text break silently: front matter a YAML loader rejects, a
 `bitranox:<name>` cross-reference to a skill that does not exist, a routing link lost on one
 side, and a companion that drops the proof section the router's steps send the reader to.
+
+The router's refactoring-job reference page adds five more: the router's link to it, its section
+headings, a target row without its evidence word or source key (or a key that resolves to no URL),
+its size and the router's, and the in-task refactor rule it must not widen.
 """
 
 import re
@@ -18,6 +22,32 @@ COMPANIONS = ("coding-python-refactoring", "coding-rust-refactoring")
 FAMILY = (GENERIC, *COMPANIONS)
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 PROOF_HEADING = "## Proving the refactor changed nothing"
+
+JOB_LINK = "references/refactoring-job.md"
+JOB_FILE = SKILLS_DIR / GENERIC / JOB_LINK
+JOB_HEADINGS = (
+    "## When this file applies",
+    "## Targets",
+    "## Find the work",
+    "## Duplicates",
+    "## Extract or inline",
+    "## Simplification catalogue",
+    "## Splitting a module",
+    "## Run the job",
+    "## Judge the result",
+    "## Sources",
+)
+JOB_MAX_WORDS = 2000
+ROUTER_MAX_WORDS = 1860
+# A key starts with a letter, so `[8:20]` (a pylint report excerpt) and `[tool.pylint]` are not
+# keys; `[text](url)` is a Markdown link, not a key.
+SOURCE_KEY = re.compile(r"\[([A-Za-z][A-Za-z0-9-]*)\](?!\()")
+SOURCE_ENTRY = re.compile(r"^- \[([A-Za-z][A-Za-z0-9-]*)\]")
+EVIDENCE = re.compile(r"\b(?:MEASURED|CONVENTION)\b")
+URL = re.compile(r"https?://\S+")
+TABLE_SEPARATOR = re.compile(r"^\|[\s:|-]+\|$")
+IN_TASK_RULE = "Refactor only when one of these holds:"
+IN_TASK_LEADS = ("- **Preparatory:**", "- **A third copy:**", "- **A review finding names it.**")
 
 
 def _text(skill):
@@ -81,3 +111,97 @@ def test_each_companion_carries_the_proof_section_and_a_checklist(companion):
     headings = _headings(companion)
     assert PROOF_HEADING in headings, f"{companion} lacks {PROOF_HEADING!r}: {headings}"
     assert any(h.startswith("## Checklist") for h in headings), headings
+
+
+def _job_text() -> str:
+    return JOB_FILE.read_text(encoding="utf-8")
+
+
+def _section(text: str, heading: str) -> list[str]:
+    """The lines under `heading` up to the next `## ` heading; empty when the heading is absent."""
+    lines = text.split("\n")
+    if heading not in lines:
+        return []
+    body = lines[lines.index(heading) + 1 :]
+    ends = [i for i, line in enumerate(body) if line.startswith("## ")]
+    return body[: ends[0]] if ends else body
+
+
+def _target_rows(text: str) -> list[str]:
+    """The data rows of the Targets table: its header row and separator row dropped."""
+    table = [line for line in _section(text, "## Targets") if line.startswith("|")]
+    return [line for line in table[1:] if not TABLE_SEPARATOR.match(line)]
+
+
+def _source_entries(text: str) -> list[tuple[str, str]]:
+    """(key, entry text) per `- [Key] ...` bullet under Sources, its indented lines included."""
+    entries: list[tuple[str, str]] = []
+    for line in _section(text, "## Sources"):
+        start = SOURCE_ENTRY.match(line)
+        if start:
+            entries.append((start.group(1), line))
+        elif line.startswith(" ") and entries:
+            key, joined = entries[-1]
+            entries[-1] = (key, f"{joined}\n{line}")
+    return entries
+
+
+def _source_problems(text: str) -> list[str]:
+    """Every key used before Sources that resolves to no single URL entry, and every unused key."""
+    entries = _source_entries(text)
+    bullets = [line for line in _section(text, "## Sources") if line.startswith("- ")]
+    problems = [f"Sources line without a [Key] lead: {b!r}" for b in bullets[len(entries) :]]
+    body = text.split("\n## Sources\n", 1)[0]
+    used = set(SOURCE_KEY.findall(body))
+    defined = [key for key, _ in entries]
+    counts = {key: defined.count(key) for key in sorted(used)}
+    problems += [f"[{k}] has {n} Sources entries" for k, n in counts.items() if n != 1]
+    problems += [f"[{key}] entry holds no URL" for key, entry in entries if not URL.search(entry)]
+    unused = sorted(set(defined) - used)
+    problems += [f"[{k}] is listed under Sources but never used" for k in unused]
+    return problems
+
+
+def test_the_router_links_the_refactoring_job_reference():
+    assert JOB_FILE.is_file(), f"{JOB_FILE} is missing"
+    assert JOB_LINK in _text(GENERIC), f"{GENERIC} SKILL.md does not link {JOB_LINK}"
+
+
+def test_the_job_reference_carries_every_section_in_order():
+    headings = [line for line in _job_text().split("\n") if line.startswith("## ")]
+    assert tuple(headings) == JOB_HEADINGS, headings
+
+
+def test_every_target_row_states_its_evidence_and_every_key_resolves_to_a_url():
+    text = _job_text()
+    rows = _target_rows(text)
+    assert rows, "no data row found in the Targets table, so this check examined nothing"
+    problems = [f"no MEASURED or CONVENTION: {r[:60]!r}" for r in rows if not EVIDENCE.search(r)]
+    problems += [f"no [Key]: {r[:60]!r}" for r in rows if not SOURCE_KEY.search(r)]
+    assert _source_entries(text), "no Sources entry found, so the key check examined nothing"
+    assert problems + _source_problems(text) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "limit"),
+    [(JOB_FILE, JOB_MAX_WORDS), (SKILLS_DIR / GENERIC / "SKILL.md", ROUTER_MAX_WORDS)],
+    ids=["job-reference", "router"],
+)
+def test_the_word_budget_holds(path: Path, limit: int):
+    words = len(path.read_text(encoding="utf-8").split())
+    assert words <= limit, f"{path.name}: {words} words, over the budget of {limit}"
+
+
+def _first_line_starting(lines: list[str], lead: str) -> int:
+    """Index of the first line starting with `lead`, or -1 when none does."""
+    return next((i for i, line in enumerate(lines) if line.startswith(lead)), -1)
+
+
+def test_the_in_task_refactor_rule_is_unchanged():
+    lines = _text(GENERIC).split("\n")
+    assert IN_TASK_RULE in lines, f"{GENERIC} lost the line {IN_TASK_RULE!r}"
+    rule = lines.index(IN_TASK_RULE)
+    found = [_first_line_starting(lines, lead) for lead in IN_TASK_LEADS]
+    missing = [lead for lead, i in zip(IN_TASK_LEADS, found, strict=True) if i < 0]
+    assert missing == [], f"{GENERIC} lost the rule's bullets: {missing}"
+    assert rule < found[0] < found[1] < found[2], f"the rule's bullets moved out of order: {found}"
