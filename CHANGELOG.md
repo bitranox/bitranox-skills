@@ -29,6 +29,20 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.1]
+
+### Changed
+
+- `meta-skill-writer`: a skill past about 10,000 on-invoke tokens whose bulk divides by language
+  or domain is split into a router skill plus companion skills, not into reference pages. The
+  new "Skill family" section gives the shape (the router keeps the name, the shared method and a
+  "Route by language" section; each companion holds one language's part and tells the reader to
+  invoke the router too), the ledger and text-test steps, and the existing families to copy.
+  Reference pages stay the split for bulk that does not divide that way.
+- `process-plan-writing-plans`: a plan whose tasks would take a SKILL.md past that limit
+  schedules the split as its own task before the tasks that add the text, which then write
+  straight into the companion or page.
+
 ## [11.32.0]
 
 ### Added

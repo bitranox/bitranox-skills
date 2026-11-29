@@ -57,6 +57,12 @@ Self-Review you may hand off is the run of the plan's code (item 9 there says ho
 - You reason best about code you can hold in context at once, and your edits are more reliable when files are focused. Prefer smaller, focused files over large ones that do too much.
 - Files that change together should live together. Split by responsibility, not by technical layer.
 - In existing codebases, follow established patterns. If the codebase uses large files, don't unilaterally restructure, but if a file you're modifying has grown unwieldy, including a split in the plan is reasonable.
+- When the plan's tasks would take a skill's SKILL.md past about 10,000 on-invoke tokens (its
+  current on-invoke size plus the text the plan adds), plan the split as its own task BEFORE the
+  tasks that add the text, as `bitranox:meta-skill-writer` prescribes ("Size a SKILL.md in
+  tokens"): a router skill plus companion skills when the bulk divides by language or domain,
+  reference pages otherwise. The later tasks then write their text straight into the companion
+  or page; the last of them re-measures the size.
 - In an existing or template-derived repo, read its gate configuration before writing task code (type-checker include and exclude, lint per-file-ignores, selected rule families) and make every code block pass it. Test any glob-scope assumption on scratch files instead of reading the pattern.
 - When a cross-cutting check (a lease, a lock gate, an audit hook) must cover a resource the code reaches through more than one path, plan a task that unifies the paths FIRST and put the check in the one remaining path. A per-path check doubles what must stay in sync and keeps behaviour the paths already differ on.
 

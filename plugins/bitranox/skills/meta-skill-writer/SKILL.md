@@ -306,9 +306,11 @@ claude plugin details <plugin>                              # the installed copy
 `--plugin-dir` is a global option, so it goes BEFORE `plugin details`. The `on-invoke` column is
 what one invocation of each skill costs; it is an estimate, a little above real request usage
 (10.3k against 9,286 measured), so compare a before and an after with the same command. When an
-edit takes a SKILL.md past about 10,000 on-invoke tokens (the estimate, as printed), split it with
-the recipe under "Trimming or splitting a SKILL.md into reference pages". This token figure
-decides when to split; the word targets below are a writing aim for short process skills.
+edit takes a SKILL.md past about 10,000 on-invoke tokens (the estimate, as printed), split it:
+into a router skill plus companion skills when its bulk divides by language or domain (see
+"Split by language or domain into a router plus companion skills"), otherwise into reference
+pages with the recipe under "Trimming or splitting a SKILL.md into reference pages". This token
+figure decides when to split; the word targets below are a writing aim for short process skills.
 
 **Put the must-hold rules in the first 5,000 tokens.** After a compaction Claude Code re-attaches
 only the first 5,000 tokens of each invoked skill (25,000 for all skills together, newest first),
@@ -605,6 +607,53 @@ pptx/
   scripts/       # Executable tools
 ```
 When: Reference material too large for inline
+
+### Skill family: a router plus companion skills
+```
+coding-input-sanitization/          # router: shared method, "Route by language"
+  SKILL.md
+coding-python-input-sanitization/   # companion: Python only, points to the router
+  SKILL.md
+coding-rust-input-sanitization/     # companion: Rust only, points to the router
+  SKILL.md
+```
+When: the skill is past the size limit and its bulk divides by language or domain
+
+**Split by language or domain into a router plus companion skills, not reference pages.** When
+a SKILL.md past about 10,000 on-invoke tokens holds advice for one language or domain at a time
+(Python and Rust, two products, two platforms), so that a typical task needs only one part, split
+it into a skill family, never into reference pages. A reference page is reached only after the
+router is invoked and the reader opens it; a companion skill has its own description in the
+skills listing, so a Python task matches it directly and, with the router it tells the reader to
+invoke, pays for the shared method plus the Python part, never the Rust part. The family's shape:
+
+- the ROUTER keeps the old name, since other skills and memory point at it; it holds the shared,
+  language-neutral method and a "Route by language" (or domain) section naming each companion,
+  and its description ends by naming them ("Routes Python to coding-python-input-sanitization
+  and Rust to coding-rust-input-sanitization");
+- each COMPANION is its own skill, named with the language or domain inserted after the category
+  (`coding-python-<name>`, `coding-rust-<name>`), with a description of that language's own
+  triggers (its APIs, its error text) ending "Loads alongside bitranox:<router>"; that phrase
+  is a cue, not a mechanism: nothing loads the router for the reader, so the companion's body
+  opens by telling them to invoke it too for the shared rules, and holds only that language's
+  part;
+- each skill of the family is invoked on its own, so each is held to the size limit and keeps
+  its own must-hold rules in its own first 5,000 tokens; a companion past the limit may keep
+  reference pages of its own;
+- move the language-specific text verbatim and prove it with the loss check from the recipe
+  below; a rule the move takes out of the router's ledger is a `removed` entry there and a new
+  `rule` entry in the companion's ledger;
+- pin the shape in a text test: front matter parses, every `bitranox:` reference resolves, the
+  router names each companion in body and description, each companion names the router;
+- each new skill is a new catalogue entry, so follow the marketplace's add-a-skill steps (its
+  CONTRIBUTING); and probe ROUTING on `opus` and `haiku` with tasks for each language.
+
+Router families to copy, already in this marketplace: `coding-input-sanitization`,
+`coding-refactoring`, `coding-performance-review`, `coding-consistency`, each with a
+`coding-python-` and a `coding-rust-` companion.
+
+Reference pages stay the split for bulk that does not divide this way: one tool's long flag
+table, worked examples, a deep reference every task may need.
 
 **Trimming or splitting a SKILL.md into reference pages:** move text verbatim by line range, then
 
