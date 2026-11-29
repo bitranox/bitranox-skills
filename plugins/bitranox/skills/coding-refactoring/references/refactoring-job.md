@@ -2,7 +2,6 @@ Reference page of `bitranox:coding-refactoring`, read from its SKILL.md for a re
 
 # A refactoring job: targets, finding the work, judging the result
 
-SKILL.md holds the rules every refactor follows; this page adds what a refactoring job needs.
 Keys in square brackets resolve under "Sources".
 
 ## When this file applies
@@ -43,6 +42,9 @@ says nothing about them.
 
 ## Find the work
 
+Checked with ruff 0.17.6, lizard 1.26.1, complexipy 9.0.0, clippy 0.1.95, jscpd 5.4.3, pylint
+4.1.4, git 2.53.0; PMD CPD is UNRUN, from its docs [PMD-CPD].
+
 1. **Run the complexity checks with the targets on the command line**, even where the project
    does not select those rules: the project's value where it sets one, else the fallback.
 
@@ -55,8 +57,8 @@ says nothing about them.
    uvx complexipy <path> --max-complexity-allowed 15
    ```
 
-   For Rust, give `clippy.toml` these keys for the run: with no file, write one and delete it
-   after; with a file that lacks some, add only the missing keys and revert the file after:
+   For Rust, add the missing keys below to `clippy.toml` (create it if absent) for the run only,
+   then restore or delete it:
 
    ```toml
    too-many-lines-threshold = 25
@@ -69,6 +71,8 @@ says nothing about them.
    cargo clippy -- -W clippy::too_many_lines -W clippy::cognitive_complexity \
      -W clippy::excessive_nesting
    ```
+
+   clippy exits 0 despite warnings; read them.
 
 2. **Run a duplicate detector.** jscpd covers any language, PMD CPD covers Python and Rust, and
    pylint R0801 covers Python. ruff has no duplicate rule; clippy sees duplicates only inside one
@@ -83,8 +87,8 @@ says nothing about them.
 
    Read the report, not the exit code: jscpd exits 0 even with clones unless given `--exit-code`
    or `--threshold` [jscpd], PMD CPD exits 4 on duplicates [PMD-CPD], and pylint R0801 exits 8,
-   compares only files given in the same run and missed a clone inside one file [Pylint-R0801].
-   Checked on jscpd 5.4.3, PMD 7.30.0 and pylint 4.1.4.
+   compares only files of one run, missed an in-file clone, and names the run's last file, not
+   the copies (read its `==alpha:[8:20]` lines) [Pylint-R0801].
 
    When a tool is missing: no Node means pylint R0801 (Python) or PMD CPD; no detector at all
    means the report says so and claims no clone count.
@@ -103,7 +107,7 @@ says nothing about them.
 
 Merge when the copies encode the same knowledge and change together; leave incidental
 look-alikes and stable clones alone [DRY-Thomas] [Goede11] [Kapser08]. The rule of three is the
-default threshold, a heuristic and not a law [Rule3]. The evidence cuts both ways: 52% of clone
+default threshold, a heuristic and not a law [Rule3]. Evidence both ways: 52% of clone
 groups were inconsistent and nearly every second unintentional inconsistent change was a fault
 (MEASURED [Juergens09]), while up to 71% of clones were judged positive (MEASURED [Kapser08]) and
 most bugs had no link to clones (MEASURED [Rahman10]).
