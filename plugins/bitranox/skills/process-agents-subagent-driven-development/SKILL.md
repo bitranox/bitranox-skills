@@ -1,20 +1,21 @@
 ---
 name: process-agents-subagent-driven-development
-description: Use when executing a written implementation plan, in this session or a separate one, with subagents or attended without them, with review checkpoints between batches, or when choosing the model tier for ANY dispatched subagent - this is the canonical model-tier reference (haiku / opus / fable; the session model is fixed) that other skills cite. Keywords - subagent-driven development, dispatch per task, parallel agents, task brief, model tier, execute plan, independent tasks.
+description: Use when executing a written implementation plan, in this session or a separate one, with subagents or attended without them, with review checkpoints between batches, or when choosing the model tier for ANY dispatched subagent - this is the canonical model-tier reference (haiku / opus / fable; the session model is fixed) that other skills cite. Keywords - subagent-driven development, dispatch per task, parallel agents, task brief, model tier, execute plan, independent tasks, cheap mode, quality mode, lens review.
 ---
 
 # Subagent-Driven Development
 
 > Adapted from the superpowers plugin (MIT).
 
-Execute plan by dispatching a fresh implementer subagent per task, a task review (spec compliance +
-code quality) after each, a broad whole-branch review at the end, and one failure-modes review of
-the whole branch after it.
+Execute plan by dispatching a fresh implementer subagent per task, in one of two modes (see
+"Choose a Mode"): quality, with a task review (spec compliance + code quality) after each task, or
+cheap, without one. Both start with a lens review of the plan and end with an 11-lens whole-branch
+review, one fix round, and one failure-modes review of the whole branch after it.
 
 **Why subagents:** You delegate tasks to specialized agents with isolated context. By precisely crafting their instructions and context, you ensure they stay focused and succeed at their task. They should never inherit your session's context or history  -  you construct exactly what they need. This also preserves your own context for coordination work.
 
-**Core principle:** Fresh subagent per task + task review (spec + quality) + broad final review +
-failure-modes review = high quality, fast iteration
+**Core principle:** Lens review of the plan + fresh subagent per task (+ task review in quality
+mode) + 11-lens final review + failure-modes review = high quality, fast iteration
 
 **Pathfinder:** instruct each implementer to leave files better than found and accept no technical debt;
 an out-of-scope fix a subagent spots goes in its own worktree (`bitranox:git-worktrees`), surfaced not
@@ -47,8 +48,27 @@ digraph when_to_use {
 
 **vs. Attended Mode:**
 - Fresh subagent per task (no context pollution)
-- Review after each task (spec compliance + code quality), broad review at the end
+- Review after each task in quality mode (spec compliance + code quality), the 11-lens review at
+  the end in both modes
 - Faster iteration (no human-in-loop between tasks)
+
+## Choose a Mode
+
+A plan runs in one of two modes. Both start with the Lens Review of the plan, load the skills of
+"Skills Every Writer Loads", and end with the same final whole-branch review (one fix round) and
+the failure-modes review. They differ in what happens per task.
+
+| Mode              | Per task                                       | Used when                     |
+|-------------------|------------------------------------------------|-------------------------------|
+| quality (default) | implementer, task review (spec + quality), fix | nothing else is named         |
+| cheap             | implementer only, no per-task review           | the user or the plan names it |
+
+The mode is the one your human partner names for this run, or the plan's header names (a line
+`Mode: cheap` or `Mode: quality`). Nothing named means quality. Attended Mode is not a third mode
+of this choice: it replaces the subagent flow when your partner asks for it, as its section says.
+Parallel Execution is an option of either mode, used only when your partner or the plan asks for
+it.
+
 
 ## Attended Mode
 
@@ -95,6 +115,9 @@ expects to fail is not a failure.
 
 ## The Process
 
+The graph is quality mode's flow. Cheap mode drops the per-task review loop: see "Cheap Mode"
+below it.
+
 ```dot
 digraph process {
     rankdir=TB;
@@ -113,11 +136,13 @@ digraph process {
 
     "Read plan, note context and global constraints, create todos" [shape=box];
     "More tasks remain?" [shape=diamond];
-    "Dispatch final code reviewer subagent (../process-review-requesting-code-review/code-reviewer.md)" [shape=box];
+    "Lens review of the plan, amendments committed" [shape=box];
+    "Dispatch final 11-lens reviewer subagent (Final Whole-Branch Review), then ONE fix subagent" [shape=box];
     "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only)" [shape=box];
     "Use bitranox:process-ship-finishing-development-branch" [shape=box style=filled fillcolor=lightgreen];
 
-    "Read plan, note context and global constraints, create todos" -> "Dispatch implementer subagent (./implementer-prompt.md)";
+    "Read plan, note context and global constraints, create todos" -> "Lens review of the plan, amendments committed";
+    "Lens review of the plan, amendments committed" -> "Dispatch implementer subagent (./implementer-prompt.md)";
     "Dispatch implementer subagent (./implementer-prompt.md)" -> "Implementer subagent asks questions?";
     "Implementer subagent asks questions?" -> "Answer questions, provide context" [label="yes"];
     "Answer questions, provide context" -> "Dispatch implementer subagent (./implementer-prompt.md)";
@@ -129,11 +154,56 @@ digraph process {
     "Task reviewer reports spec OK and quality approved?" -> "Mark task complete in todo list and progress ledger" [label="yes"];
     "Mark task complete in todo list and progress ledger" -> "More tasks remain?";
     "More tasks remain?" -> "Dispatch implementer subagent (./implementer-prompt.md)" [label="yes"];
-    "More tasks remain?" -> "Dispatch final code reviewer subagent (../process-review-requesting-code-review/code-reviewer.md)" [label="no"];
-    "Dispatch final code reviewer subagent (../process-review-requesting-code-review/code-reviewer.md)" -> "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only)";
+    "More tasks remain?" -> "Dispatch final 11-lens reviewer subagent (Final Whole-Branch Review), then ONE fix subagent" [label="no"];
+    "Dispatch final 11-lens reviewer subagent (Final Whole-Branch Review), then ONE fix subagent" -> "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only)";
     "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only)" -> "Use bitranox:process-ship-finishing-development-branch";
 }
 ```
+
+## Cheap Mode
+
+The run that cheap mode names (see "Choose a Mode") replaces the per-task loop of the graph above;
+everything else stays.
+
+1. **Before Task 1:** the pre-flight scan, then the Lens Review, as in quality mode.
+2. **Implement every task in plan order.** Dispatch an implementer per task with its brief, as in
+   quality mode, and the skills of "Skills Every Writer Loads" named in it. No task reviewer runs
+   between tasks: check each report's gate line yourself (the gate evidence rules of the report
+   still apply, with "before the next dispatch" in place of "before the review"), record the task
+   in the progress ledger (the cheap-mode line in "Durable Progress"), and dispatch the next. A BLOCKED report or
+   a plan defect is handled as in quality mode.
+3. **After the last task:** the final whole-branch review with its one fix round, then the
+   failure-modes review, exactly as in quality mode. The project's own gate (what its CI runs)
+   stays green on every commit; a fixer keeps it green for everything it touched.
+
+Cheap mode saves the per-task reviews and their fix rounds. Defects that a task review would have
+caught early are then caught by the final review and the failure-modes review, in one fix round
+each: the run is cheaper, and a defect between tasks costs more to fix when it surfaces there.
+
+## Parallel Execution (an option)
+
+Used only when your partner or the plan asks for it; otherwise tasks run one after another.
+Independent tasks then run at the same time; dependent or file-sharing tasks still run in order.
+
+1. **Graph.** Before Task 1, write down per task what it depends on. Task B depends on task A when
+   B's Interfaces name something A Produces, when their Files lists share a path, when B's steps
+   read A's output, or when the plan names A as B's prerequisite. A task whose dependencies you cannot tell
+   counts as dependent on its predecessor.
+2. **Waves.** A wave is every task whose dependencies are all done and merged and which shares no
+   file with another task of the wave. Dispatch the wave's implementers in ONE message
+   (run_in_background), at most 4 at a time, each with its own brief, report file, git worktree
+   (`bitranox:git-worktrees`) branched from the current integration tip, and build output
+   directory.
+3. **Review as they finish** (quality mode): each task review starts when its implementer reports.
+   Fix rounds stay inside the task's own worktree.
+4. **Integrate in plan order.** Merge each finished task's branch into the integration branch with
+   a merge commit, in plan order, and run the full gate on the merged tip. A conflict or a red gate
+   is a fix dispatch against the merge, never a re-run of the implementer. The next wave branches
+   from the merged tip.
+5. **Plan defects.** A plan defect voids the whole wave in flight. The signals that stop
+   dispatching stop the NEXT wave and let the running one finish; amend the plan, regenerate the
+   briefs, then decide per running task whether to keep its result.
+6. **Ledger.** Record each task's wave number and branch in the progress ledger.
 
 ## Pre-Flight Plan Review
 
@@ -165,6 +235,74 @@ lists: the plan's shape (task headings and Global Constraints, which `task_brief
 the decision log in a worktree-isolated session, tasks that add or tighten a refusal, the
 test-subject rule for a stop clause, plan mode having ended, what the session itself writes
 into the shared worktree, and never resuming a finished writer while another one works.
+
+## Skills Every Writer Loads
+
+Every implementer, fixer and the final reviewer, in both modes, loads these with the Skill tool
+before it writes or reviews code; name them in each brief and say so. Each routes to the skill
+for the work's language where one exists.
+
+- `bitranox:process-test-driven-development`
+- `bitranox:coding-consistency`
+- `bitranox:coding-failure-modes`
+- `bitranox:coding-input-sanitization`
+- `bitranox:coding-resilience`
+- `bitranox:coding-refactoring`
+- `bitranox:coding-data-architecture`
+- `bitranox:coding-performance-review`
+
+A writer whose task touches no untrusted input skips `coding-input-sanitization`, one whose code
+uses no external resource at run time (network, service, database, a mount, disk space) skips
+`coding-resilience` (editing files in the repository is not one), and one whose task changes no
+code (documentation only) skips `process-test-driven-development`; each skip is one line in its
+report with the reason. The per-task reviewer of quality mode is the
+exception: it stays spec compliance plus code quality and loads none of them. The Lens Review
+reviewer loads `coding-data-architecture` and `coding-performance-review` for its lenses 10 and
+11.
+
+## Lens Review
+
+Before Task 1 and after the pre-flight scan, in both modes, dispatch one fresh reviewer (`opus`,
+effort `medium`, a review dispatch) that reads the plan and, when the plan names one, the source
+design or spec it was written from. The reviewer works through the plan with the method of
+`bitranox:process-plan-brainstorming`, run fully automatic (it asks nobody anything), and searches
+the internet (WebSearch) for best practice and further information on what the plan builds; when
+web search is missing or fails, its report says "web unavailable" and it goes on with what it
+knows. It checks the plan against every lens below that applies to the work and returns one
+finding per defect, each with the plan text it rests on and a concrete failing example. A lens
+that does not apply is named as skipped with a one-line reason.
+
+1. **Coverage:** every requirement of the source design (or, when the plan names none, of the
+   plan's own goal) maps to a task; list each gap.
+2. **Consistency:** tasks that contradict each other or the plan's global constraints; a name,
+   signature or type that a later task spells differently from the task defining it, or uses
+   before any task defines it.
+3. **Tightened refusals:** a task that adds or tightens a refusal (a validator, a stricter rule)
+   breaks every existing test, fixture and example that relied on the old leniency: name them.
+4. **Verifiability:** every pass criterion names an observable the build actually produces (a log
+   line, field, file, exit code); a check that something is absent must not match what the plan
+   itself leaves behind.
+5. **Plan-mandated defects:** anything the plan requires that a review would call a defect (a test
+   that asserts nothing, a copied logic block).
+6. **User-facing surface:** only when the work has one (a UI, command output, messages,
+   documentation): legibility and contrast, nothing it covers up that the user needs, behaviour
+   across sizes, resolutions and locales, how it is discovered and its safe default, consistent
+   wording and units, accessibility.
+7. **Failure modes:** for each input and dependency, what happens when it is missing, slow,
+   malformed or restarted; each needs a defined behaviour, never a crash or a silent blank.
+8. **Exposure:** what data the work reveals, to whom, and whether access to it is controlled.
+9. **Operability:** configuration knobs and their defaults, logging, and the documentation or
+   changelog the work needs.
+10. **Data architecture:** typed boundaries, closed value sets and minimal conversions, judged with
+    the data architecture skill for the work's language.
+11. **Performance:** hot paths, allocation and caching, judged with the performance review skill
+    for the work's language.
+
+Route each finding as the pre-flight scan routes one; a finding that goes to your human partner
+joins the pre-flight question, so they get one batch before Task 1, not two. Apply the amendments that route to you as
+one commit of their own, with a `DECISION:` line per amendment in the decisions file, then
+regenerate the task briefs from the amended plan. Record in the progress ledger how many findings
+the review returned and how many amendments you applied.
 
 ## When No Human Can Answer
 
@@ -385,7 +523,8 @@ A model-sensitive step therefore has TWO branches - decide delegability FIRST, a
 
 Implementer subagents report one of four statuses. Handle each appropriately:
 
-**DONE:** Generate the review package (`python3 "$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/scripts/review_package.py" BASE HEAD`, run from the repository under review (it resolves BASE/HEAD and its output directory from the current working directory)  -  it prints the unique file path it wrote; BASE is the commit you recorded before dispatching the implementer  -  never `HEAD~1`, which silently drops all but the last commit of a multi-commit task), then dispatch the task reviewer with the printed path.
+**DONE:** In cheap mode, follow step 2 of "Cheap Mode" instead; the rest of this paragraph is
+quality mode. Generate the review package (`python3 "$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/scripts/review_package.py" BASE HEAD`, run from the repository under review (it resolves BASE/HEAD and its output directory from the current working directory)  -  it prints the unique file path it wrote; BASE is the commit you recorded before dispatching the implementer  -  never `HEAD~1`, which silently drops all but the last commit of a multi-commit task), then dispatch the task reviewer with the printed path.
 
 Before that, check the gate evidence is this task's: the report quotes the modification time of
 the file its gate line came from, and that time must be later than the BASE commit
@@ -478,7 +617,9 @@ The per-task reviewers check each task's code against the plan. Two kinds of def
 of them: a defect the PLAN wrote (its text contradicts the design it implements, or the code it
 names), and a defect BETWEEN tasks (each task correct alone, wrong together: state one task sets and
 another consumes, an input one task produces that another cannot handle). The final review exists
-for those, so it reads more than the plan.
+for those, so it reads more than the plan. It is the same in both modes: an 11-lens reviewer (the
+lenses of "Lens Review") that loads the skills of "Skills Every Writer Loads", gets one fix round,
+and is not dispatched again.
 
 Before dispatching it, Read [references/final-review.md](references/final-review.md): its
 inputs (source design, amended plan, progress and decision files, `USER-DECISIONS.jsonl`),
@@ -577,7 +718,9 @@ a ledger file, not only in todos.
   with a bare `>` redirect, which overwrites it.
 - When a task's review comes back clean, append one line to the ledger in
   the same message as your other bookkeeping:
-  `Task N: complete (commits <base7>..<head7>, review clean)`.
+  `Task N: complete (commits <base7>..<head7>, review clean)`. In cheap mode, write it once
+  you have checked the gate line: `Task N: complete (commits <base7>..<head7>, gate checked, no
+  review)`.
 - For each review of a task, add one line saying how many Critical, Important and Minor it found,
   and how many of the Important ones sit in code the previous fix round wrote. When the Important
   ones keep coming from the last round's own fixes, say so to the user: the review is feeding on
@@ -609,7 +752,8 @@ trample; the full procedure for each is in [references/interrupted-runs.md](refe
 
 - [implementer-prompt.md](implementer-prompt.md) - Dispatch implementer subagent
 - [task-reviewer-prompt.md](task-reviewer-prompt.md) - Dispatch task reviewer subagent (spec compliance + code quality)
-- Final whole-branch review: use bitranox:process-review-requesting-code-review's [code-reviewer.md](../process-review-requesting-code-review/code-reviewer.md)
+- Final whole-branch review: no template; write the dispatch from "Final Whole-Branch Review" and
+  [references/final-review.md](references/final-review.md) (11 lenses, the writer skills)
 
 ## Reference Files
 
@@ -631,7 +775,7 @@ Use the Read tool to load a file below when its topic comes up.
 - Start implementation on main/master branch without explicit user consent
 - Skip task review, or accept a report missing either verdict (spec compliance AND task quality are both required)
 - Proceed with unfixed issues
-- Dispatch multiple implementation subagents in parallel (conflicts)
+- Dispatch multiple implementation subagents in parallel outside a wave of Parallel Execution (conflicts)
 - Put merge, bump, release or build into an implementer's or fixer's brief (it lands before review),
   or a squash or amend (the agent's rewrite can be refused)
 - Dispatch a committing agent without the repo's attribution policy, or merge its commits without
@@ -695,7 +839,7 @@ signal to run the standard loop.
 **Required workflow skills:**
 - **bitranox:git-worktrees** - Ensures isolated workspace (creates one or verifies existing)
 - **bitranox:process-plan-writing-plans** - Creates the plan this skill executes
-- **bitranox:process-review-requesting-code-review** - Code review template for the final whole-branch review
+- **The skills of "Skills Every Writer Loads"** - Loaded by every implementer, fixer and the final reviewer
 - **bitranox:coding-failure-modes** - The reviewer procedure the failure-modes review follows
 - **bitranox:process-ship-finishing-development-branch** - Complete development after all tasks
 

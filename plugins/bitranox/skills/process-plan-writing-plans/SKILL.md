@@ -309,19 +309,25 @@ If you find issues, fix them inline. No need to re-review, just fix and move on.
 
 After saving the plan, offer execution choice:
 
-**"Plan complete and saved to `docs/plans/<filename>.md`. Two execution options:**
+**"Plan complete and saved to `docs/plans/<filename>.md`. Three execution options:**
 
-**1. Subagent-Driven (this session)** - I dispatch a fresh subagent per task, review between tasks, fast iteration
+**1. Subagent-Driven, quality mode (this session, the default)** - I dispatch a fresh subagent per task, review each task, then review the whole branch
 
-**2. Attended (this session or a new one)** - The tasks are executed without subagents, in batches, with a checkpoint for your review after each
+**2. Subagent-Driven, cheap mode (this session)** - the same without the per-task reviews: cheaper, and defects surface at the final review
+
+**3. Attended (this session or a new one)** - The tasks are executed without subagents, in batches, with a checkpoint for your review after each
 
 **Which approach?"**
 
 **If Subagent-Driven chosen:**
-- **REQUIRED SUB-SKILL:** Use bitranox:process-agents-subagent-driven-development
+- **REQUIRED SUB-SKILL:** Use bitranox:process-agents-subagent-driven-development in the chosen
+  mode (its section "Choose a Mode"); write `Mode: cheap` or `Mode: quality` into the plan's
+  header so a later session runs the same mode
 - Stay in this session
-- Fresh subagent per task + two-stage review (each reviewer an `opus` subagent at effort `medium`,
-  review dispatch, see bitranox:process-agents-subagent-driven-development "Review dispatches")
+- Both modes: a lens review of the plan, a fresh subagent per task, an 11-lens review of the whole
+  branch; quality mode adds a task review after each task (each reviewer an `opus` subagent at
+  effort `medium`, review dispatch, see bitranox:process-agents-subagent-driven-development
+  "Review dispatches")
 
 **If Attended chosen:**
 - For a new session, guide them to open it in the worktree

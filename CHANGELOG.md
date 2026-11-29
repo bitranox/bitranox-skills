@@ -45,6 +45,24 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   published crate (measured: `&Vec<u8>` to `&[u8]` broke 3 of 4 caller shapes), `pub use`, serde
   wire names, `cfg`-gated code, derived `Ord` and drop order, cargo proof commands.
 
+### Changed
+
+- `process-agents-subagent-driven-development` runs a plan in one of two modes. Quality mode (the
+  default) keeps the per-task review; cheap mode drops it. The mode is what the user names for the
+  run, else a `Mode: cheap` / `Mode: quality` line in the plan header, else quality. The single
+  flow is gone.
+- Both modes start with a lens review of the plan (one opus reviewer, 11 lenses, web search) and
+  end with an 11-lens whole-branch review with one fix round, then the failure-modes review. The
+  final review no longer uses the code-reviewer.md template.
+- Every implementer, fixer and the final reviewer loads the writer skills: test-driven development,
+  consistency, failure modes, input sanitization, resilience, refactoring, data architecture and
+  performance review. Sanitization, resilience and TDD are skipped, with a reason line, when a
+  task has no untrusted input, no run-time external resource, or no code. Measured load per
+  implementer: about 52.5k tokens for the generic set, about 103.5k with the Python companions.
+- Parallel execution in waves is an option of either mode, used only when asked for.
+- `process-plan-writing-plans`: the execution handoff offers quality mode, cheap mode and Attended,
+  and records the chosen mode in the plan header.
+
 ## [11.30.1]
 
 ### Changed

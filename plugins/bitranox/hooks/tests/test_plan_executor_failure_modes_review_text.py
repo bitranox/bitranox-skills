@@ -14,8 +14,8 @@ EXECUTOR = SKILLS_DIR / "process-agents-subagent-driven-development" / "SKILL.md
 REVIEWER_SKILL = SKILLS_DIR / "coding-failure-modes" / "SKILL.md"
 SECTION_HEADING = "## Failure-Modes Review\n"
 FINAL_NODE = (
-    '"Dispatch final code reviewer subagent '
-    '(../process-review-requesting-code-review/code-reviewer.md)"')
+    '"Dispatch final 11-lens reviewer subagent '
+    '(Final Whole-Branch Review), then ONE fix subagent"')
 FAILURE_MODES_NODE = (
     '"Dispatch failure-modes reviewer subagent '
     '(bitranox:coding-failure-modes, reviewer side only)"')

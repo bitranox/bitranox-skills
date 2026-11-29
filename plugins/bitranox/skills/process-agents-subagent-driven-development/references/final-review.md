@@ -4,9 +4,14 @@ Reference page of `bitranox:process-agents-subagent-driven-development`, read fr
 its SKILL.md ("Final Whole-Branch Review").
 SKILL.md holds the procedure; this page holds the detail it points at.
 
+The final reviewer is the same in both modes and is NOT the broad code reviewer of
+`bitranox:process-review-requesting-code-review`: do not use its code-reviewer.md template. It is
+an 11-lens reviewer (the lenses of "Lens Review" in SKILL.md) that first loads the skills of
+"Skills Every Writer Loads" with the Skill tool; say so in the dispatch.
+
 Dispatch it to a fresh `opus` agent (or one per system, as below; effort `medium`, like every
-review) after the last task's review is approved, with the review package and these inputs, each
-by path:
+review) after the last task's review is approved (in cheap mode, after the last task is recorded),
+with the review package and these inputs, each by path:
 
 - the SOURCE DESIGN the plan implements: the document its header or Global Constraints names as
   its source. Read it in full. If the plan names none, say so in the dispatch.
@@ -38,7 +43,10 @@ boxed form on a white page, reversed header colours), which cost a library relea
 Its instructions, in the dispatch:
 
 1. Hunt defects across the whole branch, design first: where does the delivered behaviour differ
-   from what the design requires, and where do two tasks' pieces fail together? Every finding
+   from what the design requires, and where do two tasks' pieces fail together? Check the code
+   against every one of the 11 lenses of "Lens Review" that applies (judging lens 5 as "anything
+   the plan required that is a defect in the code"); a lens that does not apply is named as
+   skipped with a one-line reason. Every finding
    names the code lines and a CONCRETE failing input or event sequence (values, keystrokes, sizes);
    a suspicion without one is not a finding. When the branch adds or changes a writer of shared
    state (a store, a file tree, a database), run a concurrency check with two REAL processes
@@ -49,10 +57,10 @@ Its instructions, in the dispatch:
    Per-task reviews run a single process and cannot see a race between one writer's plan and
    another's writes, and such a race leaves every command at rc 0.
 2. Report in two parts. DEFECTS: each with severity (Critical, Important, Minor), the failing input,
-   the lines, and whether the plan's own text caused it. PLAN CHANGES: every way the branch extends
-   or departs from the plan as it stood at MERGE_BASE - what changed, where it is recorded (plan
-   amendment, decisions file, review log, nowhere), and whether the design supports it. A departure
-   recorded nowhere is also a DEFECT.
+   the lines, the lens, and whether the plan's own text caused it. PLAN CHANGES: every way the
+   branch extends or departs from the plan as it stood at MERGE_BASE - what changed, where it is
+   recorded (plan amendment, decisions file, review log, nowhere), and whether the design supports
+   it. A departure recorded nowhere is also a DEFECT.
 3. Triage the deferred Minor list: fix before merge, or keep as recorded debt, one line each.
    Re-judge each item labeled plan-mandated at the rubric's severity, not the one it was filed at.
 4. Check every decision the PLAN took (an accepted exception, a narrowed scope, a numbered
@@ -70,9 +78,13 @@ Its instructions, in the dispatch:
    answers found it.
 
 Then, before fixing anything, confirm each Critical and Important defect yourself: run its failing
-input, or read the code path it names far enough to see it fail (a decision defect from
-instruction 4: read its two quotes in the files they come from). Dispatch ONE fix subagent with
-the confirmed list (see the last bullet of [reviewer-prompts.md](reviewer-prompts.md)), under the same regression-test rule: each test it adds
-must fail with that defect put back. A defect the fix would resolve by changing what the plan text
-requires goes through the plan-mandated rule in [reviewer-prompts.md](reviewer-prompts.md). The PLAN CHANGES list goes, unchanged, into the
-final message to the user, after the result.
+input, or read the code path it names far enough to see it fail (a decision defect from instruction
+4: read its two quotes in the files they come from). Write `CONFIRMED: <finding>` or
+`REJECTED: <finding>, because <why>` for each into the decisions file. Dispatch ONE fix subagent
+with the confirmed list (see the last bullet of [reviewer-prompts.md](reviewer-prompts.md)), under
+the same regression-test rule: each test it adds must fail with that defect put back. It loads the
+skills of "Skills Every Writer Loads" before it writes code. Check its work against each finding.
+One review and one fix round, no further loop: the final reviewer is not dispatched a second time,
+and with nothing confirmed no fixer runs. A defect the fix would resolve by changing what the plan
+text requires goes through the plan-mandated rule in [reviewer-prompts.md](reviewer-prompts.md). The
+PLAN CHANGES list goes, unchanged, into the final message to the user, after the result.
