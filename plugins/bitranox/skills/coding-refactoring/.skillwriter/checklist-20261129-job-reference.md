@@ -91,3 +91,30 @@ Decisions: d-20261129-79e484a0, d-20261129-789af87f, d-20261129-13eb5540, d-2026
 - [x] Routing arm, opus and haiku, given the router and the Python companion only, asked what to
       read before a refactor that is the whole task: both name `references/refactoring-job.md`
       from the router's pointer.
+
+## Failure-modes fix round
+
+Reference page only; SKILL.md and the description are unchanged. Each command was run on a
+scratch repo against a control that must answer differently.
+
+- [x] F1a: `git rev-parse --is-shallow-repository` added; true on a `--depth 1` clone, false on
+      its source; a shallow clone ranks by size alone.
+- [x] F1b: `git log --follow` counts one file across a rename (7 commits against 2 without);
+      `-L` already follows renames, which the page now says.
+- [x] F1c: `-L :parse:` counted `parse_header` (2) instead of `parse` (5); the page anchors on
+      `':def <function>(:<file>'` (5) and Rust `':fn <function>[(<]:<file>'` (4 against 2).
+      The suggested `':^\s*def parse\b:'` form exited 128 "no match" and is not used.
+- [x] F2: `--ignore-noqa` and `--config 'lint.per-file-ignores = {}'` each reveal a waived
+      PLR0913 the plain run hides; `extend-per-file-ignores` survives both and needs
+      `--isolated`. The two ruff runs merged into one `--preview` run (same findings as the
+      stable run). Rust: `#[allow]` and `#[expect]` hide a lint from `-W`; the grep finds both.
+- [x] F3: one line before the commands: the numbers are fallbacks, the project's value wins.
+- [x] F4: POSIX shell (Git Bash) and `pipx run` / `python -m pip install` named; both ran lizard.
+- [x] F5: flake8 `max-complexity` files and the older `[tool.ruff]` sections listed; ruff 0.17.6
+      still reads `[tool.ruff.mccabe]` (C901 fires at 1, a control without it passes).
+- [x] F7: the test bullet names imports, calls of a changed signature and moved patch targets
+      as the only test edits, the inlined helper's tests deleted in the dead-code commit, and
+      the report lists every test edit or deletion; it matches SKILL.md "Move in steps" and the
+      Python companion's patch-target rule.
+- [x] Word budget paid by trimming prose and turning the catalogue table into a list: reference
+      page 1,999 words (limit 2,000); both ledger anchors verbatim.
