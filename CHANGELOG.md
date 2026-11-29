@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.3]
+
+### Changed
+
+- process-agents-subagent-driven-development: the implementer prompt template now carries the
+  eight skills every writer loads, with the language-companion rule, the three skip conditions
+  and a report line naming each skip, so a brief built from the template no longer depends on the
+  controller adding the list by hand. A fix dispatch copies that section, and a test keeps the
+  template's list equal to SKILL.md's.
+
 ## [11.32.2]
 
 ### Changed

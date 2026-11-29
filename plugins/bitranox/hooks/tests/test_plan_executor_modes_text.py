@@ -55,6 +55,37 @@ def test_the_writer_skill_list_holds_exactly_the_named_skills():
     assert sorted(listed) == sorted(WRITER_SKILLS)
 
 
+def _template_skill_section():
+    text = (EXECUTOR / "implementer-prompt.md").read_text(encoding="utf-8")
+    heading = "\n    ## Load These Skills First\n"
+    assert heading in text, "implementer-prompt.md lost its skill section"
+    return text.split(heading, 1)[1].split("\n    ## ", 1)[0]
+
+
+def test_the_implementer_template_lists_the_same_writer_skills_in_order():
+    """A brief built from the template must carry the list; SKILL.md alone reached no writer."""
+    in_skill = re.findall(r"^- `bitranox:([a-z-]+)`$", _section("## Skills Every Writer Loads"),
+                          re.MULTILINE)
+    in_template = re.findall(r"^    - `bitranox:([a-z-]+)`$", _template_skill_section(),
+                             re.MULTILINE)
+    assert in_template == in_skill
+
+
+def test_the_implementer_template_names_each_skip_and_asks_for_it_in_the_report():
+    section = " ".join(_template_skill_section().split())
+    for skipped in ("coding-input-sanitization", "coding-resilience",
+                    "process-test-driven-development"):
+        assert f"`{skipped}` when" in section
+    report = (EXECUTOR / "implementer-prompt.md").read_text(encoding="utf-8")
+    assert "- Skills loaded, and one line per skipped skill naming the skip condition" in report
+
+
+def test_a_fix_dispatch_copies_the_template_skill_section():
+    text = " ".join((EXECUTOR / "references" / "reviewer-prompts.md").read_text(
+        encoding="utf-8").split())
+    assert "Copy implementer-prompt.md's \"Load These Skills First\" section" in text
+
+
 def test_the_lens_review_numbers_eleven_lenses_in_order():
     numbers = [int(n) for n, _ in LENS_ITEM.findall(_section("## Lens Review"))]
     assert numbers == list(range(1, 12))

@@ -29,6 +29,32 @@ Subagent (general-purpose):
 
     **Ask them now.** Raise any concerns before starting work.
 
+    ## Load These Skills First
+
+    Before you write any code, load each of these with the Skill tool. Each routes
+    to the skill for your work's language where one exists (Python, Rust): load
+    that one too when the skill names it (for Python work, `coding-refactoring`
+    names `bitranox:coding-python-refactoring`). Load any further skill your brief
+    names for the task's domain as well.
+
+    - `bitranox:process-test-driven-development`
+    - `bitranox:coding-consistency`
+    - `bitranox:coding-failure-modes`
+    - `bitranox:coding-input-sanitization`
+    - `bitranox:coding-resilience`
+    - `bitranox:coding-refactoring`
+    - `bitranox:coding-data-architecture`
+    - `bitranox:coding-performance-review`
+
+    Skip only these three, and only when the reason holds: `coding-input-sanitization`
+    when your task touches no untrusted input; `coding-resilience` when your code
+    uses no external resource at run time (network, service, database, a mount,
+    disk space; editing files in the repository is not one);
+    `process-test-driven-development` when your task changes no code
+    (documentation only). The session's SUBAGENT-STOP note does not exempt you
+    from this list. Each skip goes in your report with the condition above that
+    holds for your task.
+
     ## Your Job
 
     Once you're clear on requirements:
@@ -186,6 +212,8 @@ Subagent (general-purpose):
     - **TDD Evidence** (if TDD was required for this task):
       - RED: command run, relevant failing output before implementation, and why the failure was expected
       - GREEN: command run and relevant passing output after implementation
+    - Skills loaded, and one line per skipped skill naming the skip condition that holds
+      (or "none skipped")
     - Files changed
     - Self-review findings (if any)
     - Any issues or concerns

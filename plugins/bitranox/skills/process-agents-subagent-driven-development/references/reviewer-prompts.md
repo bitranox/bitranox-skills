@@ -130,9 +130,10 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   else it reads and what it reports is [final-review.md](final-review.md).
 - Every fix dispatch carries the implementer contract: the fix subagent
   re-runs the tests covering its change and reports the results, and commits under the same
-  attribution policy line the implementer got (see [file-handoffs.md](file-handoffs.md)). Copy implementer-prompt.md's
-  gate.py paragraph, the scratch-output paragraph after it, and its "Committing" section into
-  the dispatch: a fixer committing beside
+  attribution policy line the implementer got (see [file-handoffs.md](file-handoffs.md)). Copy
+  implementer-prompt.md's "Load These Skills First" section, its gate.py paragraph, the
+  scratch-output paragraph after it, and its "Committing" section into the dispatch: a fixer
+  writes code like an implementer, and one committing beside
   other writers needs the same no-amend rule and the same way to wait for a gate. Name the
   covering test files in the dispatch and put them in the gate.py command as its suite  -  a
   one-line fix does not need the whole suite. Before re-dispatching the reviewer, confirm the fix

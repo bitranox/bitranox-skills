@@ -239,8 +239,9 @@ into the shared worktree, and never resuming a finished writer while another one
 ## Skills Every Writer Loads
 
 Every implementer, fixer and the final reviewer, in both modes, loads these with the Skill tool
-before it writes or reviews code; name them in each brief and say so. Each routes to the skill
-for the work's language where one exists.
+before it writes or reviews code. `implementer-prompt.md` carries this list for every
+implementer and fixer (a fix dispatch carries the implementer contract), and a test keeps the two
+lists equal. Each routes to the skill for the work's language where one exists.
 
 - `bitranox:process-test-driven-development`
 - `bitranox:coding-consistency`
