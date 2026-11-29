@@ -29,6 +29,21 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.31.0]
+
+### Added
+
+- `coding-refactoring`: restructuring code without changing what it does, in any language. When
+  a refactor belongs inside a task (preparatory, a third copy, a review finding) and where every
+  other candidate goes, one kind of change per commit, a written definition of behaviour, the
+  proof steps (pinned behaviour, a mutation that must go red, the same test ids after),
+  duplicates that differ, what a rename or move must reach, dead code and auto-fixers.
+- `coding-python-refactoring`: ruff fix safety (measured: two unsafe fixes changed results),
+  re-exports, `mock.patch` targets after a move, pickled classes, serialized field names, pytest
+  proof commands.
+- `coding-rust-refactoring`: clippy lint groups and `clippy --fix`, `pub` signatures of a
+  published crate (measured: `&Vec<u8>` to `&[u8]` broke 3 of 4 caller shapes), `pub use`, serde
+  wire names, `cfg`-gated code, derived `Ord` and drop order, cargo proof commands.
 
 ## [11.30.1]
 

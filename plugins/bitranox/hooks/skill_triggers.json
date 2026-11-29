@@ -352,6 +352,25 @@
   "typed",
   "pwsh.exe"
  ],
+ "coding-python-refactoring": [
+  "restructuring",
+  "python",
+  "code",
+  "without",
+  "changing",
+  "behaviour",
+  "running",
+  "ruff",
+  "check",
+  "unsafe-fixes",
+  "over",
+  "e712",
+  "findings",
+  "extracting",
+  "re-export",
+  "mock.patch",
+  "init__.py"
+ ],
  "coding-python-rpyc": [
   "building",
   "transparent",
@@ -447,6 +466,25 @@
   "project",
   "python-version",
   "pip-tools"
+ ],
+ "coding-refactoring": [
+  "restructuring",
+  "code",
+  "without",
+  "meaning",
+  "change",
+  "language",
+  "extracting",
+  "function",
+  "merging",
+  "duplicated",
+  "renaming",
+  "moving",
+  "name",
+  "splitting",
+  "auto-fixer",
+  "coding-python-refactoring",
+  "coding-rust-refactoring"
  ],
  "coding-resilience": [
   "code",
@@ -557,6 +595,22 @@
   "await",
   "release-profile",
   "codegen-units"
+ ],
+ "coding-rust-refactoring": [
+  "restructuring",
+  "rust",
+  "code",
+  "without",
+  "changing",
+  "behaviour",
+  "acting",
+  "clippy",
+  "finding",
+  "too_many_arguments",
+  "ptr_arg",
+  "needless_pass_by_value",
+  "running",
+  "cargo"
  ],
  "compuse-bash": [
   "running",
