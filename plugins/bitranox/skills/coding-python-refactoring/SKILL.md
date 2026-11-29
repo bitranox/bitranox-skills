@@ -53,7 +53,8 @@ Measured on ruff 0.17.6 and CPython 3.14 where a result is quoted.
   the namespace the code looks the name up in.
 - **A pickle stores the class's module path.** Measured: a `Rec` pickled from `app.old`, then
   `app/old.py` moved to `app/new.py`: `pickle.loads` raised `ModuleNotFoundError: No module named
-  'app.old'`. Keep the old module importable (a re-export of the class) while stored pickles exist.
+  'app.old'`. A pickled function is stored the same way, by module and name. Keep the old module
+  importable (a re-export of the class or function) while stored pickles exist.
 - **A renamed dataclass or Pydantic field changes the serialized key**, and with it every stored
   record, API response and config file. Keep the wire name with an alias, or treat it as a
   behaviour change.
@@ -64,7 +65,8 @@ Measured on ruff 0.17.6 and CPython 3.14 where a result is quoted.
 ## Proving the refactor changed nothing
 
 - Same tests before and after: `pytest --collect-only -q > before.txt` on the base and again after,
-  then `diff`; then the full gate (for a bmk project, `make test`).
+  then `diff`: only a deleted helper's own tests may be missing (the router's test-edit rule);
+  then the full gate (for a bmk project, `make test`).
 - Characterization tests first, in their own commit, passing on the unchanged code. Make sure they
   can fail: `mutation_arm.py --mutate ... --test <node id>` (as the router says) on the line you
   will restructure must turn one of them red. Collect the exact node id first; `pytest -k` matches
@@ -79,8 +81,9 @@ Measured on ruff 0.17.6 and CPython 3.14 where a result is quoted.
 - [ ] ruff fixes limited to the task's files; each unsafe fix read; fixer output in its own commit
 - [ ] Moved names re-exported from the old module and listed in `__all__`
 - [ ] Every `patch(` / `monkeypatch.setattr(` string re-pointed after a move
-- [ ] Moved classes that are pickled or serialized stay importable from the old path
-- [ ] `pytest --collect-only` identical before and after; full gate green
+- [ ] Moved classes and functions that are pickled or serialized stay importable from the old path
+- [ ] `pytest --collect-only` identical before and after, less a deleted helper's tests; full gate
+      green
 
 ## See also
 

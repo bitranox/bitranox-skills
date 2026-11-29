@@ -38,7 +38,7 @@ JOB_HEADINGS = (
     "## Sources",
 )
 JOB_MAX_WORDS = 2000
-ROUTER_MAX_WORDS = 1860
+ROUTER_MAX_WORDS = 1900
 # A key starts with a letter and holds only letters, digits and hyphens, so `[<start>:<end>]` (a
 # pylint report excerpt) and `[tool.pylint]` are not keys; `[text](url)` is a Markdown link.
 SOURCE_KEY = re.compile(r"\[([A-Za-z][A-Za-z0-9-]*)\](?!\()")

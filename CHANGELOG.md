@@ -29,6 +29,17 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.2]
+
+### Changed
+
+- coding-refactoring: a refactor commit may now edit a test where it calls a changed unpublished
+  signature (expected values unchanged) or patches a moved `mock.patch`/`monkeypatch` target, not
+  only where it imports a moved name; a deleted helper's own tests go with it in the dead-code
+  commit once its behaviour is pinned through its caller, and the commit message names each test
+  edit. Inlining is a named change kind. The Python and Rust companions' test-id checks allow the
+  deleted helper's tests to be missing, and the Python pickle note covers moved functions.
+
 ## [11.32.1]
 
 ### Changed

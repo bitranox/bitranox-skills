@@ -69,10 +69,14 @@ limits win over its fallback targets.
 
 ## Keep the hats apart
 
-- **One kind of change per commit.** A rename, an extract, a move, a dead-code deletion and a
-  behaviour change are five kinds. Several changes of the same kind may share a commit.
-- **The refactor commit changes no test assertion.** A test file may change only where a moved or
-  renamed name is imported. A refactor that needs a changed expectation was a behaviour change.
+- **One kind of change per commit.** A rename, an extract, an inline, a move, a dead-code deletion
+  and a behaviour change are six kinds. Several changes of the same kind may share a commit.
+- **The refactor commit changes no test assertion.** A test file may change only where it imports a
+  moved or renamed name, calls a changed unpublished signature (expected values unchanged) or
+  patches a moved target (a `mock.patch` or `monkeypatch` string). A deleted helper's own unit
+  tests, and their imports of it, go with it in the dead-code commit, once its behaviour is pinned
+  through its caller (steps 1 and 2 below). The commit message names each test edit or deletion and
+  why. A refactor that needs a changed expectation was a behaviour change.
 - **Every commit leaves the full gate green**, not just the tests of the touched module: the
   project's own gate (what its CI runs: lint, type check, whole test suite). The language skill
   adds the checks a rename or move needs on top of a gate that does not run them.
@@ -89,15 +93,15 @@ limits win over its fallback targets.
    the unchanged code.
 2. **Prove those tests can fail.** Mutate the line you are about to restructure and require a red
    test, then restore. `mutation_arm.py` (home: `<plugin>/skills/compuse-toolbox/scripts/`, run
-   with `python3`) does it for any language: `--mutate FILE OLD NEW`, where OLD and NEW are two
-   small files holding the exact text to replace and its replacement, plus `--test <pytest node
-   id>` or `--cmd "cargo test"` for a non-pytest suite; it restores the file itself and `--help`
-   lists the rest. A test run that collected zero tests is a failure, not a pass.
-3. **After the refactor, compare like with like:** the same collected test ids, all passing, no
-   assertion changed, the gate green. Where the inputs can be enumerated or generated, run old and
-   new side by side on the same inputs: `diffbehave.py` (same home) runs two commands on the same
-   stdin cases and diffs what they did, or keep the old body under a test-only name and compare
-   both in a test.
+   with `python3`) does it for any language: `--mutate FILE OLD NEW` (two files holding the text
+   to replace and its replacement) with `--test <pytest node id>` or `--cmd "cargo test"`; it
+   restores the file, and `--help` lists the rest. A test run that collected zero tests is a
+   failure, not a pass.
+3. **After the refactor, compare like with like:** the same collected test ids (less a deleted
+   helper's tests), all passing, no assertion changed, the gate green. Where the inputs can be
+   enumerated or generated, run old and new side by side on the same inputs: `diffbehave.py`
+   (same home) runs two commands on the same stdin cases and diffs what they did, or keep the old
+   body under a test-only name and compare both in a test.
 4. **Check what the compiler or type checker cannot see** (the next section) before the last step
    of a move deletes anything.
 

@@ -80,7 +80,8 @@ installed; whether it flags this parameter change was not measured here.
 ## Proving the refactor changed nothing
 
 - Same tests before and after: `cargo test -- --list > before.txt` on the base and again after,
-  then `diff`; then the full gate (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+  then `diff`: only a deleted helper's own tests may be missing (the router's test-edit rule);
+  then the full gate (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test --all-targets --all-features`).
 - What the suite exercises: `cargo llvm-cov` (where installed; it was not installed on the
   measuring host, so its output is not quoted here), or a deliberate mutation of each arm.
@@ -96,7 +97,8 @@ installed; whether it flags this parameter change was not measured here.
 - [ ] Moved items re-exported with `pub use`; serde wire names kept with `rename`
 - [ ] `cargo check --all-targets --all-features` green, and per target where `cfg` code exists
 - [ ] No reorder of derived-`Ord` variants or fields, or of `let` bindings holding guards
-- [ ] `cargo test -- --list` identical before and after; full gate green
+- [ ] `cargo test -- --list` identical before and after, less a deleted helper's tests; full gate
+      green
 
 ## See also
 
