@@ -24,14 +24,14 @@ skill decision ledger (`skill_decisions.py`), `bump_version.py`.
 - User decision 2026-11-29: targets come from the project's lint config first; where it sets none, the fallback is the research set, chosen option "Research set (Recommended)": "25 lines, complexity 10, cognitive 15, nesting 3, parameters 5 (Python) / 7 (Rust)."
 - The in-task refactor rule of SKILL.md (decision d-20261129-ca34491a) is not changed or weakened.
 - Every number and every claim in the file names its source, and every row says MEASURED or CONVENTION inside the row itself (the caveat lives in the unit it qualifies).
-- Every tool command in the file is run once against a scratch sample before it ships (Task 3), and the file quotes the version it was run on.
+- Every tool command in the file is run once against a scratch sample before it ships (Task 3), and the file quotes the version it was run on; a command that cannot be run here stays only if its row says UNRUN and names the documentation it rests on.
 - Public repo: ASCII only, no em-dashes, no private names or paths, no Claude/AI attribution.
-- Size: the reference file stays at or under 2,000 words; SKILL.md grows by at most 120 words.
-- Release: one minor bump (11.32.0) through `bump_version.py`, CHANGELOG `### Added`.
+- Size, counted as `len(text.split())` for both limits: the reference file stays at or under 2,000 words; SKILL.md (1,740 words at 5bdb8c43) stays at or under 1,860; the description grows by at most 80 characters.
+- Release: one minor bump (the next minor from origin) through `bump_version.py`, CHANGELOG `### Added`; the trigger and docs rebuilds run unconditionally.
 
 ---
 
-## Research basis (frozen 2026-11-29, three opus research agents)
+## Research basis (frozen 2026-11-29, three research passes)
 
 Summarised here so each task can cite it; the URLs go into the file.
 
@@ -77,6 +77,19 @@ Summarised here so each task can cite it; the URLs go into the file.
 
 ---
 
+### Task 0: RED baseline (done by the controller before Task 1)
+
+- [x] **Step 1:** `claude -p --tools ''` probe, opus and haiku, given the router and Python companion
+  SKILL.md only, a refactoring-job scenario with eight questions (targets, finding work, order,
+  duplicates, extraction, simplification moves, showing improvement, module split).
+  Pre-registered: RED missing 2 or more of the five behaviours (reads project limits first, names a
+  duplicate detector, ranks by churn, diffs copies before merging, records before/after numbers)
+  means proceed; fewer means report and shrink the scope.
+  Result: both tiers named no duplicate detector and no churn ranking, had no numeric targets of
+  their own source, no extraction criterion and no module-split criterion; haiku reported
+  "Refactor-as-whole-task is silent". Proceed. One run per arm: the missing behaviours are absent
+  from the text itself, so a repeat cannot supply them.
+
 ### Task 1: Write `references/refactoring-job.md`
 
 **Files:**
@@ -103,10 +116,20 @@ Summarised here so each task can cite it; the URLs go into the file.
   - `## Targets` - first read the project's own limits (ruff `[tool.ruff.lint]` mccabe and pylint
     settings via `ruff check --show-settings`, `[tool.pylint]`, `clippy.toml`, sonar settings);
     a target the project sets wins. Fallback table, one row per metric with columns Metric,
-    Fallback, Lint ceiling (tool default), Evidence (MEASURED or CONVENTION, source, inside the
-    cell): function length, cyclomatic complexity, cognitive complexity, nesting depth,
+    Fallback, Lint ceiling (tool default), Evidence (MEASURED or CONVENTION and a short source key
+    such as [Juergens09], each key resolved once under Sources, inside the
+    cell), and Measured by (the command that measures it for Python, for Rust, for other languages,
+    or "reviewer judgement, no tool"): function length, cyclomatic complexity, cognitive complexity, nesting depth,
     parameters, module length. Fallback values: 25 lines, cyclomatic 10, cognitive 15, nesting 3,
     parameters 5 (Python) / 7 (Rust), module length none (review prompt at pylint's 1000).
+    Function length row: CONVENTION "rounded from Chowdhury's 24 SLOC finding" (SLOC excludes
+    blanks and comments). Measured by: Python has no ruff or pylint line-count rule (PLR0915 counts
+    statements, ceiling 50), so lizard (`uvx lizard -L 25 -C 10 -a 5 <path>`) or reviewer count;
+    Rust `clippy::too_many_lines` with `too-many-lines-threshold`. Cognitive complexity: Python
+    complexipy (`uvx complexipy <path> --max-complexity-allowed 15`), Rust
+    `clippy::cognitive_complexity` with `cognitive-complexity-threshold`. Nesting: Rust
+    `excessive-nesting-threshold` in clippy.toml, Python ruff PLR1702 (preview) or reviewer.
+    Other languages: lizard for length, CCN and parameters, jscpd for duplicates.
     Rules under the table: targets, never gates; never split below usefulness (do not create
     one-to-three-line helpers called once whose body reads as easily as their name); a long but
     flat function (one `match`, a table of cases) is fine.
@@ -116,10 +139,14 @@ Summarised here so each task can cite it; the URLs go into the file.
     candidates by how often their files change (`git log --format= --name-only -- <path> | sort |
     uniq -c | sort -rn`), since the clone research found harm in copies that change, not in stable
     ones. Pick the top items; list the rest.
+    When a tool is missing: no Node means pylint R0801 (Python) or PMD CPD; no detector at all
+    means the report says so and claims no clone count.
   - `## Duplicates` - merge when the copies encode the same knowledge and change together; leave
     incidental look-alikes and stable clones; rule of three as the default threshold. Diff the
     copies first: a difference is either a bug (ask, separate fix commit, per SKILL.md
-    "Duplicates that differ") or proof they are different knowledge. Order of moves: Slide
+    "Duplicates that differ") or proof they are different knowledge, which means the copies
+    change for different reasons as their history shows; every other case follows that SKILL.md
+    section (one parameterised helper, agreement as a separate fix). Order of moves: Slide
     Statements, Extract Function, Parameterize Function, Pull Up Method, Combine Functions into
     Class. A boolean parameter that selects a branch per caller is the wrong-abstraction sign:
     inline back into the callers and re-extract (Metz).
@@ -157,9 +184,8 @@ Summarised here so each task can cite it; the URLs go into the file.
   less duplicated, more readable code is what was asked for), Read `references/refactoring-job.md`
   for targets, how to find and rank the work, and how to judge the result." Add the Read
   instruction line the meta-skill-writer hub rule requires, and a two-column reference table.
-- [ ] **Step 2:** Description: add "a refactoring job (reduce complexity, function or module
-  length, duplicate code)" keywords; keep it at or under 1024 characters and rewrite rather than
-  append if needed; measure with `len()`.
+- [ ] **Step 2:** Description: add refactoring-job keywords (reduce complexity, duplicate code) in
+  at most 80 more characters, measured with `len()`; rewrite rather than append if needed.
 - [ ] **Step 3:** Each companion: one line under its tool section naming the reference file's
   "Find the work" commands for its language.
 
@@ -168,13 +194,16 @@ Summarised here so each task can cite it; the URLs go into the file.
 **Files:**
 - Modify: `references/refactoring-job.md` (only to correct a command or quote the version run)
 
-- [ ] **Step 1:** In a `mktemp -d` scratch dir build a two-file Python sample and a small Cargo
+- [ ] **Step 1:** In a `mktemp -d` scratch dir that is a git repository (at least 3 commits, one
+  file touched in more of them than the rest) build a two-file Python sample and a small Cargo
   crate, each with one planted clone, one function over every fallback target, and one nested
   block; plus a clean control file.
 - [ ] **Step 2:** Run each command of "Find the work" (ruff complexity selection with the targets
   passed as `--config` overrides, clippy with `-W clippy::too_many_lines` and the thresholds in a
-  scratch `clippy.toml`, jscpd, PMD CPD if Java is present else note it unrun, pylint R0801, the
-  git churn line). Each must flag the planted item and stay silent on the control; record exit
+  scratch `clippy.toml` (record the lint group of `cognitive_complexity` from its lint page),
+  jscpd, PMD CPD (UNRUN row if Java is absent), pylint R0801, the
+  git churn line, lizard, complexipy). Each must flag the planted item and stay silent on the
+  control, and the churn line must rank the most-touched file first; record exit
   codes. Fix the file where a command or exit-code claim is wrong.
 
 ### Task 4: Tests, ledger, checklist
@@ -187,7 +216,8 @@ Summarised here so each task can cite it; the URLs go into the file.
 
 - [ ] **Step 1:** Tests: the file exists and SKILL.md links it; every Interfaces heading is present;
   each fallback table row carries MEASURED or CONVENTION and a URL; the file is within 2,000
-  words; the in-task rule anchor in SKILL.md is unchanged. Prove two of them RED with
+  words and SKILL.md within 1,860 (both by `len(text.split())`); the in-task rule anchor in
+  SKILL.md is unchanged; the companions are NOT required to link the file (they name commands). Prove two of them RED with
   `mutation_arm.py` (delete the SKILL.md link; drop the evidence word from one row).
 - [ ] **Step 2:** Ledger: one `rule` entry for "a refactoring job reads the reference file;
   project lint config beats fallback targets", anchor in SKILL.md; one `rule` entry for "consolidate
@@ -198,17 +228,18 @@ Summarised here so each task can cite it; the URLs go into the file.
 
 ### Task 5: Probe the text on opus and haiku
 
-- [ ] **Step 1:** Text-only probe (bitranox:baseline-probe style, `claude -p --tools ''`): give a
+- [ ] **Step 1:** GREEN, same scenario and questions as Task 0 (`claude -p --tools ''`): give a
   refactoring job ("this 180-line Python module has three similar parsing functions and a
   90-line function; make it more readable") with SKILL.md only (RED) and with SKILL.md plus the
   reference (GREEN). Pass: GREEN reads project limits first, names a detector, ranks by churn,
   diffs the copies before merging, records before/after numbers; RED misses at least two of
   these. Fix gaps in the text and re-run the probe on the final text.
+- [ ] **Step 2:** Routing arm: the new SKILL.md only, same scenario; pass when the answer says it
+  would read `references/refactoring-job.md` before planning the work.
 
 ### Task 6: Release
 
 - [ ] **Step 1:** `uv run plugins/bitranox/hooks/bump_version.py --part minor --changelog notes.md`
-  with an `### Added` entry; rebuild `build_skill_triggers.py` and `build_skill_docs.py` if the
-  description changed.
+  with an `### Added` entry; rebuild `build_skill_triggers.py` and `build_skill_docs.py`.
 - [ ] **Step 2:** Commit, coordinate with peer sessions, push, watch CI; close the queued
   `skill:coding-refactoring` contribution entry.
