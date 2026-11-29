@@ -1,6 +1,6 @@
 ---
 name: coding-refactoring
-description: Use when restructuring code without meaning to change what it does, in any language - extracting a function, merging duplicated code, renaming or moving a name, splitting a long function or module, deleting dead code, running an auto-fixer (ruff --fix, clippy --fix, cargo fix) over code you did not write, or deciding whether a cleanup you noticed belongs in the current task, its own commit, or the backlog. Routes Python to coding-python-refactoring and Rust to coding-rust-refactoring.
+description: Use when restructuring code without meaning to change what it does, in any language - a job to reduce complexity, nesting or duplicate code, extracting a function, merging duplicated code, renaming or moving a name, splitting a long function or module, deleting dead code, running an auto-fixer (ruff --fix, clippy --fix, cargo fix) over code you did not write, or deciding whether a cleanup you noticed belongs in the current task, its own commit, or the backlog. Routes Python to coding-python-refactoring and Rust to coding-rust-refactoring.
 ---
 
 # Refactoring (any language)
@@ -22,6 +22,14 @@ refactor either: label it.
 | Python                  | `bitranox:coding-python-refactoring` (ruff fix safety, mock.patch targets, pickle, pyright) |
 | Rust                    | `bitranox:coding-rust-refactoring` (clippy groups, `pub` signatures, derives, `cfg`)        |
 | anything else           | nothing: this skill alone; take the tool facts from that language's own documentation       |
+
+## Reference files
+
+Use the Read tool to load the file identified as relevant for full details.
+
+| Topic                                                          | File                          |
+|----------------------------------------------------------------|-------------------------------|
+| Refactoring job: targets, complexity and clone checks, ranking | references/refactoring-job.md |
 
 ## When to refactor inside a task
 
@@ -53,6 +61,10 @@ repository, change every caller in the same commit instead.
 The one allowance: a rename or a small extract inside lines your task already changes may ride in
 the task's commit. Anything that touches a line the task would not otherwise change gets its own
 commit; a preparatory refactor of that size goes first, in its own commit.
+
+When the refactor IS the task (shorter, less duplicated, more readable code is what was asked
+for), Read `references/refactoring-job.md` for targets, how to find and rank the work, and how to
+judge the result; the project's own lint limits win over its fallback targets.
 
 ## Keep the hats apart
 

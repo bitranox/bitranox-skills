@@ -28,6 +28,9 @@ serde_json 1.0.154) on Linux.
   dirty tree unless given `--allow-dirty`, and never touches code behind a feature or `cfg` that
   was not built. Commit or stash your own work first and never pass `--allow-dirty`, so the diff
   holds only the fixer's rewrite; review it and commit it apart from hand edits.
+- **When the refactor is the task,** "Find the work" in the router's `references/refactoring-job.md`
+  holds the commands with targets: clippy `too_many_lines`, `cognitive_complexity` and
+  `excessive_nesting` with their `clippy.toml` threshold keys, `lizard`, and `jscpd` for clones.
 
 ## A `pub` signature is behaviour
 

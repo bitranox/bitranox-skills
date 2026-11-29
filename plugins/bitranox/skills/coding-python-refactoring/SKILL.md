@@ -33,6 +33,9 @@ Measured on ruff 0.17.6 and CPython 3.14 where a result is quoted.
   help; the thresholds are project settings (`lint.mccabe.max-complexity`,
   `lint.pylint.max-branches`, `lint.pylint.max-statements`). A `# noqa` on one is not a finding
   your task owns unless the task touches that function; otherwise report it, leave the `noqa`.
+- **When the refactor is the task,** "Find the work" in the router's `references/refactoring-job.md`
+  holds the commands with targets: ruff C901/PLR0912/PLR0913/PLR0915/PLR0917 and preview PLR1702,
+  `lizard`, `complexipy`, and pylint `duplicate-code` and `jscpd` for clones.
 
 ## Moving or renaming a name
 
