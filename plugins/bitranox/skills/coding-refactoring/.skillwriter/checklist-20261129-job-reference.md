@@ -74,3 +74,20 @@ Decisions: d-20261129-79e484a0, d-20261129-789af87f, d-20261129-13eb5540, d-2026
 - [x] Both ledger anchors in the page stay verbatim; `skill_decisions.py check` 0 findings.
 - [x] Reference page 1,999 words (limit 2,000), SKILL.md 1,837 (limit 1,860); description
       unchanged; ASCII only; prose lines fit 100 columns.
+
+## GREEN
+
+- [x] The same 8-question scenario as RED, opus and haiku, given the router, the Python companion
+      and the reference page (2 cells, probe outputs kept outside the repo), run once before and
+      once after the final review fixes. Both tiers now name a duplicate detector, rank by churn
+      times size, read the project's lint config before the fallback targets, measure with
+      lizard or complexipy, diff the copies and read their history before merging, record
+      before and after numbers, and split a module by change coupling.
+- [x] Gaps the first GREEN run named and the fixes closed: `--show-settings` printing tool
+      defaults, no per-function ranking for a one-file job, no detector for a clone inside one
+      file without Node, "differ in one line" read as one-line only. The final run no longer
+      names them. Gaps left to the reader's judgement and named in neither text on purpose: an
+      "80% alike" threshold, "shorter" against "readable", ordering items with no history.
+- [x] Routing arm, opus and haiku, given the router and the Python companion only, asked what to
+      read before a refactor that is the whole task: both name `references/refactoring-job.md`
+      from the router's pointer.
