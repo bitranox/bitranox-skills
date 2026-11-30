@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.4]
+
+### Changed
+
+- `coding-python-gitignore`: the skill no longer says matching costs `O(depth x rules)` per path.
+  It names the rule shapes igittigitt decides through a last-segment dictionary lookup (a plain
+  name or `*suffix`, also after `**/` or a fixed path and `**/`, and their negations) and says
+  every other rule is tried one by one, so readers trim the rules that cost work instead of the
+  ones that do not.
+
 ## [11.32.3]
 
 ### Changed
