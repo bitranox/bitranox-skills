@@ -29,6 +29,17 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.6]
+
+### Changed
+
+- `coding-python-gitignore`: documents the `is_dir=` keyword igittigitt 2.7.0 added to `IgnoreParser.match`,
+  `match_with_rule` and `IncludeParser.match`, and how a path's type is decided without it, as in
+  git: a string ending in `/` or a directory on disk is a directory, while a missing path and a
+  symlink to a directory are files. It shows passing the type from `os.scandir` with
+  `follow_symlinks=False`, warns that `pathlib.Path` drops a trailing slash, and notes that the
+  CLI takes a trailing `/` on a path as a directory.
+
 ## [11.32.5]
 
 ### Changed
