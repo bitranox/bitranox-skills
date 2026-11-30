@@ -29,6 +29,18 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.5]
+
+### Changed
+
+- `coding-python-gitignore`: the "Filter a huge `find` stream" row no longer tells readers to avoid
+  `pathspec` as "heavier". A note under the table states what was measured: pathspec 1.x with its
+  `re2` or `hyperscan` backend matches one `.gitignore` 12-14x faster than igittigitt with the same
+  results (the backend it picks by default once installed), falls back to a pure-Python backend
+  about 5x slower than igittigitt without one, reads no `.gitignore` files itself, and has no
+  directory-aware include mode. It also names the edge cases where pathspec differs from git
+  (re-including a file under an excluded directory, `x/***/y`).
+
 ## [11.32.4]
 
 ### Changed
