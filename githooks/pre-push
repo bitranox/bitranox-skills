@@ -60,9 +60,15 @@ if command -v uv > /dev/null 2>&1; then
     for dep in $deps; do
         with_args+=(--with "$dep")
     done
+    # --no-project: the marketplace's pyproject is not the test set. Without it uv runs the gate in
+    # the project's own .venv, and where there is none (a fresh clone, every linked worktree) it
+    # builds one on the interpreter it prefers: measured in a worktree, that was 3.15.0 over the
+    # installed 3.14.8, and a push stopped on a dependency with no cp315 wheel yet. --python pins
+    # the plugin's floor (requires-python, the >= 3.14 check in run-python.sh), as repo-gate.py's
+    # own uv fallback does; a test holds this value equal to requires-python.
     # The gate reads stdin only in PreToolUse mode; --pre-push takes none, so the ref lines git
     # feeds this hook go unread. Closing stdin keeps that explicit.
-    exec uv run --quiet "${with_args[@]}" python "$gate" --pre-push < /dev/null
+    exec uv run --no-project --quiet --python 3.14 "${with_args[@]}" python "$gate" --pre-push < /dev/null
 fi
 
 echo "pre-push: uv not found - running the gate with python3, which may lack the CI test set" >&2

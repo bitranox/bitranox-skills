@@ -14,10 +14,13 @@ All content is ASCII.
 import io
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -431,6 +434,52 @@ def test_the_pre_push_hook_hands_the_gate_no_git_environment(tmp_path):
     handed_over = set(seen.read_text(encoding="utf-8").split())
     leaked = sorted(handed_over & repo_scoping)
     assert leaked == [], "the gate was handed a repository: " + ", ".join(leaked)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a bash hook; bare `bash` on Windows is the WSL stub")
+def test_the_pre_push_hook_runs_the_gate_off_the_project_on_the_plugin_floor(tmp_path):
+    """The hook's `uv run` must pass --no-project and --python <the plugin floor>.
+
+    Without --no-project uv runs the gate in the marketplace's own .venv, and where none exists (a
+    fresh clone, every linked worktree) it builds one on whatever interpreter it prefers. Measured
+    2026-12-01 in a worktree with no .venv: uv picked 3.15.0 over the installed 3.14.8 and created
+    the project venv, and a push from a peer's worktree stopped on lxml, which then had no cp315
+    wheel. repo-gate.py's own uv fallback already pins both (`_uv_launcher`).
+
+    The floor is read from pyproject's requires-python, so the hook and the declared floor cannot
+    drift apart. A stub `uv` records the argv the hook hands it; the gate is stubbed too.
+    """
+    root = Path(RG.__file__).resolve().parents[3]
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    floor = pyproject["project"]["requires-python"].removeprefix(">=")
+    assert re.fullmatch(r"[0-9]+\.[0-9]+", floor), "requires-python is not a plain >=X.Y: " + floor
+
+    repo = tmp_path / "repo"
+    (repo / "plugins/bitranox/hooks").mkdir(parents=True)
+    shutil.copy(root / "githooks" / "pre-push", repo / "pre-push")
+    (repo / "plugins/bitranox/hooks/repo-gate.py").write_text(
+        "import sys\nif '--print-test-deps' in sys.argv:\n    print('pytest')\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("git", "python3"):
+        os.symlink(shutil.which(tool), bin_dir / tool)
+    seen = tmp_path / "uv-argv.txt"
+    uv_stub = bin_dir / "uv"
+    uv_stub.write_text(f"#!{shutil.which('bash')}\nprintf '%s\\n' \"$@\" > {shlex.quote(str(seen))}\n",
+                       encoding="utf-8")
+    uv_stub.chmod(0o755)
+    env = {**os.environ, "PATH": str(bin_dir)}
+    subprocess.run([shutil.which("bash"), str(repo / "pre-push")], cwd=repo, env=env, check=True,
+                   capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    argv = seen.read_text(encoding="utf-8").splitlines()
+    assert argv[0] == "run", argv
+    assert "--no-project" in argv, "the gate runs in the project's own .venv: " + " ".join(argv)
+    assert "--python" in argv, "uv picks its own interpreter: " + " ".join(argv)
+    assert argv[argv.index("--python") + 1] == floor, " ".join(argv)
+    assert argv[-2:] == [str(repo / "plugins/bitranox/hooks/repo-gate.py"), "--pre-push"], argv
 
 
 def test_main_malformed_stdin_passes(tmp_path, monkeypatch):

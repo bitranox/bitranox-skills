@@ -29,6 +29,17 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.7]
+
+### Fixed
+
+- The git pre-push hook now runs the gate with `uv run --no-project --python 3.14`, as the gate's
+  own uv fallback already did. Without those flags uv used the marketplace's project `.venv`, and
+  in a fresh clone or a linked worktree, where there is none, it built one on the interpreter it
+  preferred (3.15.0 here), so a push could stop on a dependency without a wheel for that Python.
+  A test runs the hook against a stub `uv` and holds the pinned version equal to
+  `requires-python`.
+
 ## [11.32.6]
 
 ### Changed
