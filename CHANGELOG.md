@@ -29,6 +29,15 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.8]
+
+### Changed
+
+- `coding-python-gitignore`: the pathspec comparison gives figures re-measured against
+  igittigitt 2.7.3 (pathspec with `re2` or `hyperscan` about 5x faster, its pure-Python backend
+  about 12x slower), says which run they come from, and names the CPython versions each fast
+  backend ships wheels for.
+
 ## [11.32.7]
 
 ### Fixed
