@@ -1,6 +1,6 @@
 ---
 name: meta-memory-settings
-description: Use to view, change, or reset how the bitranox layered memory behaves - on "/memory-settings", "memory settings", "change dream mode", "turn off nudges", "stop promoting to global", "forget less/more", or when the user wants to see or reset these preferences. Reads/writes the one machine-local config the memory hooks and skills obey.
+description: Use to view, change, or reset how the bitranox layered memory behaves - on "memory settings", "change dream mode", "turn off nudges", "stop promoting to global", "forget less/more", or when the user wants to see or reset these preferences. Reads/writes the one machine-local config the memory hooks and skills obey.
 ---
 
 # meta-memory-settings

@@ -5,7 +5,7 @@ one should start now: on SessionStart, and on every Stop so a session that runs 
 triggers it. One timestamp file shared by every session on the machine throttles it, so ten open
 sessions still prune once an hour, not ten times.
 
-The `tmp_prune` config knob (`/memory-settings`) chooses the mode: `on` deletes, `dry-run` only logs
+The `tmp_prune` config knob (`bitranox:meta-memory-settings`) chooses the mode: `on` deletes, `dry-run` only logs
 what would go, `off` starts nothing. Each run appends one JSON line to
 `~/.claude/self-improve-audit/tmp-prune.log.jsonl`.
 

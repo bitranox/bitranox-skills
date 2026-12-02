@@ -29,7 +29,7 @@ defaults.
 | `context_handover_pct` | 1-99 | `70` | Percentage leg of the context limit, which is `min(this percent of the window, context_handover_cap)`. On a small window it keeps a cushion; on a 1M window the cap usually bites first. | Lower it to reach the limit earlier; raise it only if the request interrupts work you routinely finish past 70%. |
 | `context_handover_cap` | tokens (integer) | `400000` | Absolute leg of the context limit. Measured context-rot onset is around 300-400k tokens regardless of window size, which the percentage leg alone misses on a large window (70% of 1M is 700k). `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (the `env` block of `~/.claude/settings.json`) holds the context limit (this cap when the cap is the smaller leg); the harness compacts about 33k below it and the checkpoint is requested about 10% before that. | Raise it if you routinely work well past 400k and judge the quality acceptable; lower it if long sessions degrade sooner than that for your work. Keep `CLAUDE_CODE_AUTO_COMPACT_WINDOW` equal to the resulting context limit. |
 | `mcp_search` | `auto`, `off` | `auto` | auto: if a read-only memory MCP (e.g. `basic-memory`) covers the store, use it to sharpen cross-project recall; the keyword scan stays the base. off: keyword scan only. | `off` when an installed memory MCP misbehaves or you want the deterministic keyword scan alone. |
-| `cross_tree_search` | `true`, `false` | `true` | May per-prompt recall scan OTHER knowledge trees? `false` walls recall into the current tree; cross-tree knowledge then moves only via explicit paths (`/collect-knowledge`, the crosstree dream). | `false` when independent trees (say, two clients) must not see each other's notes. |
+| `cross_tree_search` | `true`, `false` | `true` | May per-prompt recall scan OTHER knowledge trees? `false` walls recall into the current tree; cross-tree knowledge then moves only via explicit paths (`/bitranox:meta-collect-knowledge`, the crosstree dream). | `false` when independent trees (say, two clients) must not see each other's notes. |
 | `discovery_roots` | JSON list or comma-joined | `[]` (`$HOME`) | Filesystem roots walked to discover knowledge trees and other projects' stores. Empty derives your home directory at runtime. | Your projects live outside your home directory or span several filesystems. |
 | `classifier_backend` | `off`, `jev` | `off` | Master switch for the opt-in text classifier (TypeSafe's Jev). `off`: no site calls it. `jev`: sites whose own knob is `shadow` send redacted text to `api.typesafe.ai` in a detached process and log Jev's verdict beside the regex's in `~/.claude/self-improve-audit/classifier-shadow-<UTC date>.jsonl` (one file a day, the last 30 days kept, 200 MB at most); no hook decision changes. A site set to `decide` sends the same text while the prompt or stop waits, and Jev's answer takes part in that hook's decision. Needs an API key (see `TYPESAFE_API_KEY`). | You want to measure whether Jev classifies a site better than its regex, and accept that the named fields (prompt, last assistant message, memory note) leave the machine with secrets replaced by `[REDACTED]`. |
 | `classifier_model` | model id | `jev-latest` | The TypeSafe model id sent with every classifier request. | Pin a specific version when comparing runs across a model release. |
@@ -197,10 +197,10 @@ top there, and a level without a pointer block is scaffolded.
 
 ```text
 /bitranox:meta-memory-settings        view or change the knobs
-/dream-nap                            quick consolidation of the current chain
-/dream-tree                           full consolidation of this knowledge tree
-/dream-crosstree                      the occasional cross-tree pass
-/collect-knowledge                    gather relevant knowledge from other projects
+/bitranox:meta-dream-nap              quick consolidation of the current chain
+/bitranox:meta-dream-tree             full consolidation of this knowledge tree
+/bitranox:meta-dream-crosstree        the occasional cross-tree pass
+/bitranox:meta-collect-knowledge      gather relevant knowledge from other projects
 "remember: always X"                  capture a rule on the spot (Stop gate + meta-self-improve)
 "pin that rule"                       make a captured rule a binding iron rule
 ```

@@ -2626,7 +2626,7 @@ def subject_levels(touched: Iterable[_StrPath] | None, cwd: _StrPath) -> list[Su
     return [out[k] for k in sorted(out)]
 
 
-# ---- new-project seeding (one-time /collect-knowledge bootstrap nudge) ---------------
+# ---- new-project seeding (one-time meta-collect-knowledge bootstrap nudge) ----------
 
 def seeded_file(proj: _StrPath | None) -> Path:
     """Marker that this project has been seed-nudged (so the bootstrap nudge fires once)."""
@@ -2645,7 +2645,7 @@ def mark_seeded(proj: _StrPath | None, now: float | None = None) -> bool:
 
 def project_unseeded(proj: str) -> bool:
     """True if this project has no REAL facts in EITHER tier yet AND has not been seed-nudged - a fresh
-    project that could be bootstrapped from the existing knowledge tree via /collect-knowledge. Counts
+    project that could be bootstrapped from the existing knowledge tree via meta-collect-knowledge. Counts
     real facts (not a gap-fill scope-only index.md), so the nudge never misfires on an empty store."""
     if seeded_file(proj).exists():
         return False

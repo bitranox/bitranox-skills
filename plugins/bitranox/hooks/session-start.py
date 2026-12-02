@@ -561,7 +561,7 @@ def dream_nudge(proj):
 
 _NEWPROJECT_NUDGE = (
     "<BITRANOX-NEW-PROJECT>\n"
-    "This project has no memory yet. Run bitranox:meta-collect-knowledge (/collect-knowledge) to seed "
+    "This project has no memory yet. Run bitranox:meta-collect-knowledge to seed "
     "it from your existing knowledge tree, so it starts informed. Say 'skip' to ignore.\n"
     "</BITRANOX-NEW-PROJECT>"
 )
@@ -582,7 +582,7 @@ def newproject_nudge(proj):
     """Fire ONCE for a fresh, unseeded project - only when the collect skill is installed AND there
     is knowledge elsewhere to seed from. Marks the project seeded so it self-silences.
 
-    None under BITRANOX_MEMORY_WRITES=off, before the marker is written: /collect-knowledge writes
+    None under BITRANOX_MEMORY_WRITES=off, before the marker is written: the collect skill writes
     the store, which such a session may not do.
     """
     if memory_writes_off():

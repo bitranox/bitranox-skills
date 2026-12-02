@@ -1,6 +1,6 @@
 ---
 name: meta-dream-tree
-description: Use when the SessionStart nudge says a memory consolidation is due, when the store has grown or feels noisy/duplicated, before context compaction would lose detail, or on "dream", "dream tree", "/dream-tree", "consolidate memory", "tidy memory". Use AFTER per-turn capture (bitranox:meta-self-improve); for the cross-project / cross-tree scan use bitranox:meta-dream-crosstree instead. Honors an off/auto/propose mode. Formerly named meta-dream-project - answers to that name too.
+description: Use when the SessionStart nudge says a memory consolidation is due, when the store has grown or feels noisy/duplicated, before context compaction would lose detail, or on "dream", "dream tree", "consolidate memory", "tidy memory". Use AFTER per-turn capture (bitranox:meta-self-improve); for the cross-project / cross-tree scan use bitranox:meta-dream-crosstree instead. Honors an off/auto/propose mode. Formerly named meta-dream-project - answers to that name too.
 ---
 
 # meta-dream-tree
@@ -75,9 +75,10 @@ ONLY there).
 ## When to run
 
 Nudged when due (SessionStart), around compaction (PreCompact salvages, you dream), or manual
-("dream", "/dream-tree"). Check `dream_state.py due` (the script lives in THIS skill's dir; launch
-recipe in references/dream-core.md "Script homes"): it prints `due` with exit 0 or `not-due` with
-exit 1, and that 1 is the answer no, not a failure. **A MANUAL dream ALWAYS captures -
+("dream", "/bitranox:meta-dream-tree"). Check `dream_state.py due` (the script lives in THIS
+skill's dir; launch recipe in references/dream-core.md "Script homes"): it prints `due` with
+exit 0 or `not-due` with exit 1, and that 1 is the answer no, not a failure. **A MANUAL dream
+ALWAYS captures -
 `not-due` never suppresses capture.** An absent store is the trigger to CREATE one (the first
 engine `add` bootstraps it), never a reason to skip; routing a learning only into a CLAUDE.md is
 NOT capture. Verify "nothing durable" - never assume it.

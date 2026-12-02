@@ -1081,13 +1081,13 @@
   "relevant",
   "current",
   "collect",
-  "collect-knowledge",
   "starting",
   "seeding",
   "fresh",
   "project",
   "learning",
-  "reveals"
+  "reveals",
+  "topic"
  ],
  "meta-consolidate-claude-md": [
   "same",
@@ -1126,7 +1126,6 @@
  "meta-dream-crosstree": [
   "dream",
   "crosstree",
-  "dream-crosstree",
   "consolidate",
   "across",
   "projects",
@@ -1138,13 +1137,13 @@
   "dreams",
   "knowledge",
   "trees",
+  "learned",
   "meta-dream-global"
  ],
  "meta-dream-crosstree-deep": [
   "deep",
   "crosstree",
   "dream",
-  "dream-crosstree-deep",
   "cross-project",
   "scan",
   "want",
@@ -1155,6 +1154,7 @@
   "anything",
   "obviously",
   "changed",
+  "full",
   "convergence-checks"
  ],
  "meta-dream-nap": [
@@ -1172,8 +1172,7 @@
   "gate",
   "blocks",
   "owed",
-  "post-compaction",
-  "dream-nap"
+  "post-compaction"
  ],
  "meta-dream-tree": [
   "sessionstart",
@@ -1190,7 +1189,6 @@
   "compaction",
   "lose",
   "detail",
-  "dream-tree",
   "per-turn",
   "meta-self-improve",
   "meta-dream-project"
@@ -1203,13 +1201,13 @@
   "layered",
   "memory",
   "behaves",
-  "memory-settings",
   "settings",
   "dream",
   "mode",
   "turn",
   "nudges",
   "stop",
+  "promoting",
   "machine-local"
  ],
  "meta-prune-plugin-cache": [

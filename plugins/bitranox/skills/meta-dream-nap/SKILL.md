@@ -1,6 +1,6 @@
 ---
 name: meta-dream-nap
-description: Use for a QUICK, cheap memory consolidation of only the current directory's chain - before or right after a context compaction (the Stop gate blocks on an owed post-compaction nap and points here), when the session accumulated learning signals worth folding in NOW, or on "nap", "dream nap", "/dream-nap", "quick tidy". Minutes, not tens of minutes; for the full periodic consolidation of the whole tree use bitranox:meta-dream-tree.
+description: Use for a QUICK, cheap memory consolidation of only the current directory's chain - before or right after a context compaction (the Stop gate blocks on an owed post-compaction nap and points here), when the session accumulated learning signals worth folding in NOW, or on "nap", "dream nap", "quick tidy". Minutes, not tens of minutes; for the full periodic consolidation of the whole tree use bitranox:meta-dream-tree.
 ---
 
 # meta-dream-nap
@@ -71,7 +71,7 @@ violation.
   store commit): finish that run's verify and store commit first, then nap. A nap's writes in
   between show up as unplanned rows in that run's verify and get mixed into its commit.
 - The session accumulated several learning signals and a full dream is not worth its cost now.
-- Manual: "nap", "dream nap", "/dream-nap", "quick tidy".
+- Manual: "nap", "dream nap", "/bitranox:meta-dream-nap", "quick tidy".
 - NOT a replacement for the full dream: the SessionStart consolidation-due nudge still means
   `bitranox:meta-dream-tree`.
 

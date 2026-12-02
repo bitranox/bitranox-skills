@@ -29,6 +29,17 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.9]
+
+### Fixed
+
+- Skill descriptions, skill bodies, the new-project nudge and the user docs no longer name short
+  slash commands such as `/dream-nap`, `/dream-tree` or `/collect-knowledge`. The plugin ships no
+  such commands, so typing one only returned "isn't a command". The docs now give the real form,
+  `/bitranox:meta-dream-nap` and so on; the descriptions drop the alias.
+- A test checks every skill text, hook and doc for a slash name that leaves out the skill's
+  category prefix, so a new skill's short form is caught too.
+
 ## [11.32.8]
 
 ### Changed

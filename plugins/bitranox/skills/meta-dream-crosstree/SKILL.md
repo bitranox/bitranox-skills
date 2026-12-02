@@ -1,6 +1,6 @@
 ---
 name: meta-dream-crosstree
-description: Use on "dream crosstree", "/dream-crosstree", "consolidate across projects", "global consolidation", occasionally after several per-project dreams, or when two projects or knowledge trees have learned related things that should be shared. This is the expensive cross-project/cross-tree pass reading every store; for one project's routine tidy use bitranox:meta-dream-tree. Honors an off/auto/propose mode. Formerly named meta-dream-global - answers to that name too.
+description: Use on "dream crosstree", "consolidate across projects", "global consolidation", occasionally after several per-project dreams, or when two projects or knowledge trees have learned related things that should be shared. This is the expensive cross-project/cross-tree pass reading every store; for one project's routine tidy use bitranox:meta-dream-tree. Honors an off/auto/propose mode. Formerly named meta-dream-global - answers to that name too.
 ---
 
 # meta-dream-crosstree
@@ -36,9 +36,10 @@ each as applied with its cost.
 
 ## When to run
 
-- **Manual / occasional.** "dream crosstree", "/dream-crosstree", "consolidate across projects". There is no
-  per-session nudge for this (it is heavy); run it deliberately - a good cadence is after several
-  per-project dreams, or when you know two projects have learned related things.
+- **Manual / occasional.** "dream crosstree", "/bitranox:meta-dream-crosstree", "consolidate
+  across projects". There is no per-session nudge for this (it is heavy); run it deliberately - a
+  good cadence is after several per-project dreams, or when you know two projects have learned
+  related things.
 - **Honor the `privacy` knob.** With `walled`, gather and promote ONLY within one privacy domain
   (e.g. do not lift a note from a private/client subtree into a tree top that loads everywhere under it); the
   default (open) does a light secret/PII scrub and otherwise propagates concrete operational knowledge
