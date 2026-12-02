@@ -92,10 +92,11 @@ every job of every run once more and prints them, failed ones first, as a block 
 the verdict line (JSON: `data.jobs`), leaving the verdict line last and unchanged.
 
 `--workflow NAME` counts only that workflow's runs (asked for server-side), for waiting on a
-release workflow without also waiting on CI. A `no-runs` verdict names its two live causes: a
-push to a branch the workflows' `on: push` filters exclude, and - when the local repository
-holds the sha on no remote-tracking branch - a sha that was never pushed or that a rebase
-republished under a new sha.
+release workflow without also waiting on CI. A `no-runs` verdict names its live causes: a
+push to a branch the workflows' `on: push` filters exclude, a workflow with no push trigger at
+all (schedule and `workflow_dispatch` only, so a run must be started by hand), and - when the
+local repository holds the sha on no remote-tracking branch - a sha that was never pushed or
+that a rebase republished under a new sha.
 
 The repository is resolved ONCE, before the first poll (`--repo`, else `gh repo view` from the
 cwd; a `--repo` that is a local directory is resolved the same way from there, and one that is
@@ -448,20 +449,24 @@ def format_duration(seconds: float) -> str:
 
 
 def no_runs_hint(on_remote: bool | None) -> str:
-    """The two live causes of a ``no-runs`` verdict, for the summary. PURE.
+    """The live causes of a ``no-runs`` verdict, for the summary. PURE.
 
     Measured: a bare "no runs found" read as broken CI and invited a retry loop, when the push had
     gone to a branch the workflows' triggers exclude, or the sha was not on origin at all (a
     peer's rebase republished it under a new sha). ``on_remote`` is whether the local repository
-    holds the sha on a remote-tracking branch; ``None`` when that could not be asked.
+    holds the sha on a remote-tracking branch; ``None`` when that could not be asked. A workflow
+    with no push or pull_request trigger at all is named too: the bitranox CI templates run only on
+    schedule and workflow_dispatch, so no push to any branch starts a run there.
     """
     hint = ""
     if on_remote is False:
         hint += (" This sha is on no remote-tracking branch here (as of the last fetch): it may "
                  "never have been pushed, or a rebase republished it under a new sha - fetch and "
                  "compare.")
-    return hint + (" If it was pushed, read the workflows' on: push: branches / paths filters: a "
-                   "push to a branch no trigger names starts no run.")
+    return hint + (" If it was pushed, read the workflows' on: block: a push to a branch no "
+                   "on: push: branches / paths filter names starts no run, and a workflow with no "
+                   "push or pull_request trigger (schedule and workflow_dispatch only) starts none on "
+                   "any push - start one with gh workflow run <workflow> --ref <branch>.")
 
 
 def require_full_sha(sha: str) -> str:

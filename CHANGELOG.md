@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.11]
+
+### Changed
+
+- compuse-toolbox `ci_wait.py`: a `no-runs` verdict now also names a workflow with no push or
+  pull_request trigger at all (schedule and `workflow_dispatch` only, as the bitranox CI templates
+  run since 2026-12-02), and says how to start a run (`gh workflow run <workflow> --ref <branch>`).
+  Before, the hint named only branch filters, which sent the reader looking for one that does not
+  exist.
+
 ## [11.32.10]
 
 ### Changed

@@ -2770,3 +2770,19 @@ class TestRateLimitParsing:
                                   rate_limit_spent=lambda: "the GitHub API rate limit is spent")
         assert result.state == "rate-limited" and len(fetched) == 1
         assert ci_wait.exit_code_for(result.state) == 2
+
+
+class TestTheNoRunsHintNamesAWorkflowWithNoPushTrigger:
+    """Measured 2026-12-03: the bitranox CI templates run CI only on schedule and dispatch, so a
+    pushed commit there has no run at all. A hint naming only branch filters sent the reader
+    looking for a filter that does not exist."""
+
+    @pytest.mark.parametrize("on_remote", [True, False, None])
+    def test_the_hint_names_dispatch_only_workflows_and_how_to_start_a_run(self, on_remote):
+        hint = ci_wait.no_runs_hint(on_remote)
+        assert "workflow_dispatch" in hint
+        assert "gh workflow run" in hint
+
+    def test_the_unpushed_cause_still_comes_first(self):
+        hint = ci_wait.no_runs_hint(False)
+        assert hint.index("remote-tracking") < hint.index("workflow_dispatch")
