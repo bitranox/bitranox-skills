@@ -29,6 +29,21 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.10]
+
+### Changed
+
+- `devops-bmk`: `make ship` is `make push` then `make release` with no GitHub run in between; it
+  waits for the release workflow only when that workflow starts on the release tag, and
+  `make ship ARGS=--ci` dispatches CI and waits for it before tagging.
+- `devops-bmk`: new "Windows tests" section - the `windows_tests` stage that ends `make test` and
+  `make push` when `[tool.ci].os` lists Windows, `make test-windows [FRESH=1]`,
+  `BMK_SKIP_WINDOWS=1`, the `[windows]` keys, how to tell a Windows test failure from a gate that
+  could not run, and that runs of different repos, worktrees or the same checkout never wait for
+  each other.
+- `devops-bmk`: under pytest 9.2.0 with pytest-xdist 3.8.0, a suite with no `xdist_group` mark
+  stays parallel; bmk runs serially only when the mark is used.
+
 ## [11.32.9]
 
 ### Fixed
