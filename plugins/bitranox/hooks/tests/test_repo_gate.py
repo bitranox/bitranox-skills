@@ -377,8 +377,12 @@ def test_the_tracked_pre_push_hook_is_executable_and_lf():
     # version, and with core.fileMode=false a newly added path is recorded 100644 whatever the
     # index held - measured here, where the index read 100755 and the commit still shipped 100644.
     # An index-only assertion passes while the clone gets a hook git silently skips.
-    mode = subprocess.run(["git", "-C", str(root), "ls-tree", "HEAD", "githooks/pre-push"],
-                          capture_output=True, text=True, encoding="utf-8").stdout
+    tree = subprocess.run(["git", "-C", str(root), "ls-tree", "HEAD", "githooks/pre-push"],
+                          capture_output=True, text=True, encoding="utf-8")
+    # A git that cannot open the repository prints nothing, which read as "not executable": a
+    # linked worktree reached over a share from another OS names a gitdir that OS cannot open.
+    assert tree.returncode == 0, "git cannot read the repository at %s: %s" % (root, tree.stderr)
+    mode = tree.stdout
     assert mode.startswith("100755"), "githooks/pre-push is not executable in HEAD: " + mode
     assert b"\r\n" not in hook.read_bytes()
 
@@ -3655,6 +3659,21 @@ def test_lf_endings_reads_a_commit_all_from_disk(tmp_path):
     every = RG.mirror_stage("git commit -qam x", "Bash", str(root))
     assert any("a.py" in f for f in RG.check_lf_endings(root, stage=every))
     assert RG.check_lf_endings(root, stage=RG.STAGE_INDEX) == []
+
+
+def test_a_replayed_commit_keeps_the_git_config_its_environment_carries(tmp_path):
+    # The real commit sees the GIT_CONFIG_* entries of the environment it runs in; here the module
+    # fixture pins core.autocrlf=false over a repo whose own config says true, as Git for Windows'
+    # system config does. The replay once set GIT_CONFIG_COUNT to its own two entries, dropped the
+    # pin, staged with autocrlf=true and reported an LF blob for a commit that ships CRLF.
+    root = _committed_py(tmp_path, b"x = 1\n")
+    _g(root, "config", "core.autocrlf", "true")
+    (root / "a.py").write_bytes(b"x = 1\r\n")
+
+    every = RG.mirror_stage("git commit -qam x", "Bash", str(root))
+    assert any("a.py" in f for f in RG.check_lf_endings(root, stage=every))
+    _g(root, "commit", "-qam", "x")
+    assert any("a.py" in f for f in RG.check_lf_endings(root, stage=RG.STAGE_HEAD))
 
 
 def git_repo_with_origin(tmp_path, files):

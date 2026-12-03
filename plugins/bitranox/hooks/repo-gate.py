@@ -2192,10 +2192,28 @@ def _selection_index(directory: StrPath, selection: CommitSelection) -> Iterator
     with tempfile.TemporaryDirectory(prefix="repo-gate-index-") as scratch:
         temp_index, no_hooks = os.path.join(scratch, "index"), os.path.join(scratch, "no-hooks")
         os.mkdir(no_hooks)
-        env = {**os.environ, "GIT_INDEX_FILE": temp_index, "GIT_CONFIG_COUNT": "2",
-               "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": no_hooks,
-               "GIT_CONFIG_KEY_1": "core.splitIndex", "GIT_CONFIG_VALUE_1": "false"}
+        env = _with_git_config({**os.environ, "GIT_INDEX_FILE": temp_index},
+                               (("core.hooksPath", no_hooks), ("core.splitIndex", "false")))
         yield env if _stage_selection(selection, top, real_index.strip(), temp_index, env) else None
+
+
+def _with_git_config(env: dict[str, str], pairs: Sequence[tuple[str, str]]) -> dict[str, str]:
+    """``env`` with ``pairs`` appended to the ``GIT_CONFIG_COUNT`` entries it already carries.
+
+    The replay must see the config the real commit will see. A caller's environment can carry its
+    own entries (a test pinning core.autocrlf, a launcher trusting a share with safe.directory), and
+    setting the count to just our pairs dropped them: on Git for Windows the replay then fell back
+    to the system core.autocrlf=true and reported LF for a commit that ships CRLF. A count git
+    would reject anyway is treated as none, so the replay still runs.
+    """
+    raw = env.get("GIT_CONFIG_COUNT", "0")
+    start = int(raw) if raw.isascii() and raw.isdigit() else 0
+    out = dict(env)
+    for offset, (key, value) in enumerate(pairs):
+        out["GIT_CONFIG_KEY_%d" % (start + offset)] = key
+        out["GIT_CONFIG_VALUE_%d" % (start + offset)] = value
+    out["GIT_CONFIG_COUNT"] = str(start + len(pairs))
+    return out
 
 
 def _git_anchor(skill_dir: Path) -> tuple[Path, str]:
