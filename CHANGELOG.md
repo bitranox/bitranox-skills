@@ -29,6 +29,17 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.34.2]
+
+### Changed
+
+- `devops-bmk`: documents bmk's standalone executables. A `[tool.bmk.nuitka]` table makes
+  `make release` build onefile executables with Nuitka and attach them, with `SHA256SUMS`, to the
+  GitHub release; `make build-exe` (`TARGET="..."`) builds them, or any named target, without a
+  release. The section covers the target forms and where each builds, the one build Python and
+  its classifier, file names with the glibc they need and `+dirty`, the cache, the exit codes and
+  recovering from a failed upload.
+
 ## [11.34.1]
 
 ### Fixed
