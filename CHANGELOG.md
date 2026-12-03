@@ -29,6 +29,17 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.13]
+
+### Changed
+
+- devops-bmk (mirrored from bmk): `make release` refuses content no `make test-all` run passed
+  on, and `make ship` runs `make test-all` after its push and before the tag when the pushed
+  content has no recorded pass. The skill says how a pass is recorded (HEAD's tree hash, a clean
+  work tree before and after the run, shared by linked worktrees), why an untracked file or a
+  `uv.lock` rewritten during the run leaves it unrecorded, and adds a troubleshooting row for the
+  refusal.
+
 ## [11.32.12]
 
 ### Changed

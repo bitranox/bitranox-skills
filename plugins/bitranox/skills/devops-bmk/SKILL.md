@@ -370,31 +370,35 @@ shell.
 Drive these with `make <target>` (or call `bmk <command>` directly). Arguments after the target are
 forwarded (e.g. `make push fix login bug`). Most have short aliases.
 
-| Target / command                        | What it does                                                                                  |
-|-----------------------------------------|-----------------------------------------------------------------------------------------------|
-| `make test` \| `t`                      | Full test pipeline: lint, format-check, type-check, security, tests + coverage                |
-| `make test-human` \| `th`               | Same, forced human-readable (verbose) output                                                  |
-| `make test-all`                         | Run pytest + pyright on EVERY declared Python version, plus each free-threaded `X.Yt` cell    |
-| `make test-windows` `[FRESH=1]`         | Run the suite on the Windows host alone (see "Windows tests" below)                           |
-| `make testintegration` \| `ti`          | Integration tests only (`pytest -m integration`)                                              |
-| `make codecov` \| `cov`                 | Upload the coverage report to Codecov                                                         |
-| `make bump-patch` / `-minor` / `-major` | Bump version in `pyproject.toml` and update the changelog (rules below)                       |
-| `make commit` \| `c` `[MESSAGE...]`     | Git commit with a timestamped message                                                         |
-| `make push` \| `p` `[MESSAGE...]`       | Run tests, commit, then push to the remote                                                    |
-| `make release` \| `r`                   | Tag `v` + the current version, push, create the GitHub release via `gh`                       |
-| `make ship` \| `sh`                     | push -> release -> wait for a tag-triggered release workflow; `--ci` adds a dispatched CI run |
-| `make build` \| `bld`                   | Build wheel + sdist                                                                           |
-| `make clean` \| `cl`                    | Remove build artifacts and caches                                                             |
-| `make clean-all`                        | Remove build artifacts, caches AND every virtualenv (`.venv*`)                                |
-| `make dependencies` \| `deps` `[-u]`    | Check (or `--update`) project dependencies                                                    |
-| `make ensure`                           | Install missing external tools for this OS (see section 5)                                    |
-| `make custom <name> [args...]`          | Run a user-defined pipeline (section 6)                                                       |
-| `make help`                             | List available targets                                                                        |
+| Target / command                        | What it does                                                                                                        |
+|-----------------------------------------|---------------------------------------------------------------------------------------------------------------------|
+| `make test` \| `t`                      | Full test pipeline: lint, format-check, type-check, security, tests + coverage                                      |
+| `make test-human` \| `th`               | Same, forced human-readable (verbose) output                                                                        |
+| `make test-all`                         | Run pytest + pyright on EVERY declared Python version, plus each free-threaded `X.Yt` cell                          |
+| `make test-windows` `[FRESH=1]`         | Run the suite on the Windows host alone (see "Windows tests" below)                                                 |
+| `make testintegration` \| `ti`          | Integration tests only (`pytest -m integration`)                                                                    |
+| `make codecov` \| `cov`                 | Upload the coverage report to Codecov                                                                               |
+| `make bump-patch` / `-minor` / `-major` | Bump version in `pyproject.toml` and update the changelog (rules below)                                             |
+| `make commit` \| `c` `[MESSAGE...]`     | Git commit with a timestamped message                                                                               |
+| `make push` \| `p` `[MESSAGE...]`       | Run tests, commit, then push to the remote                                                                          |
+| `make release` \| `r`                   | Tag `v` + the current version, push, create the GitHub release via `gh`; needs a `test-all` pass                    |
+| `make ship` \| `sh`                     | push -> test-all if needed -> release -> wait for a tag-triggered release workflow; `--ci` adds a dispatched CI run |
+| `make build` \| `bld`                   | Build wheel + sdist                                                                                                 |
+| `make clean` \| `cl`                    | Remove build artifacts and caches                                                                                   |
+| `make clean-all`                        | Remove build artifacts, caches AND every virtualenv (`.venv*`)                                                      |
+| `make dependencies` \| `deps` `[-u]`    | Check (or `--update`) project dependencies                                                                          |
+| `make ensure`                           | Install missing external tools for this OS (see section 5)                                                          |
+| `make custom <name> [args...]`          | Run a user-defined pipeline (section 6)                                                                             |
+| `make help`                             | List available targets                                                                                              |
 
 **`release` does not bump; `push` always commits.**
 
-- **`make ship` is `make push` then `make release`, with no GitHub run in between.** The push's gate
-  is the release gate, the Windows stage included when `[tool.ci].os` lists Windows. After the tag
+- **`make ship` is `make push`, then `make test-all` when needed, then `make release`, with no
+  GitHub run in between.** The push's gate (`make test`, the Windows stage included when
+  `[tool.ci].os` lists Windows) and `test-all` (every declared Python) are the release gate; ship
+  runs `test-all` only when the pushed content has no recorded pass (next point), and a failing
+  `test-all` stops it before the tag, with the push already done: fix the defect, then run
+  `make ship` again (its push gates and commits the fix). After the tag
   it waits for the `Release` workflow only when that workflow starts on the release tag (the public
   template's PyPI publish). A release workflow that runs only on `workflow_dispatch` (the private
   template's) is neither started nor waited for. ship then prints
@@ -406,6 +410,21 @@ forwarded (e.g. `make push fix login bug`). Most have short aliases.
 - `release` tags `v` + the version already in `pyproject.toml`, on HEAD, and refuses a dirty tree;
   it pushes the CHECKED-OUT branch (`[release] Pushing branch <branch> to <remote>`), then the
   tag, so a local release commit needs no separate push.
+- **`release` refuses content no `make test-all` run passed on**, before it pushes or tags:
+  ``[release] no `make test-all` pass is recorded for this commit's content (tree <hash>)``.
+  `make test` checks only the newest declared Python, so a call that exists only on newer Pythons
+  passes it. A passing `test-all` on a clean work tree (`git status --porcelain` empty) records
+  HEAD's TREE hash in the repository's common git dir, so the empty commit `make push` adds on a
+  committed tree keeps the pass, and a pass from a linked worktree counts in the main checkout.
+  A pass on a dirty tree is not recorded, and an untracked file counts as dirty unless
+  `.gitignore` covers it (a new test that is not committed yet takes part in the run but is not in
+  the commit). Neither is a run whose tree changed while it ran (`git status` no longer empty,
+  or a commit with other content: a `uv.lock` rewritten while the version venvs were provisioned).
+  `test-all` then says `passed, but not recorded for a release` on stderr with the reason, still
+  exits 0, and `release` (and so `ship`, after its push) refuses that content. Commit or remove
+  what made it dirty, run `make test-all` on the commit, then `make release`. The record is
+  `<git common dir>/bmk/test-all-passes`, one tree hash per line (the newest 64); deleting it only
+  forces `test-all` to run again.
 - **When that branch push is rejected, nothing was tagged.** If someone pushed to the branch after
   your last push, `release` prints `[release] Pushing branch <branch> to <remote>`, git's
   `! [rejected] ... (fetch first)` (or `(non-fast-forward)` once you have fetched), then a
@@ -414,12 +433,13 @@ forwarded (e.g. `make push fix login bug`). Most have short aliases.
   that tags the new tip, a commit no gate ever ran on. Decide which commit ships:
   - **The commit you tested** (it is on the remote, now behind the new tip): tag it by hand the
     way `release` does. The failed run already passed `release`'s own checks on it (version
-    shape, the skill-version refusal and the clean tree all run before the push):
+    shape, the skill-version refusal, the clean tree and the recorded `test-all` pass all run
+    before the push):
     `git tag -a v<version> -m "Release v<version>" <sha>`, `git push origin v<version>` (the tag
     push is what starts the release workflow), then
     `gh release create v<version> -t v<version> -n "Release v<version>" --verify-tag`.
   - **The new tip, with the other session's work in it:** `git merge --ff-only origin/<branch>`,
-    run `make test` on that commit, then `make release` again.
+    run `make test` and `make test-all` on that commit, then `make release` again.
 
   If your release commit was never pushed (your branch and the remote have diverged), no gate has
   run on the merged result: integrate, run `make push` (its gate covers the merge), then release.
@@ -461,7 +481,8 @@ forwarded (e.g. `make push fix login bug`). Most have short aliases.
   restore it. An edit that belongs in the
   release, bmk's own Makefile or floor churn from a `make test` included, is committed (with git
   and those paths, since `push` would sweep in untracked files too), gated with `make test` and
-  pushed first: `release` runs no gate of its own and never checks CI.
+  pushed first: `release` runs no tests itself and never checks CI; it only requires a recorded
+  `make test-all` pass for HEAD's content.
 - **`make test` mutates the tree, and bmk's own churn ships with your change.** Its first stages
   raise dependency floors in `pyproject.toml` and re-lock (`update_deps`, order 10; an exact pin
   excepted, below) and rewrite sources with `ruff format` and `ruff --fix` (orders 20 and 30), and
@@ -1148,7 +1169,8 @@ gate to go red. A gate that has only ever passed has not been shown to gate.
 | `make test` fails on a `[dev]`-only import | bmk runs pytest in this project's `.venv`, synced with the `[dev]` extra before every env-touching target. Re-run `make`; if it persists, check `BMK_NO_VENV_SYNC` (section 1). |
 | `make release` refuses: version is not canonical / carries a local segment | Not a read failure - the version WAS read. bmk accepts any canonical PEP 440 version but refuses a spelling `packaging` would normalise (`v1.0.0`, `1.0.0-beta`) or a local segment (`1.2.3+local`); the message names the canonical form to write. See section 3. |
 | `make release` refuses: `Working tree not clean. Commit or stash changes first.` | A tracked edit is pending. Never commit an unrelated one to get past it: set it aside, release, restore it (section 3). |
-| `make release` fails at `Pushing branch` with `[rejected]` and a traceback | Someone pushed after you; nothing was tagged. Do not pull and re-run: tag the commit you gated by hand, or fast-forward and run `make test` on the new tip (section 3). |
+| `make release` fails at `Pushing branch` with `[rejected]` and a traceback | Someone pushed after you; nothing was tagged. Do not pull and re-run: tag the commit you gated by hand, or fast-forward and run `make test` and `make test-all` on the new tip (section 3). |
+| `make release` refuses: ``no `make test-all` pass is recorded for this commit's content`` | `make test` checks only the newest declared Python. Run `make test-all` on this commit (clean work tree; it says on stderr when a pass is not recorded, and why), then `make release`; `make ship` runs it for you (section 3). |
 | `make push` or `make test` fails in `[deps_update]` with `uv lock --upgrade failed after the floor update` | Not your edit: a floor was raised to a release the index does not serve yet (often your own library, just released). Keep the raised floor; re-run once `https://pypi.org/simple/<pkg>/` lists the version (section 3, release cascade). |
 | `make test` fails at `[pytest]` though every test passed, in a repo with no remote | The pytest stage also uploads coverage when a `CODECOV_TOKEN` and `codecovcli` are found; with no `origin` there is no slug and the upload fails. Look for `[codecov] upload failed` before debugging code (section 6). |
 | CI fails with `Because only <pkg><=<old> is available` after releasing the library | The dependent's floor was raised to a release the index does not serve yet. The pin is correct: confirm PyPI lists the version, then re-run (section 3). |
