@@ -15,6 +15,8 @@ import sys
 
 import pytest
 
+from hook_registrations import registrations
+
 _HOOK = pathlib.Path(__file__).resolve().parent.parent / "missing-mechanism-nudge.py"
 _spec = importlib.util.spec_from_file_location("missing_mechanism_nudge", _HOOK)
 N = importlib.util.module_from_spec(_spec)
@@ -358,9 +360,8 @@ def test_an_unwritable_state_store_passes_instead_of_refusing_forever(tmp_path):
 
 
 def test_hooks_json_registers_this_hook_for_askuserquestion():
-    groups = json.loads((_HOOK.parent / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
-    matchers = [set(g["matcher"].split("|")) for g in groups
-                for h in g["hooks"] if h["command"].endswith('/hooks/missing-mechanism-nudge.py"')]
+    matchers = [set(reg.tools) for reg in registrations()
+                if reg.event == "PreToolUse" and reg.script == "missing-mechanism-nudge.py"]
     assert any("AskUserQuestion" in m for m in matchers)
     assert any({"Bash", "PowerShell"} <= m for m in matchers)
 

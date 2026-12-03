@@ -29,6 +29,27 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.35.0]
+
+### Changed
+
+- The PreToolUse and PostToolUse hooks of one tool call now start one Python process per matcher
+  group instead of one per script. `hooks/hook_dispatch.py` runs the scripts of a group one after
+  another in a single interpreter, each with its own stdin, stdout, stderr and argv, and the cwd and
+  environment restored after it, then merges their answers into the one answer Claude Code reads:
+  joined `additionalContext`, the most restrictive `permissionDecision` with its reasons,
+  `decision: "block"`, `systemMessage`, `continue: false`. A script that blocks (exit 2) comes back
+  as a JSON deny (PreToolUse) or `decision: "block"` (PostToolUse) with its own message, because
+  Claude Code heads an exit-2 message with the whole hook command, which would name every script of
+  the group. A script that fails (any other exit code, no JSON) is named in `systemMessage`.
+  Measured, the PreToolUse hooks of one Bash call (41 scripts, 7 interleaved runs, median): Linux
+  232 ms to 159 ms, a 12-core Windows 11 VM 5.9 s to 2.4 s. Equivalence: 185 recorded Bash calls,
+  6075 per-script comparisons against separate processes, no difference; the tests repeat that
+  comparison for every registered group on a few events.
+- `hooks/hook_registrations.py` reads hooks.json into one row per (event, matcher, script), with
+  dispatcher groups expanded; the tests that inspect registrations use it instead of parsing
+  commands, which saw only one script of a group.
+
 ## [11.34.3]
 
 ### Fixed

@@ -8,9 +8,10 @@ asserts it read the table at all, because a heading or column change would other
 comparison empty and green.
 """
 
-import json
 import re
 from pathlib import Path
+
+from hook_registrations import registrations
 
 HOOKS_DIR = Path(__file__).resolve().parent.parent
 REPO = HOOKS_DIR.parents[2]
@@ -21,14 +22,14 @@ EVENT = re.compile(r"`([A-Z][A-Za-z]+)`")
 
 
 def _registered():
-    """{script file name: set of events} for every hook command in hooks.json."""
-    hooks = json.loads((HOOKS_DIR / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    """{script file name: set of events} for every hook script hooks.json registers.
+
+    A dispatcher group counts each script it runs, never hook_dispatch.py itself: the launcher
+    decides nothing, so it gets a sentence in the section, not a row in the table.
+    """
     found = {}
-    for event, groups in hooks.items():
-        for group in groups:
-            for handler in group["hooks"]:
-                for script in re.findall(r"(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+\.py)", handler.get("command", "")):
-                    found.setdefault(script, set()).add(event)
+    for reg in registrations():
+        found.setdefault(reg.script, set()).add(reg.event)
     return found
 
 

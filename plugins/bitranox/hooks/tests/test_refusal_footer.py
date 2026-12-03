@@ -22,13 +22,13 @@ from pathlib import Path
 import pytest
 
 import shell_text
+from hook_registrations import registrations
 
 HOOKS_DIR = Path(__file__).resolve().parent.parent
 
 # What a hook source looks like when it blocks: a literal exit status of 2, however spelled, or a
 # call to the shared helper (which returns 2 itself).
 _BLOCKS = re.compile(r"\breturn\s+2\b|\bexit\(\s*2\s*\)|SystemExit\(\s*2\s*\)|\brefuse\(")
-_SCRIPT = re.compile(r"hooks/([\w.-]+\.py)")
 # Claude Code reads a matcher made only of these characters as an exact name or a `|` list, and
 # anything else as an unanchored regex (bitranox:meta-claude-hooks, configuration reference).
 _PLAIN_MATCHER = re.compile(r"[A-Za-z0-9_| ,-]*")
@@ -43,16 +43,8 @@ def _matches_bash(matcher):
 
 
 def _bash_pretooluse_scripts():
-    data = json.loads((HOOKS_DIR / "hooks.json").read_text(encoding="utf-8"))
-    scripts = set()
-    for group in data["hooks"].get("PreToolUse", []):
-        if not _matches_bash(group.get("matcher") or ""):
-            continue
-        for handler in group.get("hooks", []):
-            names = _SCRIPT.findall(handler.get("command") or "")
-            if names:
-                scripts.add(names[-1])
-    return scripts
+    return {reg.script for reg in registrations()
+            if reg.event == "PreToolUse" and _matches_bash(reg.matcher)}
 
 
 def blocking_guards():

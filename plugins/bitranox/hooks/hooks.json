@@ -60,167 +60,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-pgrep-self-match.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-env-dump.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-partial-typecheck.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-unbounded-find.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-edit-guard.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/repo-gate.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/git-footgun-guard.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-git-semicolon-chain.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/git-commit-branch-guard.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/commit-tell-sweep.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-sed-structured-files.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-masked-gate-exit.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-or-echo-verdict.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-index-splice.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/sibling-ledger.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-commit-beside-sibling-gate.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/toolbox-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/gated-prep-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/sed-line1-range-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/tail-obsolete-count-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/pct-path-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/nudge-detector-footguns.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/missing-mechanism-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/git-revparse-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/git-ls-files-tracking-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/bmk-gate-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/make-push-args-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/sha-literal-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/arbitrary-sleep-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/unbuffered-python-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/shell-prefix-selfref-guard.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-cmd-if-chain.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/venv-guard.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/warn-inline-powershell.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/warn-ps1-copy.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/retry-with-a-flag-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/git-wrong-repo-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/block-write-after-sibling-cd.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/git-path-not-here-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/stamp-clock-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-claim-guard.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-pgrep-self-match.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-env-dump.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-partial-typecheck.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-unbounded-find.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-edit-guard.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/repo-gate.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-footgun-guard.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-git-semicolon-chain.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-commit-branch-guard.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/commit-tell-sweep.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-sed-structured-files.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-masked-gate-exit.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-or-echo-verdict.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-index-splice.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/sibling-ledger.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-commit-beside-sibling-gate.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/toolbox-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/gated-prep-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/sed-line1-range-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/tail-obsolete-count-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/pct-path-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/nudge-detector-footguns.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/missing-mechanism-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-revparse-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-ls-files-tracking-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/bmk-gate-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/make-push-args-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/sha-literal-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/arbitrary-sleep-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/unbuffered-python-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/shell-prefix-selfref-guard.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-cmd-if-chain.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/venv-guard.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/warn-inline-powershell.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/warn-ps1-copy.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/retry-with-a-flag-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-wrong-repo-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-write-after-sibling-cd.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-path-not-here-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stamp-clock-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-claim-guard.py\""
           }
         ]
       },
@@ -229,23 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-probe-capability-gate.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-model-gate.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-backstop-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-brief-pyright-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-brief-fetch-nudge.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-probe-capability-gate.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-model-gate.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-backstop-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-brief-pyright-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-brief-fetch-nudge.py\""
           }
         ]
       },
@@ -281,31 +105,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-edit-guard.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/store-edit-guard.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/toolbox-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/config-edit-guard.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/unchained-gate-in-doc.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/stamp-clock-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-claim-guard.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-edit-guard.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/store-edit-guard.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/toolbox-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/config-edit-guard.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/unchained-gate-in-doc.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stamp-clock-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-claim-guard.py\""
           }
         ]
       },
@@ -361,11 +161,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/validate-structured-files.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/touched-paths.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/validate-structured-files.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/touched-paths.py\""
           }
         ]
       },
@@ -374,15 +170,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/tell-sweep.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/non-ascii-introduced.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/reformat-md-tables.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/tell-sweep.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/non-ascii-introduced.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/reformat-md-tables.py\""
           }
         ]
       },
@@ -391,19 +179,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/reformat-md-tables.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/ci-watch-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/grep-ignored-empty-nudge.py\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-claim-guard.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/reformat-md-tables.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/ci-watch-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/grep-ignored-empty-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-claim-guard.py\""
           }
         ]
       },

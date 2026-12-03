@@ -10,11 +10,12 @@ the pattern cannot read drops out of the comparison without failing it.
 """
 
 import ast
-import json
 import re
 from pathlib import Path
 
 import pytest
+
+from hook_registrations import registrations
 
 HOOKS_DIR = Path(__file__).resolve().parent.parent
 SKILLS_DIR = HOOKS_DIR.parent / "skills"
@@ -25,14 +26,9 @@ SKILL_CITATION = re.compile(r"`([a-z0-9-]+)`(?:\s+hook)?\s*\(PreToolUse on ([^)]
 
 def _registered():
     """{(script stem, event): set of tools} from hooks.json, merging a hook's matcher groups."""
-    hooks = json.loads((HOOKS_DIR / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     found = {}
-    for event, groups in hooks.items():
-        for group in groups:
-            tools = set(filter(None, (group.get("matcher") or "").split("|")))
-            for handler in group["hooks"]:
-                script = handler["command"].rsplit("/", 1)[-1].rstrip('"')
-                found.setdefault((Path(script).stem, event), set()).update(tools)
+    for reg in registrations():
+        found.setdefault((Path(reg.script).stem, reg.event), set()).update(reg.tools)
     return found
 
 

@@ -70,6 +70,16 @@ probing, UTF-8 forcing, Git-Bash-only on Windows) with `--hook`, which makes eve
 shim itself exit 0 so a broken hook never wedges a turn. Without `--hook` (a CLI or gate call) the
 same failures exit 2 (could not run), so a mistyped script path cannot read as a clean pass.
 
+A matcher group of two or more `PreToolUse` or `PostToolUse` scripts is one registration:
+[`hook_dispatch.py`](../plugins/bitranox/hooks/hook_dispatch.py) with the group's scripts as
+arguments. It runs them one after another in one interpreter, each as if it were its own process
+(own stdin, stdout, stderr, argv; cwd and environment restored), and merges their answers into the
+one JSON answer Claude Code reads. A block comes back as a JSON deny or `decision: "block"` rather
+than exit 2, since an exit-2 message names the whole group's command. One Bash call used to start
+45 interpreters; on a Windows VM that took 5.9 s, the dispatcher takes 2.4 s. The table lists each
+script under its own row; [`hook_registrations.py`](../plugins/bitranox/hooks/hook_registrations.py)
+is how code and tests read hooks.json, with both registration forms expanded.
+
 | Event | Script | Job |
 |---|---|---|
 | `SessionStart` | `session-start.py` | Heal/scaffold the tree, inject retrieval rule, surface nudges + the miss audit |

@@ -11,6 +11,7 @@ import sys
 
 import pytest
 import reformat_md_tables as H
+from hook_registrations import registrations
 
 MISALIGNED = "# t\n\n| A | Bee |\n|---|---|\n| x | y |\n| longer | z |\n"
 
@@ -99,17 +100,11 @@ def test_a_file_hook_that_never_reads_notebook_path_is_not_registered_for_notebo
     these two run for Write|Edit|MultiEdit only; the hooks that DO read `notebook_path`
     (validate-structured-files, touched-paths) keep NotebookEdit. Control: they still have it.
     """
-    from pathlib import Path
-
-    hooks_json = Path(H.__file__).resolve().parent / "hooks.json"
-    groups = json.loads(hooks_json.read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
-
     def tools_for(name):
         found = set()
-        for group in groups:
-            for handler in group["hooks"]:
-                if handler["command"].endswith('/hooks/%s.py"' % name):
-                    found |= set((group.get("matcher") or "").split("|"))
+        for reg in registrations():
+            if reg.event == "PostToolUse" and reg.script == name + ".py":
+                found |= reg.tools
         return found
 
     assert {"Write", "Edit", "MultiEdit"} <= tools_for(stem)
