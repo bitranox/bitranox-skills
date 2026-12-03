@@ -60,8 +60,26 @@ def _write_release(root: Path, version: str) -> None:
     (root / "CHANGELOG.md").write_text(CHANGELOG.format(version=version), encoding="utf-8", newline="\n")
 
 
+@pytest.fixture(autouse=True)
+def _stock_windows_git_config(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every git run here, the jig's own included, under Git for Windows' default core.autocrlf=true.
+
+    The fixtures write exact bytes and the tests compare exact bytes, so each repo pins
+    core.autocrlf=false in its own config (`_clone`), as CI's global config does. A repo left
+    without the pin passed on CI and on Linux and failed on a stock Windows box, where git
+    rewrote LF to CRLF on checkout. The jig drops every inherited GIT_* variable, so the default
+    is put where it reads it on any OS: a global config under HOME.
+    """
+    home = tmp_path_factory.mktemp("home")
+    (home / ".gitconfig").write_text("[core]\n\tautocrlf = true\n", encoding="utf-8", newline="\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+
+
 def _clone(remote: Path, dest: Path) -> Path:
-    subprocess.run(["git", "clone", "-q", str(remote), str(dest)], check=True, capture_output=True)
+    subprocess.run(["git", "clone", "-q", "-c", "core.autocrlf=false", str(remote), str(dest)], check=True,
+                   capture_output=True)
     _git(dest, "config", "user.email", "t@example.invalid")
     _git(dest, "config", "user.name", "t")
     return dest
@@ -405,6 +423,20 @@ def test_merge_renumbers_a_long_branch_whose_version_a_peer_took(repo: Path, tmp
         assert (repo / name).exists(), name
     assert _git(repo, "rev-parse", "refs/bump-version/pre-rebase") == head
     assert _git(repo, "status", "--porcelain") == ""
+
+
+def test_merge_does_not_depend_on_a_broken_repository_in_the_callers_cwd(
+        repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A linked worktree read from another OS (a share) has a `.git` file naming a path that machine
+    # cannot open, and any git looking for a repository there exits 128. The merge needs none.
+    _long_branch(repo)
+    _peer_takes(tmp_path)
+    elsewhere = tmp_path / "unreachable-worktree"
+    elsewhere.mkdir()
+    (elsewhere / ".git").write_text("gitdir: %s\n" % (tmp_path / "no-such-gitdir"), encoding="utf-8")
+    monkeypatch.chdir(elsewhere)
+    assert bump_version.main(["--root", str(repo), "--merge"]) == 0
+    assert _versions(repo) == ("1.2.5", "1.2.5")
 
 
 def test_merge_keeps_both_sides_other_edits_to_the_version_files(repo: Path, tmp_path: Path) -> None:

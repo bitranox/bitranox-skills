@@ -158,6 +158,15 @@ def _git(root: Path, *args: str, stdin: str | None = None, env_extra: dict[str, 
     return raw.decode("utf-8", errors="replace")
 
 
+def _git_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment every git call here runs with: no inherited ``GIT_*``, C locale, ``extra``."""
+    # An inherited GIT_DIR (a hook, a linked worktree's push) would aim git at another repo.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["LC_ALL"] = "C"
+    env.update(extra or {})
+    return env
+
+
 def _git_bytes(root: Path, *args: str, stdin: bytes | None = None,
                env_extra: dict[str, str] | None = None) -> bytes:
     """git's stdout as BYTES, stdin passed as bytes.
@@ -166,13 +175,9 @@ def _git_bytes(root: Path, *args: str, stdin: bytes | None = None,
     non-UTF-8 file's bytes into U+FFFD, read CRLF lines back as LF, and on Windows write every
     \n of stdin as \r\n, so the patch would no longer match the file it was taken from.
     """
-    # An inherited GIT_DIR (a hook, a linked worktree's push) would aim git at another repo.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env["LC_ALL"] = "C"
-    env.update(env_extra or {})
     try:
-        proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, env=env, input=stdin,
-                              timeout=120, check=False)
+        proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, env=_git_env(env_extra),
+                              input=stdin, timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CouldNotRun("git %s failed to run: %s" % (args[0], exc)) from exc
     if proc.returncode != 0:
@@ -385,16 +390,21 @@ def rebase_bump(root: Path, args: argparse.Namespace) -> Plan:
 
 
 def _merge3(ours: str, base: str, theirs: str) -> str:
-    """`git merge-file -p` of three texts; BumpRefused on a conflict, so nothing is written."""
+    """`git merge-file -p` of three texts; BumpRefused on a conflict, so nothing is written.
+
+    It runs in its own temp dir: merge-file needs no repository, but git still looks for one in
+    its working directory and dies (exit 128) on a broken one there, such as a linked worktree's
+    `.git` file naming a path this machine cannot reach. The caller's cwd is not the repo merged.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         paths = []
         for name, text in (("ours", ours), ("base", base), ("theirs", theirs)):
             path = Path(tmp) / name
             path.write_bytes(text.encode("utf-8"))
-            paths.append(str(path))
+            paths.append(name)
         try:
-            proc = subprocess.run(["git", "merge-file", "-p", "--", *paths], capture_output=True, timeout=120,
-                                  check=False)
+            proc = subprocess.run(["git", "merge-file", "-p", "--", *paths], cwd=tmp, env=_git_env(),
+                                  capture_output=True, timeout=120, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise CouldNotRun("git merge-file failed to run: %s" % exc) from exc
     if proc.returncode != 0:
