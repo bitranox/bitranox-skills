@@ -29,6 +29,24 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.34.3]
+
+### Fixed
+
+- repo-gate: the commit replay kept only its own two `GIT_CONFIG_*` entries and dropped every
+  entry the caller's environment carried (a test's `core.autocrlf` pin, a runner's
+  `safe.directory`), so the replayed commit could judge line endings differently from the real
+  one. It now appends its entries after the inherited ones.
+- bump_version: `--merge` ran `git merge-file` in the caller's working directory, where git still
+  looks for a repository and exits 128 on a broken one (a linked worktree whose `.git` file names
+  a path of another OS). It now runs in the temp dir that holds its three files.
+- Tests that only passed on a machine set up like GitHub's runner: bump_version fixtures that
+  depended on the machine's `core.autocrlf`, a classifier test whose fake cwd is drive-relative on
+  Windows, a hermetic-tempdir test comparing a resolved (UNC) path to an unresolved one, a
+  mutation_arm test that ignored `PYTHONPYCACHEPREFIX`, a gather_scan test that walked the real
+  home folder, and a skill-router deadline test that charged the first cold read of every
+  SKILL.md to the deadline.
+
 ## [11.34.2]
 
 ### Changed
