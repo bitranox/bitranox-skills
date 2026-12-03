@@ -261,9 +261,9 @@ manifest, and `make test`'s first stage, `update_deps` (it runs the `deps_update
 Set `UV_PROJECT_ENVIRONMENT` when one checkout is used from more than one OS (a share mounted on
 both Linux and Windows): a single venv cannot serve both, so give each its own (e.g. `.venv-win`).
 If provisioning fails, the command still runs: the gates use the venv as the failed step left it, or
-bmk's own interpreter when no real venv (no `pyvenv.cfg`) is left at that path. `make test` (and
-`make push`, which runs it after its own `deps` check) is the exception whenever a venv is still
-there to sync: its first stage, `update_deps`, runs the `deps_update` pipeline, which re-syncs from
+bmk's own interpreter when no real venv (no `pyvenv.cfg`) is left at that path. `make test` and
+`make push` are the exception whenever a venv is still there to sync: the first stage of each,
+`update_deps`, runs the `deps_update` pipeline, which re-syncs from
 the lock its `uv lock --upgrade` produced and fails the run if that sync fails. When this run's
 provisioning already failed and the upgrade left `uv.lock` byte-for-byte unchanged, it does not
 retry; it fails with one line, `<project>: venv provisioning already failed above; uv.lock unchanged
@@ -567,27 +567,27 @@ forwarded (e.g. `make push fix login bug`). Most have short aliases.
   `## [Unreleased]` before `make bump-*`, such as
   `runtime dependency floors raised: pydantic >=2.14.1 -> >=2.14.3`. A floor that a gate raises
   after the bump gets its line under the new version's heading, before the release.
-- `push` starts with a `deps` check (its first stage, `update_deps`, runs it) that FAILS when any
-  dependency floor in `pyproject.toml` is behind the latest PyPI release (an exact pin excepted,
-  see the next point), which can be minutes old. In the default JSON mode that is an
-  `[update_deps] (exit code: 1)` block whose nested `[deps] (exit code: 1)` block holds only
-  `(no output captured)`. Do not bisect your edits: the cause is a new
-  upstream release. `BMK_OUTPUT_FORMAT=text` prints the report above that line; `bmk deps --update`
-  (or a `make test`, whose first stage raises floors) fixes it. In a multi-repo sweep, one release
-  of a shared dependency breaks every pending repo, so update them all before resuming. If you
-  just released one of your own libraries that this project depends on, suspect the release
-  cascade (next point) before a stale floor.
+- `push` starts as `make test` does: its first stage, `update_deps`, runs the `deps_update`
+  pipeline, which raises every dependency floor in `pyproject.toml` that is behind the latest
+  PyPI release the project's `[tool.uv]` cooldown admits (any release when it sets none, and for
+  your own packages, which are exempt from it; an exact pin is never moved, see "An exact pin is
+  never moved" below), upgrades `uv.lock` and re-syncs the venv. A release still inside the
+  cooldown counts as up to date and is not raised to. So a new upstream release does not stop a
+  push: the raised floors and the new lock go into the push's own commit (`git add -A`), so read
+  `git show --stat` after it to see them.
+  The stage runs alone, before `build` and `test`, so the build never reads a `pyproject.toml`
+  that is being rewritten. If you just released one of your own libraries that this project
+  depends on, the floor update can raise it to a version the index does not serve yet (next
+  point).
 - **In a release cascade, wait until PyPI serves a library before pushing anything that depends
   on it.** The floor update raises a requirement on one of your OWN packages (exempt from the
   `[tool.uv]` cooldown, like every package when the project sets no cooldown) to its newest
   release as PyPI's JSON API lists it. A dependent pushed minutes after the library's publish can
   raise its floor to that version before the index serves it to uv, and the failure reads as a
-  stale floor when the floor is in fact too fresh. Under `make push` the `deps` check fails first,
-  with the same `[update_deps]` / nested `[deps]` / `(no output captured)` output as the
-  stale-floor case above; the `bmk deps --update` (or `make test`) that fixes a stale floor then
-  fails in its `[deps_update]` block
-  (`<project>: uv lock --upgrade failed after the floor update`, or a failed re-sync). CI fails
-  with uv's reason,
+  stale floor when the floor is in fact too fresh. `make push`, `make test` and `bmk deps --update`
+  all fail in the `[deps_update]` block (nested in `[update_deps]` under `make push` and
+  `make test`): `<project>: uv lock --upgrade failed after the floor update`, or a failed
+  re-sync. CI fails with uv's reason,
   `Because only <pkg><=<old> is available ... your requirements are unsatisfiable`. Before moving
   to the dependent, confirm both endpoints list the new version, since either can lag the other
   by minutes: `info.version` in `https://pypi.org/pypi/<pkg>/json`, and the files in
@@ -799,19 +799,18 @@ tool output is captured and shown **only when a stage fails**. To get the full v
 - `make test-human` / any command with `--human`, **or**
 - set `BMK_OUTPUT_FORMAT=text`.
 
-The dependency check `deps` (run by `make push`'s first stage, `update_deps`) runs in-process
-rather than as a tool and prints nothing in JSON mode, so its `[deps] (exit code: 1)` block, nested
-inside `[update_deps] (exit code: 1)`, holds only `(no output captured)`;
-`BMK_OUTPUT_FORMAT=text` shows its report. `deps_update` puts its failure lines into its captured
-output, so its `[deps_update] (exit code: 1)` block names the failure in
+The dependency check `deps` (`bmk deps`, `make dependencies`) runs in-process rather than as a tool
+and prints nothing in JSON mode, so its `[deps] (exit code: 1)` block holds only
+`(no output captured)`; `BMK_OUTPUT_FORMAT=text` shows its report. `deps_update` puts its failure
+lines into its captured output, so its `[deps_update] (exit code: 1)` block names the failure in
 JSON mode too: a failed re-sync shows the `[venv]` report with uv's reason, a `[tool.uv]` cooldown
 uv refuses shows uv's refusal, and a failed lock upgrade is named by its step only
 (`<project>: uv lock --upgrade failed after the floor update`), without uv's reason - run
 `uv lock --upgrade` by hand in the project directory to see it (the floors bmk raised stay in
-`pyproject.toml`, so it resolves the same manifest). `bmk deps update` /
-`make dependencies-update` show that `[deps_update]` block directly; in `make test` the first stage
-is `update_deps`, which runs the `deps_update` pipeline, so the block is
-`[update_deps] (exit code: 1)` with the nested `[deps_update] (exit code: 1)` block inside it.
+`pyproject.toml`, so it resolves the same manifest). `bmk deps update` / `make dependencies-update`
+show that `[deps_update]` block directly; in `make test` and `make push` the first stage is
+`update_deps`, which runs the `deps_update` pipeline, so the block is `[update_deps] (exit code: 1)`
+with the nested `[deps_update] (exit code: 1)` block inside it.
 
 Precedence: `--human` (forces text) > `BMK_OUTPUT_FORMAT` > default (`json`). If a run "does nothing
 visible", that is JSON mode succeeding -- add `--human` to watch it work.
@@ -1150,7 +1149,7 @@ gate to go red. A gate that has only ever passed has not been shown to gate.
 | `make release` refuses: version is not canonical / carries a local segment | Not a read failure - the version WAS read. bmk accepts any canonical PEP 440 version but refuses a spelling `packaging` would normalise (`v1.0.0`, `1.0.0-beta`) or a local segment (`1.2.3+local`); the message names the canonical form to write. See section 3. |
 | `make release` refuses: `Working tree not clean. Commit or stash changes first.` | A tracked edit is pending. Never commit an unrelated one to get past it: set it aside, release, restore it (section 3). |
 | `make release` fails at `Pushing branch` with `[rejected]` and a traceback | Someone pushed after you; nothing was tagged. Do not pull and re-run: tag the commit you gated by hand, or fast-forward and run `make test` on the new tip (section 3). |
-| `make push` fails at `[deps] (exit code: 1)` with `(no output captured)` | A dependency floor is behind a new PyPI release, not your edit. `bmk deps --update`, then push again (section 3). |
+| `make push` or `make test` fails in `[deps_update]` with `uv lock --upgrade failed after the floor update` | Not your edit: a floor was raised to a release the index does not serve yet (often your own library, just released). Keep the raised floor; re-run once `https://pypi.org/simple/<pkg>/` lists the version (section 3, release cascade). |
 | `make test` fails at `[pytest]` though every test passed, in a repo with no remote | The pytest stage also uploads coverage when a `CODECOV_TOKEN` and `codecovcli` are found; with no `origin` there is no slug and the upload fails. Look for `[codecov] upload failed` before debugging code (section 6). |
 | CI fails with `Because only <pkg><=<old> is available` after releasing the library | The dependent's floor was raised to a release the index does not serve yet. The pin is correct: confirm PyPI lists the version, then re-run (section 3). |
 | Right after a green publish, PyPI's `/json` or Simple index lacks the version | Index lag, not a failed upload: poll both endpoints for a few minutes, served once both list it. Never delete or re-cut the version on this evidence (section 3). |

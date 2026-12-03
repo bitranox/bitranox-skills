@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.32.12]
+
+### Changed
+
+- devops-bmk (mirrored from bmk): `make push` raises outdated dependency floors in its first
+  stage, as `make test` does, instead of failing on a release minutes old; the skill no longer
+  tells the reader to run `bmk deps --update` before pushing, and its troubleshooting row now
+  covers the remaining `[deps_update]` failure (a floor raised to a release the index does not
+  serve yet).
+
 ## [11.32.11]
 
 ### Changed
