@@ -182,10 +182,21 @@ def _pick_options(fake):
     return set(fake.requests[-1]["json"]["questions"][cl.PICK_ID]["criteria"])
 
 
-def test_skill_router_shadow_asks_one_choice_over_the_roster_and_keeps_its_output(env, monkeypatch,
-                                                                                  capsys):
+def _descriptorless_cwd(tmp_path):
+    """A session cwd named `x` with no CLAUDE.local.md at or above it, so its project field is `x`.
+
+    The router walks up from the cwd to the nearest CLAUDE.local.md. A fake POSIX path such as
+    `/p/x` is relative to the CURRENT DRIVE on Windows, and when that drive is a share whose root
+    holds a real CLAUDE.local.md the walk reads it there. A path under tmp_path is absolute on
+    every OS.
+    """
+    return str(tmp_path / "x")
+
+
+def test_skill_router_shadow_asks_one_choice_over_the_roster_and_keeps_its_output(
+        env, tmp_path, monkeypatch, capsys):
     prompt = "git commit fails with a CRLF line ending and the hook is not executable"
-    ev = {"prompt": prompt, "cwd": "/p/x", "session_id": "s-router"}
+    ev = {"prompt": prompt, "cwd": _descriptorless_cwd(tmp_path), "session_id": "s-router"}
     _config(env["home"])
     off = _run(SR, monkeypatch, capsys, ev)
     for f in (env["home"] / ".claude" / "self-improve-audit").glob("*.skillrouter-*"):
@@ -325,8 +336,8 @@ def test_skill_router_shadow_sends_the_reply_the_prompt_answers(env, tmp_path, m
                                                                 capsys):
     t = _transcript(tmp_path, _typed("look at the log"), _said("The shadow log has 19 rows."))
     _config(env["home"], classifier_backend="jev", classifier_skill_router="shadow")
-    _run(SR, monkeypatch, capsys, {"prompt": "check it again", "cwd": "/p/x", "session_id": "s-r",
-                                   "transcript_path": t})
+    _run(SR, monkeypatch, capsys, {"prompt": "check it again", "cwd": _descriptorless_cwd(tmp_path),
+                                   "session_id": "s-r", "transcript_path": t})
     line = _wait_for_log(env["home"])[-1]
     assert line["states"][0] == {"user_prompt": "check it again", "project": "x",
                                  "previous_assistant_message": "The shadow log has 19 rows."}

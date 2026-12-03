@@ -186,6 +186,13 @@ def test_decide_does_not_nudge_a_pick_already_nudged_this_session(env, monkeypat
 @pytest.mark.parametrize("failure", ["deadline", "http", "no-key", "malformed"])
 def test_decide_falls_back_to_the_keyword_nudge_when_jev_does_not_answer(env, monkeypatch,
                                                                           capsys, failure):
+    _decide(env["home"])
+    # The hook reads every shipped SKILL.md before it asks Jev. From a source tree on a network
+    # share the FIRST read in a process cost 1.7 s (96 opens at about 18 ms each, profiled on a
+    # Windows VM over SMB), which overran the bound below whichever failure ran first. That is
+    # the file system's cold cache, not the hook, so one untimed prompt warms it first.
+    env["fake"].body = _answer(0.9, cl.NO_SKILL_KEY, 0.95)
+    _run(monkeypatch, capsys, "s-warm-" + failure)
     if failure == "deadline":
         env["fake"].delay = cl.DEFAULT_DEADLINE + 1.0
     elif failure == "http":
@@ -194,7 +201,6 @@ def test_decide_falls_back_to_the_keyword_nudge_when_jev_does_not_answer(env, mo
         monkeypatch.delenv("TYPESAFE_API_KEY")
     else:
         env["fake"].body = b"not json"
-    _decide(env["home"])
     t0 = time.monotonic()
     out = _run(monkeypatch, capsys, "s-fallback-" + failure)
     assert out == KEYWORD_OUTPUT

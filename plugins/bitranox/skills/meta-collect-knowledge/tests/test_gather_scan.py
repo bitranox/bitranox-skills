@@ -391,10 +391,12 @@ def test_mark_does_not_run_a_scan_either(tmp_path, monkeypatch):
     assert called == []
 
 
-def test_a_plain_scan_still_ignores_the_debounce(tmp_path, monkeypatch):
+def test_a_plain_scan_still_ignores_the_debounce(home, tmp_path, monkeypatch):
     """The negative that matters: marking a topic must NOT silently stop an explicit scan.
 
-    Debounce is advice to the caller, not a gate on the tool - a scan asked for is a scan run."""
+    Debounce is advice to the caller, not a gate on the tool - a scan asked for is a scan run.
+    `home` keeps the cross-tree walk on a tmp HOME: without it the scan walked the machine's real
+    discovery roots (on a Windows box the whole user profile, uncached) for over half an hour."""
     monkeypatch.setattr(sig, "audit_dir", lambda: tmp_path)
     G.mark_gathered("/p/alpha", "zfs snapshots")
     called = []

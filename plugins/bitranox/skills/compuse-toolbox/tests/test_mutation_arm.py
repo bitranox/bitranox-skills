@@ -4,6 +4,7 @@ The fixtures build a real tiny project and run real pytest against it: the whole
 tool is what pytest actually reports, so a stubbed runner would test the wrong thing.
 """
 
+import importlib.util
 import json
 import os
 import py_compile
@@ -259,6 +260,18 @@ def _at_the_start_of_a_second():
     time.sleep(1.0 - (time.time() % 1.0))
 
 
+def _cached_bytecode(source):
+    """The .pyc files the interpreter could serve for ``source``, found by the stdlib, not the tool.
+
+    Under PYTHONPYCACHEPREFIX (bmk's Windows runner sets it) the cache lives in a mirror tree under
+    the prefix and the sibling __pycache__ stays empty, so a check of __pycache__ alone sees no cache
+    whether or not one exists.
+    """
+    directories = {source.parent / "__pycache__",
+                   Path(importlib.util.cache_from_source(str(source.resolve()))).parent}
+    return sorted(c for d in directories for c in d.glob(f"{source.stem}.*.pyc"))
+
+
 def test_the_arm_leaves_no_bytecode_for_a_mutated_source(tmp_path):
     """Measured 2026-09-03 against the unpatched tool: the arm left `src.cpython-314.pyc` holding
     the MUTANT's constants beside a restored source that reads correctly. It is served whenever the
@@ -272,7 +285,7 @@ def test_the_arm_leaves_no_bytecode_for_a_mutated_source(tmp_path):
     proc = run(p, "--mutate", "src.py", "old.txt", "new.txt", "--test", "test_src.py::test_zero")
 
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
-    leftovers = list((p / "__pycache__").glob("src.*.pyc"))
+    leftovers = _cached_bytecode(p / "src.py")
     assert leftovers == [], f"cached mutant left behind: {leftovers}"
 
 
@@ -292,7 +305,7 @@ def test_a_cache_predating_the_mutation_is_not_served_in_place_of_it(tmp_path):
         now = int(time.time())
         os.utime(p / "src.py", (now, now))
         py_compile.compile(str(p / "src.py"), doraise=True)
-        cached = list((p / "__pycache__").glob("src.*.pyc"))
+        cached = _cached_bytecode(p / "src.py")
         assert cached, "the trial needs a cache to be at risk of serving"
 
         proc = run(p, "--mutate", "src.py", "old.txt", "new.txt",

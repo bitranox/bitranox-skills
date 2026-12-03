@@ -21,7 +21,10 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[4]
+# Both paths come from ONE resolve(): on a mapped network drive resolve() returns the UNC form
+# (\\server\share\...), so an unresolved __file__ (P:\...) is not inside the resolved repo.
+HERE = Path(__file__).resolve()
+REPO = HERE.parents[4]
 PROBE_FLAG = "BITRANOX_HERMETIC_TEMPDIR_PROBE"
 
 
@@ -37,7 +40,7 @@ def test_a_session_leaves_nothing_in_the_launchers_temp_dir(tmp_path):
     sentinel.mkdir()
     env = {**os.environ, PROBE_FLAG: "1", "TMPDIR": str(sentinel), "TEMP": str(sentinel),
            "TMP": str(sentinel)}
-    node = "%s::test_probe_leaves_a_temp_file_behind" % Path(__file__).relative_to(REPO).as_posix()
+    node = "%s::test_probe_leaves_a_temp_file_behind" % HERE.relative_to(REPO).as_posix()
     run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", node],
                          cwd=str(REPO), env=env, capture_output=True, text=True,
                          encoding="utf-8", errors="replace")
