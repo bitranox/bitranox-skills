@@ -1323,8 +1323,8 @@ def test_posix_splitting_is_unchanged():
 
 # ---- dns ----------------------------------------------------------------------------------------
 BARE_OVERRIDES = json.dumps([
-    {"host": "", "domain": "bare.example.com", "ip": "192.0.2.40", "descr": ""},
-    {"host": "nas", "domain": "example.com", "ip": "192.0.2.31", "descr": ""},
+    {"host": "", "domain": "bare.example.com", "ip": "192.0.2.40", "descr": "", "aliases": []},
+    {"host": "nas", "domain": "example.com", "ip": "192.0.2.31", "descr": "", "aliases": []},
 ])
 
 
@@ -1488,7 +1488,7 @@ def test_dns_rm_restarts_unbound_and_resolves_an_override_that_remains(tmp_path)
 
 
 def test_dns_rm_of_the_last_override_resolves_localhost(tmp_path):
-    only = json.dumps([{"host": "", "domain": "bare.example.com", "ip": "192.0.2.40", "descr": ""}])
+    only = json.dumps([{"host": "", "domain": "bare.example.com", "ip": "192.0.2.40", "descr": "", "aliases": []}])
     fake = _unbound_fake("localhost.", _answer("localhost", "127.0.0.1"), overrides=only)
     rc = P.main(_apply(tmp_path, "dns", "rm", "--name", "bare.example.com"), run=fake)
     assert rc == 0

@@ -87,9 +87,28 @@ class FirewallState:
     unbound_answers: bool = True
     restart_rc: int = 0
     writes: int = 0
+    # Added after the digests were pinned; left out of to_json while empty (see _LATE_FIELDS).
+    nat: list = field(default_factory=list)             # {descr, interface, protocol, destination, target, ...}
+    live_nat: list = field(default_factory=list)        # what pf runs: nat as of the last filter reload
+    filter: list = field(default_factory=list)          # {type, interface, destination, descr, ...}
+    outbound: list = field(default_factory=list)        # nat/outbound/rule {target}
+    vips: list = field(default_factory=list)            # {mode, interface, subnet, subnet_bits, descr}
+    choparp: dict = field(default_factory=dict)         # real interface -> ["a.b.c.d/nn", ...]
+    if_addrs: dict = field(default_factory=dict)        # real interface -> [address, ...]
+    snort_lists: list = field(default_factory=list)     # {name, text}
+    snort_rules: list = field(default_factory=list)     # {enable, suppresslistname, interface}
+    filter_reloads: int = 0
 
     def to_json(self) -> dict:
-        return {k: deepcopy(v) for k, v in self.__dict__.items()}
+        return {k: deepcopy(v) for k, v in self.__dict__.items()
+                if not (k in _LATE_FIELDS and not v)}
+
+
+# Fields added to the state after the digests were pinned. Left out of the pinned blob while they
+# are empty, so a state that does not use them keeps the digest it was recorded with, and a state
+# that does use them is pinned with them.
+_LATE_FIELDS = frozenset({"nat", "live_nat", "filter", "outbound", "vips", "choparp", "if_addrs",
+                          "snort_lists", "snort_rules", "filter_reloads"})
 
 
 class FakeFirewall:
@@ -117,9 +136,14 @@ class FakeFirewall:
         body = script[len(PRELUDE):]
         m = self.module
         reads = {m.php_info(): self._info, m.php_list_reservations(): self._reservations,
-                 m.php_list_pools(): self._pools, m.php_list_overrides(): self._overrides}
+                 m.php_list_pools(): self._pools, m.php_list_overrides(): self._overrides,
+                 m.php_list_nat(): self._nat_listing, m.php_list_vips(): self._vip_listing,
+                 m.php_list_snort_suppress(): self._suppress_lists}
         if body in reads:
             return php_json(reads[body]())
+        late = self._late_php(body)
+        if late is not None:
+            return php_json(late)
         lits = _literals(body)
         reason = next((lit for lit in lits if lit.startswith("pfsense.py: ")), "")
         candidates = [
@@ -174,7 +198,174 @@ class FakeFirewall:
 
     def _overrides(self) -> list:
         return [{"host": h.get("host", ""), "domain": h.get("domain", ""), "ip": h.get("ip", ""),
-                 "descr": h.get("descr", "")} for h in self.state.hosts]
+                 "descr": h.get("descr", ""),
+                 "aliases": [{"host": a.get("host", ""), "domain": a.get("domain", ""),
+                              "descr": a.get("description", "")} for a in h.get("aliases", [])]}
+                for h in self.state.hosts]
+
+    # ---- the verbs added for cutovers and retirements ----
+    def _late_php(self, body: str):
+        """The bodies whose parameters sit in `$name = <literal>;` assignments, or None."""
+        m = self.module
+        builders = {
+            "alias_add": lambda a: m.php_add_alias(a["holder_host"], a["holder_domain"], a["alias_host"],
+                                                   a["alias_domain"], a["descr"]),
+            "alias_rm": lambda a: m.php_rm_alias(a["holder_host"], a["holder_domain"], a["alias_host"],
+                                                 a["alias_domain"]),
+            "nat_retarget": lambda a: m.php_nat_retarget(
+                m.NatSelector(descr=a["sel_descr"], dest=a["sel_dest"], port=a["sel_port"]),
+                to=a["to"], expect=int(a["expect"])),
+            "vip_rm": lambda a: m.php_vip_rm(a["addr"], a["iface"], apply=a["apply"] == "1"),
+            "snort_suppress": lambda a: m.php_snort_suppress(a["list_name"], tuple(_php_array(body, "lines"))),
+        }
+        kind = _assigned(body, "pfsense_op")
+        if kind is None:
+            return None
+        if kind not in builders:
+            raise UnknownCommand(f"unknown pfsense_op {kind!r}")
+        args = _assignments(body)
+        if builders[kind](args) != body:
+            raise UnknownCommand(f"a {kind!r} body that its builder does not produce")
+        return getattr(self, "_" + kind)(args, body)
+
+    def _holder(self, host: str, domain: str) -> list:
+        return [h for h in self.state.hosts
+                if php_lower(h.get("host", "")) == host and php_lower(h.get("domain", "")) == domain]
+
+    def _alias_add(self, a: dict, body: str) -> dict:
+        holders = self._holder(a["holder_host"], a["holder_domain"])
+        if len(holders) != 1:
+            return {"added": None, "error": f"the name matches {len(holders)} host overrides, not 1"}
+        holder = holders[0]
+        aliases = holder.setdefault("aliases", [])
+        for item in aliases:
+            if php_lower(item.get("host", "")) == a["alias_host"] and php_lower(item.get("domain", "")) == a["alias_domain"]:
+                return {"added": None, "error": "that alias already exists on the override"}
+        aliases.append({"host": a["alias_host"], "domain": a["alias_domain"], "description": a["descr"]})
+        self._write()
+        return {"added": {"host": a["alias_host"], "domain": a["alias_domain"], "ip": holder.get("ip", "")}}
+
+    def _alias_rm(self, a: dict, body: str) -> dict:
+        holders = self._holder(a["holder_host"], a["holder_domain"])
+        if len(holders) != 1:
+            return {"removed": []}
+        holder = holders[0]
+        kept, removed = [], []
+        for item in holder.get("aliases", []):
+            if php_lower(item.get("host", "")) == a["alias_host"] and php_lower(item.get("domain", "")) == a["alias_domain"]:
+                removed.append({"host": item.get("host", ""), "domain": item.get("domain", ""),
+                                "ip": holder.get("ip", "")})
+            else:
+                kept.append(item)
+        if removed:
+            holder["aliases"] = kept
+            self._write()
+        return {"removed": removed}
+
+    def _nat_listing(self) -> dict:
+        forwards = [{"descr": r.get("descr", ""), "interface": r.get("interface", ""),
+                     "protocol": r.get("protocol", ""), "dest": _nat_dest(r),
+                     "port": r.get("destination", {}).get("port", ""), "target": r.get("target", ""),
+                     "local_port": r.get("local-port", ""), "disabled": "disabled" in r,
+                     "linked": r.get("associated-rule-id", "")} for r in self.state.nat]
+        passes = [{"descr": f.get("descr", ""), "interface": f.get("interface", ""),
+                   "address": f["destination"]["address"], "port": f["destination"].get("port", ""),
+                   "disabled": "disabled" in f, "linked": f.get("associated-rule-id", "")}
+                  for f in self.state.filter
+                  if f.get("type", "pass") == "pass" and "address" in f.get("destination", {})]
+        return {"forwards": forwards, "pass_rules": passes}
+
+    def _nat_retarget(self, a: dict, body: str) -> dict:
+        match = [r for r in self.state.nat
+                 if (a["sel_descr"] is None or r.get("descr", "").strip(" \t\n\r\0\x0b") == a["sel_descr"])
+                 and (a["sel_dest"] is None or php_lower(_nat_dest(r)) == a["sel_dest"])
+                 and (a["sel_port"] is None or r.get("destination", {}).get("port", "") == a["sel_port"])]
+        if len(match) != int(a["expect"]):
+            return {"retargeted": [], "linked": [],
+                    "error": f"the selection matches {len(match)} port forwards, not {a['expect']}"}
+        retargeted, linked_ids = [], {}
+        for r in match:
+            retargeted.append({"descr": r.get("descr", ""), "from": r.get("target", ""), "to": a["to"]})
+            aid = r.get("associated-rule-id", "")
+            if aid not in ("", "pass"):
+                linked_ids[aid] = True
+            r["target"] = a["to"]
+        linked = []
+        for f in self.state.filter:
+            if f.get("associated-rule-id", "") in linked_ids:
+                dest = f.setdefault("destination", {})
+                linked.append({"descr": f.get("descr", ""),
+                               "from": dest.get("address", dest.get("network", "")), "to": a["to"]})
+                dest["address"] = a["to"]
+                dest.pop("network", None)
+        self._write()
+        return {"retargeted": retargeted, "linked": linked, "error": None}
+
+    def _vip_listing(self) -> list:
+        return [{"mode": v.get("mode", ""), "interface": v.get("interface", ""), "subnet": v.get("subnet", ""),
+                 "bits": v.get("subnet_bits", ""), "descr": v.get("descr", "")} for v in self.state.vips]
+
+    def _real_if(self, name: str) -> str:
+        return next((i.get("if", name) for i in self.state.interfaces if i["name"] == name), name)
+
+    def _vip_rm(self, a: dict, body: str) -> dict:
+        s = self.state
+        ids = [n for n, v in enumerate(s.vips)
+               if v.get("subnet", "") == a["addr"] and (a["iface"] == "" or v.get("interface", "") == a["iface"])]
+        if len(ids) != 1:
+            return {"vip": None, "errors": [f"the address matches {len(ids)} virtual IPs, not 1"],
+                    "removed": False, "real_if": "", "remaining_proxyarp": []}
+        vid = ids[0]
+        vip = s.vips[vid]
+        errors = [f"still referenced by the port forward {r.get('descr', '')}" for r in s.nat
+                  if r.get("destination", {}).get("address", "") not in ("",)
+                  and r.get("destination", {}).get("address", "") == vip.get("subnet")][:1]
+        errors += ["still referenced by an outbound NAT mapping" for r in s.outbound
+                   if r.get("target", "") == vip.get("subnet")][:1]
+        iface = vip.get("interface", "") or "wan"
+        remaining = [f"{v['subnet']}/{v.get('subnet_bits', '')}" for n, v in enumerate(s.vips)
+                     if n != vid and v.get("mode") == "proxyarp" and (v.get("interface", "") or "wan") == iface]
+        removed = False
+        if not errors and a["apply"] == "1":
+            del s.vips[vid]
+            self._write()
+            if vip.get("mode") != "proxyarp":
+                addrs = s.if_addrs.get(self._real_if(iface), [])
+                if vip.get("subnet") in addrs:
+                    addrs.remove(vip.get("subnet"))
+            removed = True
+        out_vip = {"mode": vip.get("mode", ""), "interface": vip.get("interface", ""),
+                   "subnet": vip.get("subnet", ""), "bits": vip.get("subnet_bits", ""),
+                   "descr": vip.get("descr", "")}
+        return {"vip": out_vip, "errors": errors, "removed": removed, "real_if": self._real_if(iface),
+                "remaining_proxyarp": remaining}
+
+    def _suppress_lists(self) -> list:
+        return [{"name": item["name"], "text": item.get("text", ""),
+                 "interfaces": [r.get("interface", "") for r in self.state.snort_rules
+                                if r.get("enable") == "on" and r.get("suppresslistname") == item["name"]]}
+                for item in self.state.snort_lists]
+
+    def _snort_suppress(self, a: dict, body: str) -> dict:
+        s = self.state
+        items = [i for i in s.snort_lists if i["name"] == a["list_name"]]
+        if len(items) != 1:
+            return {"added": [], "reloaded": [], "error": f"the name matches {len(items)} suppress lists, not 1"}
+        item = items[0]
+        have = {line.strip() for line in item.get("text", "").split("\n")}
+        added = [line for line in _php_array(body, "lines") if line not in have]
+        reloaded = []
+        if added:
+            text = item.get("text", "")
+            if text and not text.endswith("\n"):
+                text += "\n"
+            item["text"] = text + "# added by pfsense.py snort suppress\n" + "\n".join(added) + "\n"
+            self._write()
+            reloaded = [r.get("interface", "") for r in s.snort_rules
+                        if r.get("enable") == "on" and r.get("suppresslistname") == item["name"]]
+            if reloaded:
+                s.supp = item["text"]
+        return {"added": added, "reloaded": reloaded, "error": None}
 
     def _unbound_follows(self) -> bool:
         return self.state.unbound and self.state.regdhcpstatic
@@ -273,7 +464,7 @@ class FakeFirewall:
             RESTART: lambda: (s.restart_rc, "", "unbound failed to start\n" if s.restart_rc else ""),
             "pfctl -sT": lambda: (0, "".join(f"{name}\n" for name in s.tables), ""),
             "pfctl -sr": lambda: (0, s.rules, ""),
-            "pfctl -sn": lambda: (0, "nat on igb0 inet from 192.0.2.0/24 to any -> (igb0) round-robin\n", ""),
+            "pfctl -sn": lambda: (0, self._pfctl_sn(), ""),
             "pfctl -vvsr": lambda: (0, "@0 " + s.rules.replace("\n", "\n  [ Evaluations: 1 ]\n@1 ", 1), ""),
             "ps auxww": lambda: (0, self._ps(), ""),
             f"cat {SNORT_INSTANCE}/supp* 2>/dev/null": lambda: (0, s.supp, ""),
@@ -283,12 +474,45 @@ class FakeFirewall:
             return fixed[command]()
         if command.startswith("date '+PFSENSE_CLOCK"):
             return 0, f"PFSENSE_CLOCK {s.clock}\n{s.alerts}", ""
+        if command == "/etc/rc.filter_configure_sync":
+            s.filter_reloads += 1
+            s.live_nat = deepcopy(s.nat)
+            return 0, "", ""
+        if command.startswith(self.module.PROXYARP_RECONFIGURE_PREFIX):
+            return self._proxyarp(command)
+        if command.startswith("ifconfig "):
+            dev = shlex.split(command)[1]
+            return 0, "".join(f"\tinet {a} netmask 0xffffffff\n" for a in s.if_addrs.get(dev, [])), ""
         for rx, handler in ((_HOST_RX, self._host), (_TEST_F_RX, self._test_f),
                             (_PFCTL_SHOW_RX, self._table_show), (_PFCTL_DEL_RX, self._table_del)):
             match = rx.match(command)
             if match:
                 return handler(*(shlex.split(g)[0] for g in match.groups()))
         raise UnknownCommand(f"unknown remote command: {command!r}")
+
+    def _pfctl_sn(self) -> str:
+        text = "nat on igb0 inet from 192.0.2.0/24 to any -> (igb0) round-robin\n"
+        for r in self.state.live_nat:
+            if "disabled" in r:
+                continue
+            port = r.get("destination", {}).get("port", "")
+            text += (f"rdr on {self._real_if(r.get('interface', 'wan'))} inet proto {r.get('protocol', 'tcp')} "
+                     f"from any to {_nat_dest(r)} port = {port} -> {r.get('target', '')}\n")
+        return text
+
+    def _proxyarp(self, command: str):
+        """The detached interface_proxyarp_configure(): choparp re-reads the proxyarp VIPs."""
+        iface = self.module.PROXYARP_IFACE_RX.search(command)
+        if iface is None:
+            raise UnknownCommand(f"a proxyarp reconfigure naming no interface: {command!r}")
+        name = iface.group(1)
+        dev = self._real_if(name)
+        nets = [f"{v['subnet']}/{v.get('subnet_bits', '32')}" for v in self.state.vips
+                if v.get("mode") == "proxyarp" and (v.get("interface", "") or "wan") == name]
+        self.state.choparp[dev] = nets
+        lines = [f"/usr/local/sbin/choparp -p /var/run/choparp_{d}.pid {d} auto {' '.join(n)}"
+                 for d, n in self.state.choparp.items() if n]
+        return 0, "".join(line + "\n" for line in lines), ""
 
     def _ps(self) -> str:
         base = "root  1 0.0 0.1 1 1 - Ss 10:00 0:00.01 /sbin/init\n"
@@ -305,7 +529,8 @@ class FakeFirewall:
         for h in self.state.hosts:
             host, domain = h.get("host", "").strip(), h.get("domain", "").strip()
             fqdn = f"{host}.{domain}" if host else domain
-            if php_lower(fqdn) == wanted and h.get("ip"):
+            names = [fqdn, *(f"{a.get('host', '')}.{a.get('domain', '')}" for a in h.get("aliases", []))]
+            if wanted in (php_lower(n) for n in names) and h.get("ip"):
                 answers.append(h["ip"])
         if not answers:
             return 1, f"Host {name} not found: 3(NXDOMAIN)\n", ""
@@ -332,6 +557,30 @@ class FakeFirewall:
             entries.remove(ip)
             return 0, "", "1/1 addresses deleted.\n"
         return 0, "", "0/1 addresses deleted.\n"
+
+
+def _nat_dest(rule: dict) -> str:
+    """A forward's destination as the listing PHP reads it: address, else network, else any."""
+    dest = rule.get("destination", {})
+    return dest.get("address", dest.get("network", "any" if "any" in dest else ""))
+
+
+_ASSIGN_RX = re.compile(r"^\$(\w+) = (null|'(?:[^'\\]|\\.)*');$", re.MULTILINE)
+
+
+def _assignments(body: str) -> dict:
+    """Every `$name = 'literal';` or `$name = null;` line of a body, unescaped."""
+    return {name: None if raw == "null" else _literals(raw)[0] for name, raw in _ASSIGN_RX.findall(body)}
+
+
+def _assigned(body: str, name: str):
+    return _assignments(body).get(name)
+
+
+def _php_array(body: str, name: str) -> list[str]:
+    """The literals of a `$name = array('a', 'b');` line."""
+    match = re.search(rf"^\${name} = array\((.*)\);$", body, re.MULTILINE)
+    return _literals(match.group(1)) if match else []
 
 
 def render_config_xml(state: FirewallState) -> str:
@@ -522,8 +771,60 @@ def random_state(seed: int) -> FirewallState:
     )
 
 
+def cutover_state() -> FirewallState:
+    """A box mid cutover: an override with aliases, two port forwards on one public address (one
+    with a linked filter rule, one passed by a separate rule), proxyarp VIPs that choparp holds,
+    an IP alias on the LAN, and a Snort suppress list one enabled interface uses."""
+    state = clean_state()
+    state.interfaces = [{"name": "wan", "if": "igb0", "descr": "WAN", "ipaddr": "203.0.113.146", "subnet": "28"},
+                        {"name": "lan", "if": "igb1", "descr": "LAN", "ipaddr": "192.0.2.1", "subnet": "24"}]
+    state.hosts = [
+        {"host": "", "domain": "example.org", "ip": "192.0.2.62", "descr": "proxy",
+         "aliases": [{"host": "www", "domain": "example.org", "description": ""},
+                     {"host": "old-web", "domain": "example.org", "description": "the old host's own name"}]},
+        {"host": "web", "domain": "example.org", "ip": "192.0.2.20", "descr": ""},
+    ]
+    state.nat = [
+        {"source": {"any": ""}, "destination": {"address": "203.0.113.154", "port": "80"}, "protocol": "tcp",
+         "target": "192.0.2.20", "local-port": "80", "interface": "wan", "descr": "web http",
+         "associated-rule-id": "nat_1"},
+        {"source": {"any": ""}, "destination": {"address": "203.0.113.154", "port": "443"}, "protocol": "tcp",
+         "target": "192.0.2.20", "local-port": "443", "interface": "wan", "descr": "web https",
+         "associated-rule-id": ""},
+        {"source": {"any": ""}, "destination": {"network": "wanip", "port": "25"}, "protocol": "tcp",
+         "target": "192.0.2.25", "local-port": "25", "interface": "wan", "descr": "mail",
+         "associated-rule-id": "", "disabled": ""},
+    ]
+    state.live_nat = deepcopy(state.nat)
+    state.filter = [
+        {"type": "pass", "interface": "wan", "destination": {"address": "192.0.2.20", "port": "80"},
+         "descr": "NAT web http", "associated-rule-id": "nat_1"},
+        {"type": "pass", "interface": "wan", "destination": {"address": "192.0.2.20", "port": "443"},
+         "descr": "web https"},
+        {"type": "pass", "interface": "wan", "destination": {"address": "192.0.2.62", "port": "443"},
+         "descr": "proxy https"},
+        {"type": "block", "interface": "wan", "destination": {"address": "192.0.2.62", "port": "22"},
+         "descr": "no ssh"},
+    ]
+    state.vips = [
+        {"mode": "proxyarp", "interface": "wan", "subnet": "203.0.113.153", "subnet_bits": "32", "descr": "retired"},
+        {"mode": "proxyarp", "interface": "wan", "subnet": "203.0.113.154", "subnet_bits": "32", "descr": "web"},
+        {"mode": "proxyarp", "interface": "wan", "subnet": "203.0.113.155", "subnet_bits": "32", "descr": "mail"},
+        {"mode": "ipalias", "interface": "lan", "subnet": "192.0.2.250", "subnet_bits": "24", "descr": "lan alias"},
+    ]
+    state.choparp = {"igb0": ["203.0.113.153/32", "203.0.113.154/32", "203.0.113.155/32"]}
+    state.if_addrs = {"igb1": ["192.0.2.1", "192.0.2.250"]}
+    state.snort_lists = [{"name": "suppress_wan", "text": "suppress gen_id 1, sig_id 2000\n"},
+                         {"name": "unused", "text": ""}]
+    state.snort_rules = [{"enable": "on", "suppresslistname": "suppress_wan", "interface": "wan"}]
+    state.supp = "suppress gen_id 1, sig_id 2000\n"
+    state.snort_running = True
+    return state
+
+
 STATES = {"rich": rich_state, "clean": clean_state, "empty": empty_state, "mixed": mixed_state,
-          **{f"random{seed}": (lambda seed=seed: random_state(seed)) for seed in (1, 2, 3)}}
+          **{f"random{seed}": (lambda seed=seed: random_state(seed)) for seed in (1, 2, 3)},
+          "cutover": cutover_state}
 
 
 # ---- scenarios ----------------------------------------------------------------------------------
@@ -536,8 +837,44 @@ def scenario_argvs(state: FirewallState, config_path: str) -> dict[str, list[str
     names = [(f"{h['host']}.{h['domain']}" if h.get("host") else h.get("domain", "")) for h in state.hosts]
     first_name = names[0] if names else "nothing.example.com"
     bare = next((n for h, n in zip(state.hosts, names) if not h.get("host")), first_name)
+    aliases = [f"{a.get('host', '')}.{a.get('domain', '')}" for h in state.hosts for a in h.get("aliases", [])]
+    first_alias = aliases[0] if aliases else "www.nothing.example.com"
+    first_descr = state.nat[0].get("descr", "") if state.nat else "nothing"
+    first_dest = _nat_dest(state.nat[0]) if state.nat else "203.0.113.200"
+    referenced = {r.get("destination", {}).get("address") for r in state.nat}
+    proxies = [v["subnet"] for v in state.vips if v.get("mode") == "proxyarp"]
+    free_vip = next((a for a in proxies if a not in referenced), "203.0.113.201")
+    used_vip = next((a for a in proxies if a in referenced), "203.0.113.202")
+    alias_vip = next((v["subnet"] for v in state.vips if v.get("mode") == "ipalias"), "192.0.2.251")
     mut = ["--apply"]
-    return {
+    late = {
+        "dns-alias-add-dry": ["dns", "alias", "add", "--name", first_name, "--alias", "added.example.com"],
+        "dns-alias-add-apply": [*mut, "dns", "alias", "add", "--name", first_name, "--alias", "added.example.com"],
+        "dns-alias-add-taken": [*mut, "dns", "alias", "add", "--name", first_name, "--alias", first_name],
+        "dns-alias-rm-dry": ["dns", "alias", "rm", "--alias", first_alias],
+        "dns-alias-rm-apply": [*mut, "dns", "alias", "rm", "--alias", first_alias],
+        "dns-alias-rm-unknown": [*mut, "dns", "alias", "rm", "--alias", "nothing.example.net"],
+        "nat-list": ["nat", "list"],
+        "nat-retarget-dry": ["nat", "retarget", "--descr", first_descr, "--to", "192.0.2.62"],
+        "nat-retarget-apply": [*mut, "nat", "retarget", "--descr", first_descr, "--to", "192.0.2.62"],
+        "nat-retarget-count": [*mut, "nat", "retarget", "--dest", first_dest, "--to", "192.0.2.62"],
+        "nat-retarget-expect": [*mut, "nat", "retarget", "--dest", first_dest, "--expect", "2",
+                                "--to", "192.0.2.62"],
+        "nat-retarget-no-selector": [*mut, "nat", "retarget", "--to", "192.0.2.62"],
+        "vip-list": ["vip", "list"],
+        "vip-rm-dry": ["vip", "rm", "--address", free_vip],
+        "vip-rm-apply": [*mut, "vip", "rm", "--address", free_vip],
+        "vip-rm-referenced": [*mut, "vip", "rm", "--address", used_vip],
+        "vip-rm-ipalias": [*mut, "vip", "rm", "--address", alias_vip],
+        "snort-suppress-dry": ["snort", "suppress", "--sid", "1:2018383", "--list", "suppress_wan"],
+        "snort-suppress-apply": [*mut, "snort", "suppress", "--sid", "1:2018383", "--list", "suppress_wan"],
+        "snort-suppress-scoped": [*mut, "snort", "suppress", "--sid", "1:2018383", "--ip", "198.51.100.0/24",
+                                  "--list", "suppress_wan"],
+        "snort-suppress-present": [*mut, "snort", "suppress", "--sid", "1:2000", "--list", "suppress_wan"],
+        "snort-suppress-unused": [*mut, "snort", "suppress", "--sid", "1:2018383", "--list", "unused"],
+        "snort-suppress-bare": [*mut, "snort", "suppress", "--sid", "2018383"],
+    }
+    return late | {
         "info": ["info"],
         "dhcp-list": ["dhcp", "list"],
         "dns-list": ["dns", "list"],

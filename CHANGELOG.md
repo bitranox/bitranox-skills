@@ -29,6 +29,28 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.33.0]
+
+### Added
+
+- net-firewall-pfsense: `pfsense.py` gains the edits a site cutover and a host retirement need.
+  `nat list` and `nat retarget` (select forwards by description, destination or port, refuse a
+  selection whose size is not `--expect`, move the linked pass rule, report the separate ones,
+  check `pfctl -sn` after the reload); `dns alias add` and `dns alias rm`; `vip list` and
+  `vip rm` (pfSense's own refusal checks, choparp restarted detached, the result read from
+  choparp's argument list); `snort suppress --sid GID:SID [--list] [--ip]` (resyncs Snort,
+  reloads each interface using the list, checks the running instance's suppress file). Each
+  edit is a dry run until `--apply`, which snapshots `config.xml` first.
+
+### Changed
+
+- net-firewall-pfsense: `dns list` shows each override's aliases (text and `--json`). The skill
+  states where `pfsense.py`'s own options go and how a hand-written PHP script takes its
+  arguments, adds virtual IPs and the reused-address rule to "Retiring a host", and moves the
+  remote-change guard, the gateway alarm, the box-DNS traps, the Snort suppression detail and the
+  retiring inventory into reference pages, which brings SKILL.md under its 20,000-character
+  budget.
+
 ## [11.32.13]
 
 ### Changed

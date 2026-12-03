@@ -27,10 +27,11 @@ key policy and no host names:
     pfsense.py --host 192.0.2.1 --user admin --ssh "ssh -i /path/key" info
     pfsense.py --fw home dhcp list                  # named target from ~/.config/bitranox/pfsense.ini
 
-Mutating verbs are dry-run until `--apply`. The six that edit config.xml (`dhcp add`,
-`dhcp rename`, `dhcp rm`, `dhcp rm-static-arp`, `dns add`, `dns rm`) snapshot it first. `table del` and `snort unblock`
-change LIVE pf state, which a config.xml snapshot neither captures nor restores, so they take
-none - re-add the entry to undo them:
+Mutating verbs are dry-run until `--apply`. The verbs that edit config.xml (`dhcp add`,
+`rename`, `rm`, `rm-static-arp`; `dns add`, `rm`, `alias add`, `alias rm`; `nat retarget`;
+`vip rm`; `snort suppress`) snapshot it first. `table del` and `snort unblock` change LIVE pf
+state, which a config.xml snapshot neither captures nor restores, so they take none - re-add the
+entry to undo them:
 
     pfsense.py --fw home dns add --name nas.example.com --ip 192.0.2.10 --apply
     pfsense.py --fw home dhcp rm --mac 00:11:22:33:44:55 --apply
@@ -45,14 +46,33 @@ Audit a box, or a snapshot file with no network at all:
 Add `--json` for a machine-readable envelope {ok, command, data, skipped}, emitted on failure
 too; `ok` means the command ran without error, so it is true on exit 0 and exit 1.
 Exit codes: 0 = yes/clean, 1 = well-formed no/findings, 2 = error.
-A removal that removed nothing is a failed action, exit 2: `dhcp rm`, `dhcp rm-static-arp` or
-`dns rm` whose entry matched but whose write changed nothing, and a `table del` or
+A removal that removed nothing is a failed action, exit 2: `dhcp rm`, `dhcp rm-static-arp`,
+`dns rm`, `dns alias rm` or `vip rm` whose entry matched but whose write changed nothing, and a
+`table del` or
 `snort unblock` that leaves every requested address present (one address asked for included).
 Only some of several addresses left present is a partial outcome, exit 1, naming them.
 `dns add` and `dns rm` with --apply restart unbound after the write and resolve a name through
 127.0.0.1; when it does not answer they exit 2 saying the change was written. `dhcp add`,
 `dhcp rename` and `dhcp rm` with --apply do the same (reconfigure, restart, resolve `localhost.`)
 when the resolver registers DHCP static mappings, so a reservation's hostname follows the change.
+
+Decisions:
+  * `nat retarget` changes the pass rule a forward links (`associated-rule-id`) and leaves every
+    separate pass rule alone, listing those that name the old or the new target: a separate rule
+    may serve other forwards, so rewriting it by address would open or close traffic nobody
+    selected. It refuses a selection whose size is not `--expect`, and it selects by what a
+    forward listens on (description, destination, port), never by its current target.
+  * `vip rm` runs pfSense's own refusal checks (the GUI's deleteVIP()) as a read-only call BEFORE
+    the snapshot, so a refused removal leaves no snapshot behind; the write call repeats them.
+    The proxyarp reconfigure restarts choparp, so it runs detached (`daemon -f`) with a bounded
+    wait, and the result is judged by choparp's argument list, not by ifconfig, where a proxyarp
+    address never appears.
+  * `snort suppress` refuses a bare SID (a suppression is GID:SID; `gen_id 1` filled in silently
+    suppresses a different rule) and refuses a suppress list no enabled interface uses, where the
+    line would suppress nothing.
+  * Connection options (`--fw`, `--host`, `--user`, `--ssh`, `--timeout`, `--json`) are accepted
+    before the verb only, where argparse's top-level parser reads them; the skill states the
+    order, with the read-verb case for `--snapshot-dir`.
 """
 
 import argparse
@@ -248,6 +268,14 @@ def _array(value: object, what: str) -> list[object]:
     return cast("list[object]", value)
 
 
+def _texts(value: object, what: str) -> tuple[str, ...]:
+    """A JSON array whose every member is text."""
+    items = _array(value, what)
+    if not all(isinstance(item, str) for item in items):
+        raise PfsenseError(f"{what} holds something that is not text: {_preview(value)}")
+    return tuple(cast("list[str]", items))
+
+
 def _text(obj: dict[str, object], key: str, what: str) -> str:
     value = obj.get(key)
     if not isinstance(value, str):
@@ -310,27 +338,67 @@ class Pool:
         return [cls.from_json(item) for item in _array(value, "the DHCP pool list")]
 
 
+def _joined_name(host: str, domain: str) -> str:
+    host, domain = host.strip(), domain.strip()
+    return f"{host}.{domain}" if host else domain
+
+
+@dataclass(frozen=True)
+class OverrideAlias:
+    """One additional name an override answers for (`unbound/hosts/N/aliases/item`)."""
+
+    host: str
+    domain: str
+    descr: str
+
+    @property
+    def fqdn(self) -> str:
+        return _joined_name(self.host, self.domain)
+
+    @classmethod
+    def from_json(cls, value: object) -> OverrideAlias:
+        what = "a host override alias"
+        obj = _object(value, what)
+        return cls(host=_text(obj, "host", what), domain=_text(obj, "domain", what),
+                   descr=_text(obj, "descr", what))
+
+    def to_json(self) -> dict[str, object]:
+        return {"host": self.host, "domain": self.domain, "descr": self.descr}
+
+
 @dataclass(frozen=True)
 class Override:
-    """One unbound host override, as `dns list` prints it."""
+    """One unbound host override, as `dns list` prints it, with the aliases it also answers for.
+
+    The aliases are part of the record because a name that resolves only through an alias is
+    otherwise missing from every listing, and a listing without them read as a complete name
+    inventory when it was not.
+    """
 
     host: str
     domain: str
     ip: str
     descr: str
+    aliases: tuple[OverrideAlias, ...] = ()
 
     @property
     def fqdn(self) -> str:
         """The fully qualified name, tolerating an empty host part (the whole name in `domain`)."""
-        host, domain = self.host.strip(), self.domain.strip()
-        return f"{host}.{domain}" if host else domain
+        return _joined_name(self.host, self.domain)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Every name this override answers for: its own, then each alias."""
+        return (self.fqdn, *(a.fqdn for a in self.aliases))
 
     @classmethod
     def from_json(cls, value: object) -> Override:
         what = "a host override"
         obj = _object(value, what)
-        return cls(host=_text(obj, "host", what), domain=_text(obj, "domain", what),
-                   ip=_text(obj, "ip", what), descr=_text(obj, "descr", what))
+        host, domain = _text(obj, "host", what), _text(obj, "domain", what)
+        ip, descr = _text(obj, "ip", what), _text(obj, "descr", what)
+        aliases = tuple(OverrideAlias.from_json(item) for item in _array(obj.get("aliases"), "its alias list"))
+        return cls(host=host, domain=domain, ip=ip, descr=descr, aliases=aliases)
 
     @classmethod
     def list_from_json(cls, value: object) -> list[Override]:
@@ -339,7 +407,7 @@ class Override:
     def to_json(self, *, with_fqdn: bool = False) -> dict[str, object]:
         """The object the PHP echoed; `with_fqdn` appends the name `dns rm` selected it by."""
         out: dict[str, object] = {"host": self.host, "domain": self.domain, "ip": self.ip,
-                                  "descr": self.descr}
+                                  "descr": self.descr, "aliases": [a.to_json() for a in self.aliases]}
         if with_fqdn:
             out["fqdn"] = self.fqdn
         return out
@@ -617,6 +685,233 @@ class OverrideRemoved:
 
     def to_json(self) -> dict[str, object]:
         return _with_unbound({"removed": [r.to_json() for r in self.removed]}, self.unbound)
+
+
+@dataclass(frozen=True)
+class NatForward:
+    """One port forward (`nat/rule`), as `nat list` prints it and `nat retarget` selects it.
+
+    `dest` is the destination address, or its network name (`wanip`, an alias) when it has none,
+    or `any`. `linked` is the associated-rule-id: empty for a forward whose traffic a separate
+    rule passes, `pass` for a pass-through forward, otherwise the id of the filter rule pfSense
+    keeps in step with it.
+    """
+
+    descr: str
+    interface: str
+    protocol: str
+    dest: str
+    port: str
+    target: str
+    local_port: str
+    disabled: bool
+    linked: str
+
+    @classmethod
+    def from_json(cls, value: object) -> NatForward:
+        what = "a port forward"
+        obj = _object(value, what)
+        return cls(descr=_text(obj, "descr", what), interface=_text(obj, "interface", what),
+                   protocol=_text(obj, "protocol", what), dest=_text(obj, "dest", what),
+                   port=_text(obj, "port", what), target=_text(obj, "target", what),
+                   local_port=_text(obj, "local_port", what), disabled=_flag(obj, "disabled", what),
+                   linked=_text(obj, "linked", what))
+
+    def to_json(self) -> dict[str, object]:
+        return {"descr": self.descr, "interface": self.interface, "protocol": self.protocol,
+                "dest": self.dest, "port": self.port, "target": self.target,
+                "local_port": self.local_port, "disabled": self.disabled, "linked": self.linked}
+
+
+@dataclass(frozen=True)
+class PassRule:
+    """One filter pass rule that names a destination address."""
+
+    descr: str
+    interface: str
+    address: str
+    port: str
+    disabled: bool
+    linked: str
+
+    @classmethod
+    def from_json(cls, value: object) -> PassRule:
+        what = "a pass rule"
+        obj = _object(value, what)
+        return cls(descr=_text(obj, "descr", what), interface=_text(obj, "interface", what),
+                   address=_text(obj, "address", what), port=_text(obj, "port", what),
+                   disabled=_flag(obj, "disabled", what), linked=_text(obj, "linked", what))
+
+    def to_json(self) -> dict[str, object]:
+        return {"descr": self.descr, "interface": self.interface, "address": self.address,
+                "port": self.port, "disabled": self.disabled, "linked": self.linked}
+
+
+@dataclass(frozen=True)
+class NatListing:
+    """Every port forward, and every pass rule that names a destination address."""
+
+    forwards: tuple[NatForward, ...]
+    pass_rules: tuple[PassRule, ...]
+
+    @classmethod
+    def from_json(cls, value: object) -> NatListing:
+        obj = _object(value, "the port forward listing")
+        return cls(forwards=tuple(NatForward.from_json(v) for v in _array(obj.get("forwards"), "its forwards")),
+                   pass_rules=tuple(PassRule.from_json(v) for v in _array(obj.get("pass_rules"), "its pass rules")))
+
+
+@dataclass(frozen=True)
+class TargetChange:
+    """One forward or linked rule `nat retarget` moved: its description, old and new target."""
+
+    descr: str
+    old: str
+    new: str
+
+    @classmethod
+    def list_from_json(cls, value: object, what: str) -> tuple[TargetChange, ...]:
+        items: list[TargetChange] = []
+        for item in _array(value, what):
+            obj = _object(item, f"an entry of {what}")
+            items.append(cls(descr=_text(obj, "descr", what), old=_text(obj, "from", what),
+                             new=_text(obj, "to", what)))
+        return tuple(items)
+
+    def to_json(self) -> dict[str, object]:
+        return {"descr": self.descr, "from": self.old, "to": self.new}
+
+
+@dataclass(frozen=True)
+class NatRetargeted:
+    """The `nat retarget` write: the forwards and linked rules moved, or the refusal the PHP gave."""
+
+    retargeted: tuple[TargetChange, ...]
+    linked: tuple[TargetChange, ...]
+    error: str | None
+
+    @classmethod
+    def from_json(cls, value: object) -> NatRetargeted:
+        what = "the port forward retarget"
+        obj = _object(value, what)
+        error = obj.get("error")
+        if error is not None and not isinstance(error, str):
+            raise PfsenseError(f"{what} has an error that is not text: {_preview(obj)}")
+        return cls(retargeted=TargetChange.list_from_json(obj.get("retargeted"), "its retargeted list"),
+                   linked=TargetChange.list_from_json(obj.get("linked"), "its linked list"), error=error)
+
+    def to_json(self) -> dict[str, object]:
+        return {"retargeted": [c.to_json() for c in self.retargeted],
+                "linked": [c.to_json() for c in self.linked]}
+
+
+@dataclass(frozen=True)
+class Vip:
+    """One virtual IP (`virtualip/vip`). A proxyarp VIP is on no interface: choparp answers for it."""
+
+    mode: str
+    interface: str
+    subnet: str
+    bits: str
+    descr: str
+
+    @property
+    def network(self) -> Network:
+        """The address with its prefix, as choparp is given it; a missing prefix is a host route."""
+        address = ipaddress.ip_address(self.subnet.strip())
+        bits = self.bits.strip() or str(address.max_prefixlen)
+        return ipaddress.ip_network(f"{address}/{bits}", strict=False)
+
+    @classmethod
+    def from_json(cls, value: object) -> Vip:
+        what = "a virtual IP"
+        obj = _object(value, what)
+        return cls(mode=_text(obj, "mode", what), interface=_text(obj, "interface", what),
+                   subnet=_text(obj, "subnet", what), bits=_text(obj, "bits", what),
+                   descr=_text(obj, "descr", what))
+
+    @classmethod
+    def list_from_json(cls, value: object) -> list[Vip]:
+        return [cls.from_json(item) for item in _array(value, "the virtual IP list")]
+
+    def to_json(self) -> dict[str, object]:
+        return {"mode": self.mode, "interface": self.interface, "subnet": self.subnet,
+                "bits": self.bits, "descr": self.descr}
+
+
+@dataclass(frozen=True)
+class VipRemoval:
+    """The `vip rm` check or write: the VIP, why it is refused, and what choparp must still hold.
+
+    `remaining_proxyarp` lists the other proxyarp VIPs on the same interface, which choparp must
+    still answer for once it has restarted.
+    """
+
+    vip: Vip | None
+    errors: tuple[str, ...]
+    removed: bool
+    real_if: str
+    remaining_proxyarp: tuple[str, ...]
+
+    @classmethod
+    def from_json(cls, value: object) -> VipRemoval:
+        what = "the virtual IP removal"
+        obj = _object(value, what)
+        vip = None if obj.get("vip") is None else Vip.from_json(obj["vip"])
+        errors = _texts(obj.get("errors"), "its error list")
+        remaining = _texts(obj.get("remaining_proxyarp"), "its remaining list")
+        return cls(vip=vip, errors=errors, removed=_flag(obj, "removed", what),
+                   real_if=_text(obj, "real_if", what), remaining_proxyarp=remaining)
+
+    def to_json(self) -> dict[str, object]:
+        return {"vip": None if self.vip is None else self.vip.to_json(), "errors": list(self.errors),
+                "removed": self.removed, "real_if": self.real_if,
+                "remaining_proxyarp": list(self.remaining_proxyarp)}
+
+
+@dataclass(frozen=True)
+class SuppressList:
+    """One Snort suppress list: its name, its decoded text, and the enabled interfaces using it."""
+
+    name: str
+    text: str
+    interfaces: tuple[str, ...]
+
+    @classmethod
+    def list_from_json(cls, value: object) -> list[SuppressList]:
+        out: list[SuppressList] = []
+        for item in _array(value, "the suppress list listing"):
+            what = "a suppress list"
+            obj = _object(item, what)
+            users = _texts(obj.get("interfaces"), "its interfaces")
+            out.append(cls(name=_text(obj, "name", what), text=_text(obj, "text", what), interfaces=users))
+        return out
+
+    def holds(self, line: str) -> bool:
+        return line.strip() in {existing.strip() for existing in self.text.split("\n")}
+
+
+@dataclass(frozen=True)
+class SuppressWritten:
+    """The `snort suppress` write: the lines appended and the interfaces reloaded."""
+
+    added: tuple[str, ...]
+    reloaded: tuple[str, ...]
+    error: str | None
+
+    @classmethod
+    def from_json(cls, value: object) -> SuppressWritten:
+        what = "the suppress write"
+        obj = _object(value, what)
+        error = obj.get("error")
+        if error is not None and not isinstance(error, str):
+            raise PfsenseError(f"{what} has an error that is not text: {_preview(obj)}")
+        added = _texts(obj.get("added"), "its added list")
+        reloaded = _texts(obj.get("reloaded"), "its reloaded list")
+        return cls(added=added, reloaded=reloaded, error=error)
+
+    def to_json(self) -> dict[str, object]:
+        return {"added": list(self.added), "reloaded": list(self.reloaded)}
 
 
 # ---- typed results built on this side -----------------------------------------------------------
@@ -1559,12 +1854,23 @@ echo json_encode(array("renamed" => $renamed, "unbound_follows" => $unbound_foll
 
 
 def php_list_overrides() -> str:
-    """Host overrides. The path is unbound/hosts; unbound/hostoverride silently returns nothing."""
+    """Host overrides with their aliases. The path is unbound/hosts; unbound/hostoverride silently
+    returns nothing. An override with no aliases stores `<aliases></aliases>`, which reads back as
+    "", so the item list is taken only from an array."""
     return """
 $out = array();
 foreach (config_get_path("unbound/hosts", array()) as $h) {
+    $al = array();
+    $a = $h["aliases"] ?? "";
+    if (is_array($a) && is_array($a["item"] ?? null)) {
+        foreach ($a["item"] as $it) {
+            if (!is_array($it)) { continue; }
+            $al[] = array("host" => $it["host"] ?? "", "domain" => $it["domain"] ?? "",
+                          "descr" => $it["description"] ?? "");
+        }
+    }
     $out[] = array("host" => $h["host"] ?? "", "domain" => $h["domain"] ?? "",
-                   "ip" => $h["ip"] ?? "", "descr" => $h["descr"] ?? "");
+                   "ip" => $h["ip"] ?? "", "descr" => $h["descr"] ?? "", "aliases" => $al);
 }
 echo json_encode($out);
 """
@@ -1609,6 +1915,455 @@ if (count($removed) > 0) {{
 }}
 echo json_encode(array("removed" => $removed));
 """
+
+
+def _php_assign(**values: str | None) -> str:
+    """One `$name = <literal>;` line per value, at the top of a body.
+
+    The parameters of a body live in these lines and nowhere else, so the body below them is fixed
+    text and a reader (or the test double) finds each value by name rather than by position.
+    """
+    return "".join(f"${name} = {'null' if value is None else php_str(value)};\n" for name, value in values.items())
+
+
+def php_add_alias(holder_host: str, holder_domain: str, alias_host: str, alias_domain: str, descr: str) -> str:
+    """Add one alias to the one override stored under `holder_host`.`holder_domain`.
+
+    Writes only when exactly one override has that name and the alias is not on it yet. An
+    override with no aliases stores an empty string, so the item list is rebuilt as an array.
+    """
+    reason = f"pfsense.py: add alias {alias_host}.{alias_domain} to {holder_host}.{holder_domain}"
+    return "\n" + _php_assign(pfsense_op="alias_add", holder_host=holder_host, holder_domain=holder_domain,
+                              alias_host=alias_host, alias_domain=alias_domain, descr=descr,
+                              reason=reason) + r"""
+$hosts = config_get_path("unbound/hosts", array());
+$match = array();
+foreach ($hosts as $i => $h) {
+    if (is_array($h) && strtolower($h["host"] ?? "") === $holder_host && strtolower($h["domain"] ?? "") === $holder_domain) { $match[] = $i; }
+}
+if (count($match) != 1) {
+    echo json_encode(array("added" => null, "error" => "the name matches " . count($match) . " host overrides, not 1"));
+    exit;
+}
+$i = $match[0];
+$a = $hosts[$i]["aliases"] ?? "";
+$items = (is_array($a) && is_array($a["item"] ?? null)) ? $a["item"] : array();
+foreach ($items as $it) {
+    if (is_array($it) && strtolower($it["host"] ?? "") === $alias_host && strtolower($it["domain"] ?? "") === $alias_domain) {
+        echo json_encode(array("added" => null, "error" => "that alias already exists on the override"));
+        exit;
+    }
+}
+$items[] = array("host" => $alias_host, "domain" => $alias_domain, "description" => $descr);
+$hosts[$i]["aliases"] = array("item" => array_values($items));
+config_set_path("unbound/hosts", $hosts);
+write_config($reason);
+services_unbound_configure();
+echo json_encode(array("added" => array("host" => $alias_host, "domain" => $alias_domain, "ip" => $hosts[$i]["ip"] ?? "")));
+"""
+
+
+def php_rm_alias(holder_host: str, holder_domain: str, alias_host: str, alias_domain: str) -> str:
+    """Remove one alias from the one override stored under `holder_host`.`holder_domain`.
+
+    The item list is rebuilt without it (never unset by index), and an override left with no
+    aliases gets the empty string the GUI stores.
+    """
+    reason = f"pfsense.py: remove alias {alias_host}.{alias_domain} from {holder_host}.{holder_domain}"
+    return "\n" + _php_assign(pfsense_op="alias_rm", holder_host=holder_host, holder_domain=holder_domain,
+                              alias_host=alias_host, alias_domain=alias_domain, reason=reason) + r"""
+$hosts = config_get_path("unbound/hosts", array());
+$match = array();
+foreach ($hosts as $i => $h) {
+    if (is_array($h) && strtolower($h["host"] ?? "") === $holder_host && strtolower($h["domain"] ?? "") === $holder_domain) { $match[] = $i; }
+}
+$removed = array();
+if (count($match) == 1) {
+    $i = $match[0];
+    $a = $hosts[$i]["aliases"] ?? "";
+    $items = (is_array($a) && is_array($a["item"] ?? null)) ? $a["item"] : array();
+    $kept = array();
+    foreach ($items as $it) {
+        if (is_array($it) && strtolower($it["host"] ?? "") === $alias_host && strtolower($it["domain"] ?? "") === $alias_domain) {
+            $removed[] = array("host" => $it["host"] ?? "", "domain" => $it["domain"] ?? "", "ip" => $hosts[$i]["ip"] ?? "");
+        } else { $kept[] = $it; }
+    }
+    if (count($removed) > 0) {
+        $hosts[$i]["aliases"] = count($kept) > 0 ? array("item" => $kept) : "";
+        config_set_path("unbound/hosts", $hosts);
+        write_config($reason);
+        services_unbound_configure();
+    }
+}
+echo json_encode(array("removed" => $removed));
+"""
+
+
+def php_list_nat() -> str:
+    """Every port forward, and every pass rule that names a destination address.
+
+    A forward's destination is its address, else its network name (`wanip`, an alias), else
+    `any`; the pass rules are listed so a retarget can say which separate rules still name the
+    old target. `disabled` is an empty tag when set, so it is tested by key.
+    """
+    return r"""
+$forwards = array();
+foreach (config_get_path("nat/rule", array()) as $r) {
+    if (!is_array($r)) { continue; }
+    $d = is_array($r["destination"] ?? null) ? $r["destination"] : array();
+    $dest = $d["address"] ?? ($d["network"] ?? (array_key_exists("any", $d) ? "any" : ""));
+    $forwards[] = array("descr" => $r["descr"] ?? "", "interface" => $r["interface"] ?? "",
+                        "protocol" => $r["protocol"] ?? "", "dest" => $dest, "port" => $d["port"] ?? "",
+                        "target" => $r["target"] ?? "", "local_port" => $r["local-port"] ?? "",
+                        "disabled" => array_key_exists("disabled", $r), "linked" => $r["associated-rule-id"] ?? "");
+}
+$passes = array();
+foreach (config_get_path("filter/rule", array()) as $f) {
+    if (!is_array($f) || ($f["type"] ?? "pass") !== "pass") { continue; }
+    $d = is_array($f["destination"] ?? null) ? $f["destination"] : array();
+    if (!isset($d["address"])) { continue; }
+    $passes[] = array("descr" => $f["descr"] ?? "", "interface" => $f["interface"] ?? "",
+                      "address" => $d["address"], "port" => $d["port"] ?? "",
+                      "disabled" => array_key_exists("disabled", $f), "linked" => $f["associated-rule-id"] ?? "");
+}
+echo json_encode(array("forwards" => $forwards, "pass_rules" => $passes));
+"""
+
+
+# What PHP's trim() removes; Python's str.strip() removes more, so a selector would disagree.
+_PHP_TRIM = " \t\n\r\0\x0b"
+
+
+@dataclass(frozen=True)
+class NatSelector:
+    """Which port forwards `nat retarget` acts on: every one matching all the given parts.
+
+    `descr` is compared whole after PHP's trim, `dest` (address or network name) ignoring ASCII
+    case, `port` exactly as stored. The PHP applies the same test, so the box re-selects what was
+    listed rather than trusting a position from the listing.
+    """
+
+    descr: str | None = None
+    dest: str | None = None
+    port: str | None = None
+
+    def matches(self, forward: NatForward) -> bool:
+        return ((self.descr is None or forward.descr.strip(_PHP_TRIM) == self.descr)
+                and (self.dest is None or forward.dest.lower() == self.dest)
+                and (self.port is None or forward.port == self.port))
+
+
+def php_nat_retarget(selector: NatSelector, *, to: str, expect: int) -> str:
+    """Point every selected forward at `to`, refusing unless exactly `expect` of them match.
+
+    A forward with a linked filter rule (associated-rule-id other than empty or `pass`) has that
+    rule's destination moved too, as the GUI does on save. A separate pass rule is left alone:
+    it may serve other forwards, so the caller reports it instead. No reload here: a php script
+    that calls filter_configure_sync() itself can die after write_config(), so the caller runs
+    /etc/rc.filter_configure_sync as its own command.
+    """
+    reason = f"pfsense.py: retarget port forwards to {to}"
+    return "\n" + _php_assign(pfsense_op="nat_retarget", sel_descr=selector.descr, sel_dest=selector.dest,
+                              sel_port=selector.port, to=to, expect=str(expect), reason=reason) + r"""
+$rules = config_get_path("nat/rule", array());
+$match = array();
+foreach ($rules as $i => $r) {
+    if (!is_array($r)) { continue; }
+    $d = is_array($r["destination"] ?? null) ? $r["destination"] : array();
+    $dest = $d["address"] ?? ($d["network"] ?? (array_key_exists("any", $d) ? "any" : ""));
+    if ($sel_descr !== null && trim($r["descr"] ?? "") !== $sel_descr) { continue; }
+    if ($sel_dest !== null && strtolower($dest) !== $sel_dest) { continue; }
+    if ($sel_port !== null && ($d["port"] ?? "") !== $sel_port) { continue; }
+    $match[] = $i;
+}
+if (count($match) != (int)$expect) {
+    echo json_encode(array("retargeted" => array(), "linked" => array(),
+                           "error" => "the selection matches " . count($match) . " port forwards, not " . $expect));
+    exit;
+}
+$retargeted = array();
+$linked_ids = array();
+foreach ($match as $i) {
+    $retargeted[] = array("descr" => $rules[$i]["descr"] ?? "", "from" => $rules[$i]["target"] ?? "", "to" => $to);
+    $aid = $rules[$i]["associated-rule-id"] ?? "";
+    if ($aid !== "" && $aid !== "pass") { $linked_ids[$aid] = true; }
+    $rules[$i]["target"] = $to;
+}
+$filter = config_get_path("filter/rule", array());
+$linked = array();
+foreach ($filter as $j => $f) {
+    $aid = is_array($f) ? ($f["associated-rule-id"] ?? "") : "";
+    if ($aid === "" || !array_key_exists($aid, $linked_ids)) { continue; }
+    $fd = is_array($f["destination"] ?? null) ? $f["destination"] : array();
+    $linked[] = array("descr" => $f["descr"] ?? "", "from" => $fd["address"] ?? ($fd["network"] ?? ""), "to" => $to);
+    $fd["address"] = $to;
+    unset($fd["network"]);
+    $filter[$j]["destination"] = $fd;
+}
+config_set_path("nat/rule", $rules);
+if (count($linked) > 0) { config_set_path("filter/rule", $filter); }
+write_config($reason);
+echo json_encode(array("retargeted" => $retargeted, "linked" => $linked, "error" => null));
+"""
+
+
+def php_list_vips() -> str:
+    """Every virtual IP from config.xml. ifconfig cannot list a proxyarp VIP: choparp holds it."""
+    return r"""
+$out = array();
+foreach (config_get_path("virtualip/vip", array()) as $v) {
+    if (!is_array($v)) { continue; }
+    $out[] = array("mode" => $v["mode"] ?? "", "interface" => $v["interface"] ?? "", "subnet" => $v["subnet"] ?? "",
+                   "bits" => $v["subnet_bits"] ?? "", "descr" => $v["descr"] ?? "");
+}
+echo json_encode($out);
+"""
+
+
+# The refusals of the GUI's deleteVIP() (firewall_virtual_ip.inc, pfSense 2.8.1), in its order:
+# a port forward or outbound NAT mapping on the address, an OpenVPN or IPsec endpoint on it, a
+# gateway reachable only through it, and the IP alias / CARP ties.
+_PHP_VIP_REFUSALS = r"""
+$errors = array();
+foreach (config_get_path("nat/rule", array()) as $rule) {
+    $rd = (is_array($rule) && is_array($rule["destination"] ?? null)) ? $rule["destination"] : array();
+    $da = $rd["address"] ?? "";
+    if ($da !== "" && $da == $vip["subnet"]) { $errors[] = "still referenced by the port forward " . ($rule["descr"] ?? ""); break; }
+}
+foreach (config_get_path("nat/outbound/rule", array()) as $rule) {
+    $ot = is_array($rule) ? ($rule["target"] ?? "") : "";
+    if ($ot !== "" && $ot == $vip["subnet"]) { $errors[] = "still referenced by an outbound NAT mapping"; break; }
+}
+foreach (array("openvpn-server", "openvpn-client") as $ovpn) {
+    foreach (config_get_path("openvpn/" . $ovpn, array()) as $o) {
+        $oa = is_array($o) ? ($o["ipaddr"] ?? "") : "";
+        if ($oa !== "" && $oa == $vip["subnet"]) { $errors[] = "still referenced by an OpenVPN " . substr($ovpn, 8); break; }
+    }
+}
+if (function_exists("ipsec_get_phase1_src")) {
+    foreach (config_get_path("ipsec/phase1", array()) as $ph1) {
+        if (!is_array($ph1) || isset($ph1["disabled"])) { continue; }
+        foreach (explode(",", ipsec_get_phase1_src($ph1)) as $ifip) {
+            if ($ifip == $vip["subnet"]) { $errors[] = "still referenced by IPsec phase 1 " . ($ph1["descr"] ?? ""); break 2; }
+        }
+    }
+}
+$is6 = is_ipaddrv6($vip["subnet"]);
+if ($is6) {
+    $vsub = gen_subnetv6($vip["subnet"], $vip["subnet_bits"]) . "/" . $vip["subnet_bits"];
+    $ifbits = get_interface_subnetv6($vip["interface"]);
+    $ifsub = gen_subnetv6(get_interface_ipv6($vip["interface"]), $ifbits) . "/" . $ifbits;
+} else {
+    $vsub = gen_subnet($vip["subnet"], $vip["subnet_bits"]) . "/" . $vip["subnet_bits"];
+    $ifbits = get_interface_subnet($vip["interface"]);
+    $ifsub = gen_subnet(get_interface_ip($vip["interface"]), $ifbits) . "/" . $ifbits;
+}
+foreach (config_get_path("gateways/gateway_item", array()) as $gw) {
+    if (!is_array($gw) || ($gw["interface"] ?? "") != $vip["interface"]) { continue; }
+    if ($is6 && ($gw["ipprotocol"] ?? "") == "inet") { continue; }
+    if (!$is6 && ($gw["ipprotocol"] ?? "") == "inet6") { continue; }
+    if (ip_in_subnet($gw["gateway"] ?? "", $ifsub) || !ip_in_subnet($gw["gateway"] ?? "", $vsub)) { continue; }
+    $refs = 0;
+    foreach ($a_vip as $rv) {
+        if (!is_array($rv) || ($rv["interface"] ?? "") != $gw["interface"]) { continue; }
+        if (is_ipaddrv4($rv["subnet"] ?? "") && ($gw["ipprotocol"] ?? "") == "inet6") { continue; }
+        if (is_ipaddrv6($rv["subnet"] ?? "") && ($gw["ipprotocol"] ?? "") == "inet") { continue; }
+        if (ip_in_subnet($gw["gateway"], gen_subnet($rv["subnet"], $rv["subnet_bits"]) . "/" . $rv["subnet_bits"])) { $refs++; }
+    }
+    if ($refs <= 1) { $errors[] = "required to reach the gateway " . ($gw["name"] ?? ""); break; }
+}
+if (($vip["mode"] ?? "") == "ipalias") {
+    $found_carp = false;
+    $found_other = false;
+    foreach ($a_vip as $n => $ov) {
+        if ($n == $id || !is_array($ov)) { continue; }
+        if (($ov["interface"] ?? "") == $vip["interface"] && ip_in_subnet($ov["subnet"] ?? "", $vsub)) {
+            if (($ov["mode"] ?? "") == "carp") { $found_carp = true; }
+            elseif (($ov["mode"] ?? "") == "ipalias") { $found_other = true; }
+        }
+    }
+    if ($found_carp && !$found_other && $vsub != $ifsub) { $errors[] = "still needed by a CARP VIP in its subnet"; }
+} elseif (($vip["mode"] ?? "") == "carp") {
+    foreach ($a_vip as $ov) {
+        if (is_array($ov) && ($ov["interface"] ?? "") == "_vip" . ($vip["uniqid"] ?? "") && ($ov["mode"] ?? "") == "ipalias") {
+            $errors[] = "still referenced by the IP alias " . ($ov["descr"] ?? "");
+        }
+    }
+}
+"""
+
+_PHP_VIP_WRITE = r"""
+if (count($errors) == 0 && $apply === "1") {
+    config_del_path("virtualip/vip/" . $id);
+    if (count(config_get_path("virtualip/vip", array())) == 0) { config_del_path("virtualip/vip"); }
+    write_config($reason);
+    if (($vip["mode"] ?? "") !== "proxyarp") { ob_start(); interface_vip_bring_down($vip); ob_end_clean(); }
+    $removed = true;
+}
+"""
+
+
+def php_vip_rm(address: str, interface: str, *, apply: bool) -> str:
+    """Check, and with `apply` remove, the one VIP stored with this address (and interface).
+
+    Mirrors the GUI's deleteVIP(): the same refusals, config_del_path, write_config, and for a
+    non-proxyarp VIP interface_vip_bring_down(). A proxyarp VIP is left to the caller, which runs
+    interface_proxyarp_configure() detached because it restarts choparp, and then reloads the
+    filter as its own command. Without `apply` the body holds no write at all.
+    """
+    reason = f"pfsense.py: remove virtual IP {address}"
+    return "\n" + _php_assign(pfsense_op="vip_rm", addr=address, iface=interface, apply="1" if apply else "0",
+                              reason=reason) + r"""
+require_once("interfaces.inc");
+if (file_exists("/etc/inc/ipsec.inc")) { require_once("ipsec.inc"); }
+$a_vip = config_get_path("virtualip/vip", array());
+$ids = array();
+foreach ($a_vip as $n => $v) {
+    if (is_array($v) && ($v["subnet"] ?? "") === $addr && ($iface === "" || ($v["interface"] ?? "") === $iface)) { $ids[] = $n; }
+}
+if (count($ids) != 1) {
+    echo json_encode(array("vip" => null, "errors" => array("the address matches " . count($ids) . " virtual IPs, not 1"),
+                           "removed" => false, "real_if" => "", "remaining_proxyarp" => array()));
+    exit;
+}
+$id = $ids[0];
+$vip = $a_vip[$id];
+""" + _PHP_VIP_REFUSALS + r"""
+$viface = ($vip["interface"] ?? "") !== "" ? $vip["interface"] : "wan";
+$remaining = array();
+foreach ($a_vip as $n => $ov) {
+    if ($n == $id || !is_array($ov) || ($ov["mode"] ?? "") !== "proxyarp") { continue; }
+    $oi = ($ov["interface"] ?? "") !== "" ? $ov["interface"] : "wan";
+    if ($oi === $viface) { $remaining[] = ($ov["subnet"] ?? "") . "/" . ($ov["subnet_bits"] ?? ""); }
+}
+$removed = false;
+""" + (_PHP_VIP_WRITE if apply else "") + r"""
+echo json_encode(array("vip" => array("mode" => $vip["mode"] ?? "", "interface" => $vip["interface"] ?? "",
+                                      "subnet" => $vip["subnet"] ?? "", "bits" => $vip["subnet_bits"] ?? "",
+                                      "descr" => $vip["descr"] ?? ""),
+                       "errors" => $errors, "removed" => $removed, "real_if" => get_real_interface($viface),
+                       "remaining_proxyarp" => $remaining));
+"""
+
+
+_IFACE_NAME_RX = re.compile(r"[A-Za-z0-9_]+")
+PROXYARP_RECONFIGURE_PREFIX = "f=$(mktemp /tmp/pfsense-proxyarp-"
+PROXYARP_IFACE_RX = re.compile(r"/tmp/pfsense-proxyarp-([A-Za-z0-9_]+)\.XXXXXX")
+
+
+def proxyarp_reconfigure_command(interface: str) -> str:
+    """Run interface_proxyarp_configure() detached, wait for it, then print the choparp lines.
+
+    It kills and restarts choparp, and a daemon started from an ssh session has been seen to die
+    with the session, so the php runs under `daemon -f` from a temp file fed on stdin. The wait
+    is bounded (30 s); the choparp lines printed afterwards are what the caller checks.
+    """
+    if not _IFACE_NAME_RX.fullmatch(interface):
+        raise PfsenseError(f"{interface!r} is not a pfSense interface name")
+    return (f"{PROXYARP_RECONFIGURE_PREFIX}{interface}.XXXXXX) && cat > \"$f\" && "
+            "daemon -f -p \"$f.pid\" -o \"$f.log\" php -f \"$f\" && sleep 1 && i=0 && "
+            "while [ $i -lt 30 ] && pgrep -F \"$f.pid\" >/dev/null 2>&1; do sleep 1; i=$((i+1)); done; "
+            "rm -f \"$f\" \"$f.pid\"; ps -axwwo command | grep '[c]hoparp' || true")
+
+
+def php_proxyarp_configure(interface: str) -> str:
+    """The script the detached run executes; `interface` is checked by proxyarp_reconfigure_command."""
+    return ('<?php\nrequire_once("config.inc");\nrequire_once("interfaces.inc");\n'
+            f'interface_proxyarp_configure("{interface}");\n')
+
+
+def _network_of(text: str) -> Network:
+    """`a.b.c.d/nn` (or `a.b.c.d/` and a bare address, both a host route) as a network."""
+    address, _, bits = text.strip().partition("/")
+    parsed = ipaddress.ip_address(address)
+    return ipaddress.ip_network(f"{parsed}/{bits.strip() or parsed.max_prefixlen}", strict=False)
+
+
+def choparp_networks(ps_text: str, device: str) -> set[Network]:
+    """The networks the choparp for `device` answers for, from `ps` command lines.
+
+    choparp takes `<device> auto <net>...`; a device with no proxyarp VIP left has no choparp
+    at all, which reads as the empty set.
+    """
+    found: set[Network] = set()
+    for line in ps_text.split("\n"):
+        tokens = line.split()
+        if "auto" not in tokens:
+            continue
+        at = tokens.index("auto")
+        if at == 0 or tokens[at - 1] != device:
+            continue
+        for token in tokens[at + 1:]:
+            try:
+                found.add(_network_of(token))
+            except ValueError:
+                continue
+    return found
+
+
+def php_list_snort_suppress() -> str:
+    """Every Snort suppress list, its decoded text, and the enabled interfaces that use it."""
+    return r"""
+$rules = config_get_path("installedpackages/snortglobal/rule", array());
+$lists = array();
+foreach (config_get_path("installedpackages/snortglobal/suppress/item", array()) as $it) {
+    if (!is_array($it)) { continue; }
+    $name = $it["name"] ?? "";
+    $users = array();
+    foreach ($rules as $r) {
+        if (is_array($r) && ($r["enable"] ?? "") === "on" && ($r["suppresslistname"] ?? "") === $name) { $users[] = $r["interface"] ?? ""; }
+    }
+    $lists[] = array("name" => $name, "text" => (string)base64_decode($it["suppresspassthru"] ?? ""), "interfaces" => $users);
+}
+echo json_encode($lists, JSON_INVALID_UTF8_SUBSTITUTE);
+"""
+
+
+def php_snort_suppress(list_name: str, lines: tuple[str, ...]) -> str:
+    """Append each of `lines` not already in the suppress list, then resync and reload Snort.
+
+    The list is stored base64-encoded in suppresspassthru. sync_snort_package_config() rewrites
+    the files, and snort_reload_config() makes each enabled interface that uses the list read
+    them; their output is swallowed so it cannot corrupt the JSON reply.
+    """
+    reason = f"pfsense.py: suppress in {list_name}"
+    return ("\n" + _php_assign(pfsense_op="snort_suppress", list_name=list_name, reason=reason)
+            + "$lines = array(" + ", ".join(php_str(line) for line in lines) + ");\n" + r"""
+require_once("/usr/local/pkg/snort/snort.inc");
+$items = config_get_path("installedpackages/snortglobal/suppress/item", array());
+$ids = array();
+foreach ($items as $i => $it) {
+    if (is_array($it) && ($it["name"] ?? "") === $list_name) { $ids[] = $i; }
+}
+if (count($ids) != 1) {
+    echo json_encode(array("added" => array(), "reloaded" => array(),
+                           "error" => "the name matches " . count($ids) . " suppress lists, not 1"));
+    exit;
+}
+$id = $ids[0];
+$text = (string)base64_decode($items[$id]["suppresspassthru"] ?? "");
+$have = array();
+foreach (explode("\n", $text) as $l) { $have[trim($l)] = true; }
+$added = array();
+foreach ($lines as $l) { if (!isset($have[$l])) { $added[] = $l; } }
+$reloaded = array();
+if (count($added) > 0) {
+    if ($text !== "" && substr($text, -1) !== "\n") { $text .= "\n"; }
+    $text .= "# added by pfsense.py snort suppress\n" . implode("\n", $added) . "\n";
+    config_set_path("installedpackages/snortglobal/suppress/item/" . $id . "/suppresspassthru", base64_encode($text));
+    write_config($reason);
+    ob_start();
+    sync_snort_package_config();
+    foreach (config_get_path("installedpackages/snortglobal/rule", array()) as $r) {
+        if (is_array($r) && ($r["enable"] ?? "") === "on" && ($r["suppresslistname"] ?? "") === $list_name) {
+            snort_reload_config($r);
+            $reloaded[] = $r["interface"] ?? "";
+        }
+    }
+    ob_end_clean();
+}
+echo json_encode(array("added" => $added, "reloaded" => $reloaded, "error" => null));
+""")
 
 
 # ---- output -------------------------------------------------------------------------------------
@@ -1700,7 +2455,8 @@ class ParsedArgs:
 
     def command(self) -> str:
         """The verb as the envelope names it: `info`, `dhcp add`, `table del`."""
-        return " ".join(part for part in [self.text("cmd"), self.optional_text("action")] if part)
+        parts = [self.text("cmd"), self.optional_text("action"), self.optional_text("alias_action")]
+        return " ".join(part for part in parts if part)
 
     def handler(self) -> Handler:
         value = self._value("verb")
@@ -1893,6 +2649,62 @@ class SnortFixstepsArgs:
     @classmethod
     def read(cls, parsed: ParsedArgs) -> SnortFixstepsArgs:
         return cls(sid=parsed.text("sid"), cidr=parsed.optional_text("cidr"))
+
+
+@dataclass(frozen=True)
+class DnsAliasAddArgs:
+    name: str
+    alias: str
+    descr: str
+
+    @classmethod
+    def read(cls, parsed: ParsedArgs) -> DnsAliasAddArgs:
+        return cls(name=parsed.text("name"), alias=parsed.text("alias"), descr=parsed.text("descr"))
+
+
+@dataclass(frozen=True)
+class DnsAliasRmArgs:
+    alias: str
+    name: str | None
+
+    @classmethod
+    def read(cls, parsed: ParsedArgs) -> DnsAliasRmArgs:
+        return cls(alias=parsed.text("alias"), name=parsed.optional_text("name"))
+
+
+@dataclass(frozen=True)
+class NatRetargetArgs:
+    descr: str | None
+    dest: str | None
+    port: str | None
+    to: str
+    expect: int
+
+    @classmethod
+    def read(cls, parsed: ParsedArgs) -> NatRetargetArgs:
+        return cls(descr=parsed.optional_text("descr"), dest=parsed.optional_text("dest"),
+                   port=parsed.optional_text("port"), to=parsed.text("to"), expect=parsed.number("expect"))
+
+
+@dataclass(frozen=True)
+class VipRmArgs:
+    address: str
+    interface: str | None
+
+    @classmethod
+    def read(cls, parsed: ParsedArgs) -> VipRmArgs:
+        return cls(address=parsed.text("address"), interface=parsed.optional_text("interface"))
+
+
+@dataclass(frozen=True)
+class SnortSuppressArgs:
+    sid: str
+    list: str | None
+    ip: str | None
+
+    @classmethod
+    def read(cls, parsed: ParsedArgs) -> SnortSuppressArgs:
+        return cls(sid=parsed.text("sid"), list=parsed.optional_text("list"), ip=parsed.optional_text("ip"))
 
 
 class Handler(ABC):
@@ -2350,8 +3162,12 @@ def cmd_dhcp_rm_static_arp(common: CommonOptions, args: MacArgs) -> int:
 def cmd_dns_list(common: CommonOptions, args: NoArgs) -> int:
     target = _target_from_options(common)
     overrides = run_php(target, php_list_overrides(), parse=Override.list_from_json, run=common.run)
-    lines = [f"  {o.fqdn:<44} -> {o.ip}" for o in overrides]
-    lines.append(f"  ({len(overrides)} host overrides)")
+    lines: list[str] = []
+    for o in overrides:
+        lines.append(f"  {o.fqdn:<44} -> {o.ip}")
+        lines += [f"  {a.fqdn:<44} -> {o.ip}  (alias of {o.fqdn})" for a in o.aliases]
+    alias_count = sum(len(o.aliases) for o in overrides)
+    lines.append(f"  ({len(overrides)} host overrides" + (f", {alias_count} aliases)" if alias_count else ")"))
     _emit(Envelope(command="dns list", data=[o.to_json() for o in overrides], ok=True), common.json,
           "\n".join(lines))
     return 0
@@ -2477,6 +3293,77 @@ def cmd_dns_rm(common: CommonOptions, args: DnsRmArgs) -> int:
     _emit(Envelope(command="dns rm", data=result.to_json(), ok=True), common.json,
           f"  removed {len(removed)} override(s) for {host}.{domain}; "
           f"unbound restarted and answers {probe_name}")
+    return 0
+
+
+def _name_taken(overrides: Sequence[Override], fqdn: str) -> Override | None:
+    """The override that already answers for `fqdn`, as its own name or as an alias."""
+    wanted = fqdn.lower()
+    return next((o for o in overrides if wanted in (n.lower() for n in o.names)), None)
+
+
+def cmd_dns_alias_add(common: CommonOptions, args: DnsAliasAddArgs) -> int:
+    target = _target_from_options(common)
+    alias_host, alias_domain = _split_name(args.alias)
+    alias = f"{alias_host}.{alias_domain}"
+    overrides = run_php(target, php_list_overrides(), parse=Override.list_from_json, run=common.run)
+    holder = select_one(overrides, args.name.strip().strip("."), key=lambda o: o.fqdn, field="fqdn",
+                        what="host override")
+    taken = _name_taken(overrides, alias)
+    if taken is not None:
+        raise PfsenseError(f"{alias} is already answered by the override {taken.fqdn} -> {taken.ip}")
+    if not common.apply:
+        _emit(Envelope(command="dns alias add",
+                       data={"would_add": {"alias": alias, "to": holder.to_json(with_fqdn=True)}},
+                       ok=True, skipped=["--apply not given"]),
+              common.json, f"  DRY RUN: would make {alias} an alias of {holder.fqdn} -> {holder.ip}.  "
+                           "Re-run with --apply.")
+        return 0
+    _guard_mutation(common, target, f"adding the alias {alias} to {holder.fqdn}")
+    result = run_php(target, php_add_alias(holder.host.lower(), holder.domain.lower(), alias_host, alias_domain,
+                                           args.descr), parse=OverrideAdded.from_json, run=common.run)
+    if result.error:
+        raise PfsenseError(result.error)
+    result = replace(result, unbound=restart_and_verify_unbound(
+        target, name=alias, ip=holder.ip, run=common.run, change=f"the alias {alias} of {holder.fqdn}"))
+    _emit(Envelope(command="dns alias add", data=result.to_json(), ok=True), common.json,
+          f"  added {alias} as an alias of {holder.fqdn} -> {holder.ip}; unbound restarted and answers it")
+    return 0
+
+
+def cmd_dns_alias_rm(common: CommonOptions, args: DnsAliasRmArgs) -> int:
+    target = _target_from_options(common)
+    host, domain = _split_name(args.alias)
+    alias = f"{host}.{domain}"
+    overrides = run_php(target, php_list_overrides(), parse=Override.list_from_json, run=common.run)
+    holders = [(o, a) for o in overrides for a in o.aliases if a.fqdn.lower() == alias
+               and (args.name is None or o.fqdn.lower() == args.name.strip().strip(".").lower())]
+    if not holders:
+        raise PfsenseError(f"no host override carries the alias {alias}")
+    if len(holders) > 1:
+        raise PfsenseError(f"{len(holders)} host overrides carry the alias {alias} "
+                           f"({', '.join(o.fqdn for o, _ in holders)}); name one with --name")
+    holder, entry = holders[0]
+    note = (f"If {alias} is another host's own name, that host now needs its own override "
+            f"(dns add): {holder.fqdn} no longer answers for it.")
+    if not common.apply:
+        _emit(Envelope(command="dns alias rm",
+                       data={"would_remove": {"alias": alias, "from": holder.to_json(with_fqdn=True)}},
+                       ok=True, skipped=["--apply not given"]),
+              common.json, f"  DRY RUN: would remove the alias {alias} from {holder.fqdn} -> {holder.ip}.  "
+                           f"Re-run with --apply.\n  {note}")
+        return 0
+    _guard_mutation(common, target, f"removing the alias {alias} from {holder.fqdn}")
+    result = run_php(target, php_rm_alias(holder.host.lower(), holder.domain.lower(), entry.host.lower(),
+                                          entry.domain.lower()), parse=OverrideRemoved.from_json, run=common.run)
+    _require_effect(result.removed, f"the alias {alias} matched, but removing it removed nothing (it changed "
+                                    "since it was listed); config.xml was not written")
+    probe_name, probe_ip = (holder.fqdn, holder.ip) if holder.ip else ("localhost.", "127.0.0.1")
+    result = replace(result, unbound=restart_and_verify_unbound(
+        target, name=probe_name, ip=probe_ip, run=common.run,
+        change=f"the removal of the alias {alias} from {holder.fqdn}"))
+    _emit(Envelope(command="dns alias rm", data=result.to_json(), ok=True), common.json,
+          f"  removed the alias {alias} from {holder.fqdn}; unbound restarted and answers {probe_name}\n  {note}")
     return 0
 
 
@@ -2994,6 +3881,299 @@ def cmd_snort_fixsteps(common: CommonOptions, args: SnortFixstepsArgs) -> int:
     return 0
 
 
+# ---- nat, vip and snort suppress: the edits a cutover or a retirement needs ---------------------
+FILTER_RELOAD = "/etc/rc.filter_configure_sync"
+
+
+def _reload_filter(target: Target, *, run: Runner, change: str) -> None:
+    """Reload the ruleset as its own command, after the write (never inside the write's php)."""
+    rc, out, err = run_remote(target, FILTER_RELOAD, run=run, timeout=max(target.timeout, 120))
+    if rc != 0:
+        raise PfsenseError(f"{change} was written to config.xml, but `{FILTER_RELOAD}` exited {rc}: "
+                           f"{(err or out).strip()[:200]}; run it again on the firewall")
+
+
+def cmd_nat_list(common: CommonOptions, args: NoArgs) -> int:
+    target = _target_from_options(common)
+    listing = run_php(target, php_list_nat(), parse=NatListing.from_json, run=common.run)
+    lines = [f"  {f.dest}:{f.port} -> {f.target}:{f.local_port}  {f.protocol} on {f.interface}  {f.descr}"
+             + ("  (disabled)" if f.disabled else "") for f in listing.forwards]
+    lines.append(f"  ({len(listing.forwards)} port forwards)")
+    _emit(Envelope(command="nat list", data=[f.to_json() for f in listing.forwards], ok=True), common.json,
+          "\n".join(lines))
+    return 0
+
+
+def _nat_selector(args: NatRetargetArgs) -> NatSelector:
+    if args.descr is None and args.dest is None and args.port is None:
+        raise PfsenseError("give at least one of --descr, --dest, --port to select the port forwards")
+    if args.expect < 1:
+        raise PfsenseError("--expect must be 1 or more")
+    return NatSelector(descr=None if args.descr is None else args.descr.strip(_PHP_TRIM),
+                       dest=None if args.dest is None else args.dest.strip().lower(),
+                       port=None if args.port is None else args.port.strip())
+
+
+@dataclass(frozen=True)
+class PassRuleReport:
+    """The separate pass rules around a retarget: which still name an old target, which name the
+    new one, and a warning per forward that no enabled rule passes to the new target."""
+
+    old_target: tuple[PassRule, ...]
+    new_target: tuple[PassRule, ...]
+    warnings: tuple[str, ...]
+
+    def to_json(self) -> dict[str, object]:
+        return {"old_target": [r.to_json() for r in self.old_target],
+                "new_target": [r.to_json() for r in self.new_target]}
+
+
+def pass_rule_report(listing: NatListing, matched: Sequence[NatForward], to: str) -> PassRuleReport:
+    """Report the pass rules a retarget does not touch.
+
+    Only an enabled forward with no linked rule depends on a separate pass rule: a linked rule
+    moves with the forward, and a pass-through forward needs none. A separate rule is reported,
+    never changed, because it may pass traffic for other forwards too.
+    """
+    old: list[PassRule] = []
+    new: list[PassRule] = []
+    warnings: list[str] = []
+    for forward in matched:
+        if forward.disabled or forward.linked != "":
+            continue
+        same_if = [r for r in listing.pass_rules if not r.disabled and r.interface == forward.interface]
+        old += [r for r in same_if if r.linked == "" and r.address == forward.target and r not in old]
+        hits = [r for r in same_if if r.address == to]
+        new += [r for r in hits if r not in new]
+        if not hits:
+            warnings.append(f"no enabled pass rule on {forward.interface} names {to}: traffic of the forward "
+                            f"{forward.descr!r} is blocked there unless a rule passes it another way "
+                            "(an alias, a network, any)")
+    return PassRuleReport(old_target=tuple(old), new_target=tuple(new), warnings=tuple(warnings))
+
+
+def _pass_rule_lines(report: PassRuleReport, to: str) -> list[str]:
+    lines = [f"  separate pass rule still naming the old target: {r.descr!r} ({r.address}:{r.port} on "
+             f"{r.interface})" for r in report.old_target]
+    lines += [f"  pass rule naming {to}: {r.descr!r} ({r.address}:{r.port} on {r.interface})"
+              for r in report.new_target]
+    return lines + [f"  WARNING: {w}" for w in report.warnings]
+
+
+def _rdr_to(nat_text: str, address: str) -> bool:
+    """Whether the live NAT ruleset (pfctl -sn) redirects anything to `address`."""
+    return re.search(rf"->\s*{re.escape(address)}(?:\s|$)", nat_text, re.MULTILINE) is not None
+
+
+def cmd_nat_retarget(common: CommonOptions, args: NatRetargetArgs) -> int:
+    selector = _nat_selector(args)
+    to = str(ipaddress.ip_address(args.to.strip()))
+    target = _target_from_options(common)
+    listing = run_php(target, php_list_nat(), parse=NatListing.from_json, run=common.run)
+    matched = [f for f in listing.forwards if selector.matches(f)]
+    if len(matched) != args.expect:
+        named = "; ".join(f"{f.descr!r} {f.dest}:{f.port} -> {f.target}" for f in matched)
+        raise PfsenseError(f"the selection matches {len(matched)} port forwards, not {args.expect}"
+                           + (f": {named}" if named else "") + "; narrow it or pass --expect")
+    if all(f.target == to for f in matched):
+        _emit(Envelope(command="nat retarget", data={"forwards": [f.to_json() for f in matched]}, ok=True,
+                       skipped=[f"every selected forward already targets {to}"]),
+              common.json, f"  every selected forward already targets {to}; nothing to do.")
+        return 0
+    report = pass_rule_report(listing, matched, to)
+    changes = [f"  {f.descr!r} {f.dest}:{f.port}: {f.target} -> {to}" for f in matched]
+    if not common.apply:
+        _emit(Envelope(command="nat retarget",
+                       data={"would_retarget": [f.to_json() for f in matched], "to": to,
+                             "pass_rules": report.to_json(), "warnings": list(report.warnings)},
+                       ok=True, skipped=["--apply not given"]),
+              common.json, "\n".join(["  DRY RUN: would retarget:", *changes, *_pass_rule_lines(report, to),
+                                      "  Re-run with --apply."]))
+        return 0
+    _guard_mutation(common, target, f"retargeting {len(matched)} port forward(s) to {to}")
+    result = run_php(target, php_nat_retarget(selector, to=to, expect=args.expect),
+                     parse=NatRetargeted.from_json, run=common.run)
+    if result.error:
+        raise PfsenseError(f"{result.error}; config.xml was not written")
+    _require_effect(result.retargeted, "the port forwards matched, but retargeting them changed nothing; "
+                                       "config.xml was not written")
+    _reload_filter(target, run=common.run, change=f"the retarget to {to}")
+    rc, nat_text, err = run_remote(target, "pfctl -sn", run=common.run)
+    if any(not f.disabled for f in matched) and (rc != 0 or not _rdr_to(nat_text, to)):
+        raise PfsenseError(f"the retarget to {to} was written to config.xml, but after `{FILTER_RELOAD}` "
+                           f"pfctl -sn shows no rdr to {to} (exit {rc}: {err.strip()[:120]}); run the reload "
+                           "again and read `rules --nat`")
+    data = result.to_json() | {"pass_rules": report.to_json(), "warnings": list(report.warnings)}
+    lines = [f"  retargeted {c.descr!r}: {c.old} -> {c.new}" for c in result.retargeted]
+    lines += [f"  linked rule {c.descr!r}: {c.old} -> {c.new}" for c in result.linked]
+    lines += [f"  filter reloaded; pfctl -sn redirects to {to}", *_pass_rule_lines(report, to)]
+    _emit(Envelope(command="nat retarget", data=data, ok=True), common.json, "\n".join(lines))
+    return 0
+
+
+def cmd_vip_list(common: CommonOptions, args: NoArgs) -> int:
+    target = _target_from_options(common)
+    vips = run_php(target, php_list_vips(), parse=Vip.list_from_json, run=common.run)
+    lines = [f"  {v.mode:<9} {v.interface:<8} {v.subnet}/{v.bits:<4} {v.descr}" for v in vips]
+    lines.append(f"  ({len(vips)} virtual IPs)")
+    _emit(Envelope(command="vip list", data=[v.to_json() for v in vips], ok=True), common.json, "\n".join(lines))
+    return 0
+
+
+def _same_address(stored: str, wanted: IPAddress) -> bool:
+    try:
+        return ipaddress.ip_address(stored.strip()) == wanted
+    except ValueError:
+        return False
+
+
+def _check_vip_removal(target: Target, vip: Vip, *, run: Runner, apply: bool) -> VipRemoval:
+    removal = run_php(target, php_vip_rm(vip.subnet, vip.interface, apply=apply), parse=VipRemoval.from_json,
+                      run=run)
+    if removal.errors:
+        raise PfsenseError(f"pfSense refuses to remove the virtual IP {vip.subnet}: "
+                           f"{'; '.join(removal.errors)}; config.xml was not written")
+    return removal
+
+
+def _verify_proxyarp(choparp_text: str, removal: VipRemoval, vip: Vip) -> None:
+    held = choparp_networks(choparp_text, removal.real_if)
+    gone = vip.network
+    if gone in held:
+        raise PfsenseError(f"the virtual IP {vip.subnet} was removed from config.xml, but choparp on "
+                           f"{removal.real_if} still answers for {gone}; look at the reconfigure log "
+                           "/tmp/pfsense-proxyarp-*.log on the firewall")
+    lost = [r for r in removal.remaining_proxyarp if _network_of(r) not in held]
+    if lost:
+        raise PfsenseError(f"the virtual IP {vip.subnet} was removed from config.xml, but choparp on "
+                           f"{removal.real_if} no longer answers for {', '.join(lost)}; run the proxyarp "
+                           "reconfigure again (Firewall > Virtual IPs > Apply)")
+
+
+def cmd_vip_rm(common: CommonOptions, args: VipRmArgs) -> int:
+    wanted = ipaddress.ip_address(args.address.strip())
+    target = _target_from_options(common)
+    vips = run_php(target, php_list_vips(), parse=Vip.list_from_json, run=common.run)
+    hits = [v for v in vips if _same_address(v.subnet, wanted)
+            and (args.interface is None or v.interface == args.interface)]
+    if not hits:
+        raise PfsenseError(f"no virtual IP holds {wanted}")
+    if len(hits) > 1:
+        raise PfsenseError(f"{len(hits)} virtual IPs hold {wanted} (on {', '.join(v.interface for v in hits)}); "
+                           "name one with --interface")
+    vip = hits[0]
+    _check_vip_removal(target, vip, run=common.run, apply=False)
+    if not common.apply:
+        _emit(Envelope(command="vip rm", data={"would_remove": vip.to_json()}, ok=True,
+                       skipped=["--apply not given"]),
+              common.json, f"  DRY RUN: would remove the {vip.mode} virtual IP {vip.subnet}/{vip.bits} on "
+                           f"{vip.interface} ({vip.descr}).  Re-run with --apply.")
+        return 0
+    _guard_mutation(common, target, f"removing the virtual IP {vip.subnet}")
+    removal = _check_vip_removal(target, vip, run=common.run, apply=True)
+    if not removal.removed:
+        raise PfsenseError(f"the virtual IP {vip.subnet} matched, but removing it removed nothing; "
+                           "config.xml was not written")
+    choparp_text = ""
+    if vip.mode == "proxyarp":
+        interface = vip.interface or "wan"
+        _, choparp_text, _ = run_remote(target, proxyarp_reconfigure_command(interface), run=common.run,
+                                        stdin_text=php_proxyarp_configure(interface),
+                                        timeout=max(target.timeout, 60))
+    _reload_filter(target, run=common.run, change=f"the removal of the virtual IP {vip.subnet}")
+    if vip.mode == "proxyarp":
+        _verify_proxyarp(choparp_text, removal, vip)
+        where = f"choparp on {removal.real_if} no longer answers for it"
+    else:
+        _, shown, _ = run_remote(target, f"ifconfig {shlex.quote(removal.real_if)}", run=common.run)
+        if re.search(rf"\binet6?\s+{re.escape(str(wanted))}(?:%\S+)?\s", shown):
+            raise PfsenseError(f"the virtual IP {vip.subnet} was removed from config.xml, but "
+                               f"{removal.real_if} still carries it")
+        where = f"{removal.real_if} no longer carries it"
+    _emit(Envelope(command="vip rm", data=removal.to_json(), ok=True), common.json,
+          f"  removed the {vip.mode} virtual IP {vip.subnet}/{vip.bits} ({vip.descr}); filter reloaded; {where}")
+    return 0
+
+
+def _suppress_lines(sig: SignatureId, network: Network | None) -> tuple[str, ...]:
+    """The suppress statements to write: the plain one, or the by_src and by_dst pair for a range."""
+    base = f"suppress gen_id {sig.gid}, sig_id {sig.sid}"
+    if network is None:
+        return (base,)
+    return (f"{base}, track by_src, ip {network}", f"{base}, track by_dst, ip {network}")
+
+
+def _choose_suppress_list(lists: Sequence[SuppressList], name: str | None) -> SuppressList:
+    if name is not None:
+        return select_one(lists, name, key=lambda item: item.name, field="name", what="suppress list")
+    if len(lists) == 1:
+        return lists[0]
+    if not lists:
+        raise PfsenseError("no Snort suppress list exists; create one in Services > Snort > Suppress")
+    raise PfsenseError(f"{len(lists)} suppress lists exist ({', '.join(item.name for item in lists)}); "
+                       "name one with --list")
+
+
+def _live_suppression(target: Target, sig: SignatureId, network: Network | None, *, run: Runner) -> str:
+    """The running instance's dir, once its suppress file shows the rule suppressed as written."""
+    rc, ps_out, _ = run_remote(target, "ps auxww", run=run)
+    instance = instance_dir_from_ps(ps_out) if rc == 0 else None
+    if not instance:
+        raise PfsenseError(f"the suppression was written to config.xml, but snort does not appear to be "
+                           f"running on {target.host}, so the live files could not be checked")
+    _, supp, _ = run_remote(target, f"cat {instance}/supp* 2>/dev/null", run=run)
+    targets = [] if network is None else [(str(network), network)]
+    suppressed, _, _ = _scope_verdict(suppress_scopes(supp, sig), targets)
+    if not suppressed:
+        raise PfsenseError(f"the suppression was written to config.xml, but the live instance {instance} "
+                           f"does not suppress {sig.label} yet; resync Snort and run "
+                           f"`pfsense.py snort verify --sid {sig.label}`")
+    return instance
+
+
+def cmd_snort_suppress(common: CommonOptions, args: SnortSuppressArgs) -> int:
+    sig = parse_sid_spec(args.sid)
+    if sig.gid_assumed:
+        raise PfsenseError(f"--sid {args.sid} gives no generator; a suppression is written as GID:SID, so run "
+                           "`pfsense.py snort why <blocked ip>` for the GID:SID that fired")
+    network = None if args.ip is None else ipaddress.ip_network(args.ip.strip(), strict=False)
+    lines = _suppress_lines(sig, network)
+    target = _target_from_options(common)
+    lists = run_php(target, php_list_snort_suppress(), parse=SuppressList.list_from_json, run=common.run)
+    chosen = _choose_suppress_list(lists, args.list)
+    if not chosen.interfaces:
+        raise PfsenseError(f"no enabled Snort interface uses the suppress list {chosen.name}, so a line there "
+                           "suppresses nothing; pick the list the interface names (--list)")
+    missing = tuple(line for line in lines if not chosen.holds(line))
+    if not missing:
+        _emit(Envelope(command="snort suppress", data={"list": chosen.name, "lines": list(lines)}, ok=True,
+                       skipped=["already in the list"]),
+              common.json, f"  {chosen.name} already holds: " + "; ".join(lines))
+        return 0
+    used_by = ", ".join(chosen.interfaces)
+    if not common.apply:
+        _emit(Envelope(command="snort suppress",
+                       data={"would_add": list(missing), "list": chosen.name, "interfaces": list(chosen.interfaces)},
+                       ok=True, skipped=["--apply not given"]),
+              common.json, "\n".join([f"  DRY RUN: would add to {chosen.name} (used by {used_by}):",
+                                      *(f"    {line}" for line in missing), "  Re-run with --apply."]))
+        return 0
+    _guard_mutation(common, target, f"suppressing {sig.label} in {chosen.name}")
+    result = run_php(target, php_snort_suppress(chosen.name, missing), parse=SuppressWritten.from_json,
+                     run=common.run)
+    if result.error:
+        raise PfsenseError(f"{result.error}; config.xml was not written")
+    _require_effect(result.added, f"the list {chosen.name} lacked the line when listed, but the write added "
+                                  "nothing (it changed since); config.xml was not written")
+    instance = _live_suppression(target, sig, network, run=common.run)
+    data = result.to_json() | {"list": chosen.name, "instance_dir": instance}
+    _emit(Envelope(command="snort suppress", data=data, ok=True), common.json,
+          "\n".join([f"  added to {chosen.name}:", *(f"    {line}" for line in result.added),
+                     f"  reloaded: {', '.join(result.reloaded) or 'none'}; the live instance {instance} "
+                     f"suppresses {sig.label}"]))
+    return 0
+
+
 def _read_or_raise(target: Target, command: str, *, run: Runner) -> str:
     """Stdout of a read the audit depends on, or a typed error.
 
@@ -3146,6 +4326,38 @@ def build_parser() -> argparse.ArgumentParser:
     p = dns.add_parser("rm", parents=[mut], help="remove one host override, selected by name")
     p.add_argument("--name", required=True)
     p.set_defaults(verb=Verb(read=DnsRmArgs.read, func=cmd_dns_rm))
+    alias = dns.add_parser("alias", help="the extra names an override answers for").add_subparsers(
+        dest="alias_action", required=True)
+    p = alias.add_parser("add", parents=[mut], help="add an alias to one host override")
+    p.add_argument("--name", required=True, help="the override, fully qualified, e.g. example.com")
+    p.add_argument("--alias", required=True, help="the extra name, fully qualified, e.g. www.example.com")
+    p.add_argument("--descr", default="added by pfsense.py")
+    p.set_defaults(verb=Verb(read=DnsAliasAddArgs.read, func=cmd_dns_alias_add))
+    p = alias.add_parser("rm", parents=[mut], help="remove an alias from the override that carries it")
+    p.add_argument("--alias", required=True, help="the alias to remove, fully qualified")
+    p.add_argument("--name", help="the override carrying it, when several do")
+    p.set_defaults(verb=Verb(read=DnsAliasRmArgs.read, func=cmd_dns_alias_rm))
+
+    nat = sub.add_parser("nat", help="port forwards").add_subparsers(dest="action", required=True)
+    p = nat.add_parser("list", help="every port forward and its target")
+    p.set_defaults(verb=Verb(read=NoArgs.read, func=cmd_nat_list))
+    p = nat.add_parser("retarget", parents=[mut], help="point the selected port forwards at another address")
+    p.add_argument("--descr", help="the forward's description, whole")
+    p.add_argument("--dest", help="its destination address or network name, e.g. wanip")
+    p.add_argument("--port", help="its destination port, as stored, e.g. 443 or 80-81")
+    p.add_argument("--to", required=True, help="the new target address")
+    p.add_argument("--expect", type=int, default=1,
+                   help="how many forwards the selection must match (default 1); anything else is refused")
+    p.set_defaults(verb=Verb(read=NatRetargetArgs.read, func=cmd_nat_retarget))
+
+    vip = sub.add_parser("vip", help="virtual IPs (proxyarp, IP alias, CARP)").add_subparsers(
+        dest="action", required=True)
+    p = vip.add_parser("list", help="every virtual IP in config.xml (ifconfig misses proxyarp ones)")
+    p.set_defaults(verb=Verb(read=NoArgs.read, func=cmd_vip_list))
+    p = vip.add_parser("rm", parents=[mut], help="remove one virtual IP the way the GUI does")
+    p.add_argument("--address", required=True, help="the VIP's address, e.g. 203.0.113.153")
+    p.add_argument("--interface", help="pfSense interface name, when several VIPs hold the address")
+    p.set_defaults(verb=Verb(read=VipRmArgs.read, func=cmd_vip_rm))
 
     table = sub.add_parser("table", parents=[mut], help="pf tables: snort2c, ISP aliases, anything else")
     table.add_argument("action", choices=["list", "show", "test", "del"])
@@ -3170,6 +4382,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ip", action="append", metavar="ADDRESS",
                    help="a blocked address a scoped suppression must cover (repeatable)")
     p.set_defaults(verb=Verb(read=SnortVerifyArgs.read, func=cmd_snort_verify))
+    p = snort.add_parser("suppress", parents=[mut], help="write a suppress line, resync, check the live instance")
+    p.add_argument("--sid", required=True, metavar="GID:SID", help="the rule as snort why prints it")
+    p.add_argument("--list", help="the suppress list (default: the only one)")
+    p.add_argument("--ip", metavar="CIDR", help="suppress only for this range, as a by_src and by_dst pair")
+    p.set_defaults(verb=Verb(read=SnortSuppressArgs.read, func=cmd_snort_suppress))
     p = snort.add_parser("fixsteps", help="print the durable three-part fix")
     p.add_argument("--sid", required=True, metavar="GID:SID",
                    help="the rule as snort why prints it; a bare SID means gen_id 1")
