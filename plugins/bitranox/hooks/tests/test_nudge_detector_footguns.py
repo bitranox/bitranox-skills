@@ -370,3 +370,114 @@ def test_a_label_the_exit_status_cannot_vouch_for_is_flagged(command, tmp_path):
 ])
 def test_labels_the_status_does_vouch_for_or_that_only_explain_are_silent(command, tmp_path):
     assert mod.build_notice(command, tmp_path) is None
+
+
+# --- pyright --pythonversion over a venv of another minor ------------------------------
+
+
+def _venv(root: Path, version: str, key: str = "version_info", scripts: str = "bin") -> Path:
+    """A venv skeleton as uv (`version_info`) or the stdlib venv module (`version`) writes it."""
+    (root / scripts).mkdir(parents=True)
+    (root / "pyvenv.cfg").write_text(f"home = /opt/py/bin\n{key} = {version}\n", encoding="utf-8")
+    return root
+
+
+@pytest.fixture
+def no_ambient_venv(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The hook reads the session's environment; a developer's own activated venv must not leak in.
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+    monkeypatch.delenv("UV_PROJECT_ENVIRONMENT", raising=False)
+
+
+@pytest.mark.parametrize("command", [
+    "pyright --pythonpath .venv/bin/python --pythonversion 3.10",
+    "pyright --pythonpath=.venv/bin/python --pythonversion=3.10",
+    "uv run pyright --pythonversion 3.10",
+    "python3 gate.py --gate \"pyright=uv run pyright --pythonversion 3.10\"",
+])
+def test_pythonversion_over_a_newer_venv_is_flagged(command, tmp_path, no_ambient_venv):
+    """The measured case: --pythonversion 3.10 over a 3.14 venv read httpx2's 3.14 build and
+    reported 4 errors that a real 3.10 install never has."""
+    _venv(tmp_path / ".venv", "3.14.2")
+    notice = mod.build_notice(command, tmp_path)
+    assert notice is not None
+    assert "--pythonversion 3.10" in notice and "3.14 venv" in notice
+
+
+def test_pythonversion_matching_the_venv_minor_is_silent(tmp_path, no_ambient_venv):
+    _venv(tmp_path / ".venv", "3.10.19")
+    assert mod.build_notice("uv run pyright --pythonversion 3.10", tmp_path) is None
+
+
+def test_a_pythonpath_to_the_floor_venv_is_silent(tmp_path, no_ambient_venv):
+    # The remedy itself: the floor checked against the floor's own venv.
+    _venv(tmp_path / ".venv", "3.14.2")
+    _venv(tmp_path / ".venv-3.10", "3.10.19")
+    command = "pyright --pythonpath .venv-3.10/bin/python --pythonversion 3.10"
+    assert mod.build_notice(command, tmp_path) is None
+
+
+def test_the_floor_venv_is_named_when_it_exists(tmp_path, no_ambient_venv):
+    _venv(tmp_path / ".venv", "3.14.2")
+    _venv(tmp_path / ".venv-3.10", "3.10.19")
+    notice = mod.build_notice("uv run pyright --pythonversion 3.10", tmp_path)
+    assert notice is not None and ".venv-3.10" in notice
+
+
+def test_the_floor_venv_is_not_named_when_it_is_absent(tmp_path, no_ambient_venv):
+    _venv(tmp_path / ".venv", "3.14.2")
+    notice = mod.build_notice("uv run pyright --pythonversion 3.10", tmp_path)
+    assert notice is not None and ".venv-3.10" not in notice and "make test-all" in notice
+
+
+def test_uv_project_environment_decides_what_uv_run_reads(tmp_path, monkeypatch, no_ambient_venv):
+    _venv(tmp_path / ".venv", "3.14.2")
+    _venv(tmp_path / "env310", "3.10.19")
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", "env310")
+    assert mod.build_notice("uv run pyright --pythonversion 3.10", tmp_path) is None
+
+
+def test_an_activated_virtual_env_decides_an_unpinned_run(tmp_path, monkeypatch, no_ambient_venv):
+    # No .venv in the cwd, so the unpinned-pyright nudge is silent; the activated venv is what
+    # pyright finds first on PATH.
+    other = _venv(tmp_path / "elsewhere", "3.14.2")
+    monkeypatch.setenv("VIRTUAL_ENV", str(other))
+    notice = mod.build_notice("pyright --pythonversion 3.10", tmp_path)
+    assert notice is not None and "3.14 venv" in notice
+
+
+def test_the_stdlib_venv_version_key_is_read(tmp_path, no_ambient_venv):
+    _venv(tmp_path / ".venv", "3.13.1", key="version")
+    notice = mod.build_notice("uv run pyright --pythonversion 3.10", tmp_path)
+    assert notice is not None and "3.13 venv" in notice
+
+
+def test_a_windows_layout_venv_is_read(tmp_path, no_ambient_venv):
+    _venv(tmp_path / ".venv", "3.14.2", scripts="Scripts")
+    command = "pyright --pythonpath .venv/Scripts/python.exe --pythonversion 3.10"
+    notice = mod.build_notice(command, tmp_path)
+    assert notice is not None and "3.14 venv" in notice
+
+
+@pytest.mark.parametrize("command", [
+    "pyright --pythonpath /nonexistent/bin/python --pythonversion 3.10",  # no pyvenv.cfg to read
+    "grep -n -- --pythonversion notes.md",                                 # not a pyright run
+    "echo 'pyright --pythonversion 3.10'",
+])
+def test_an_unknown_minor_or_a_non_run_is_silent(command, tmp_path, no_ambient_venv):
+    assert mod.build_notice(command, tmp_path) is None
+
+
+def test_a_pyvenv_cfg_without_a_version_is_silent(tmp_path, no_ambient_venv):
+    (tmp_path / ".venv" / "bin").mkdir(parents=True)
+    (tmp_path / ".venv" / "pyvenv.cfg").write_text("home = /opt/py/bin\n", encoding="utf-8")
+    assert mod.build_notice("uv run pyright --pythonversion 3.10", tmp_path) is None
+
+
+def test_uv_run_project_moves_the_venv_it_reads(tmp_path, no_ambient_venv):
+    # `uv run --project sub` syncs and runs sub/.venv, not the cwd's .venv.
+    _venv(tmp_path / ".venv", "3.10.19")
+    _venv(tmp_path / "sub" / ".venv", "3.14.2")
+    notice = mod.build_notice("uv run --frozen --project sub pyright --pythonversion 3.10", tmp_path)
+    assert notice is not None and "3.14 venv" in notice
+    assert mod.build_notice("uv run --project=sub pyright --pythonversion 3.14", tmp_path) is None

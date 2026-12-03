@@ -5,7 +5,7 @@ A check you write to VERIFY your own work is itself unverified code, and it fail
 the direction that produces a false alarm or a false all-clear - never in a direction
 you notice, because you are reading its output to find out what is true.
 
-Four such invocations are mechanically detectable and have each burned a real session.
+Five such invocations are mechanically detectable and have each burned a real session.
 All are NUDGES (non-blocking `additionalContext`), not blocks: each has legitimate
 uses, and the failure is a wrong ANSWER rather than a dangerous action, so the right
 intervention is to tell the model what it is about to misread.
@@ -53,12 +53,22 @@ intervention is to tell the model what it is about to misread.
    progress markers and `||` fallbacks the shipped matcher fires 67 times (0.06%); read one by
    one, all but one ("backup ok") are bare state claims.
 
+5. `pyright --pythonversion X.Y` over a venv of another minor
+
+   The flag changes only the version pyright ASSUMES; the third-party packages it reads are the
+   ones installed in the venv, built for the venv's own Python. Measured 2026-12-03 in bmk:
+   `--pythonversion 3.10` over a 3.14 venv reported 4 errors in httpx2's 3.14 build that a real
+   3.10 install never has. The venv is the `--pythonpath` interpreter's, `uv run`'s project
+   environment, the activated VIRTUAL_ENV, or the cwd's; its minor comes from pyvenv.cfg, and an
+   unreadable one keeps the check silent.
+
 Pure standard library: no jq, no shell. Reads the PreToolUse event JSON on stdin,
 writes `hookSpecificOutput.additionalContext` on stdout, and ALWAYS exits 0 - a nudge
 must never wedge a turn, and every error path is swallowed for the same reason.
 """
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -112,6 +122,12 @@ _VENV_DIRS = (".venv", "venv", ".virtualenv")
 # purpose: `uv run pyright` is pinned (see `_pyright_runs`).
 _PYRIGHT_RUNNERS = frozenset({"pyright", "uvx", "npx", "pipx"})
 _PYTHON_NAME = re.compile(r"^(?:python(?:\d+(?:\.\d+)?)?|py)$")
+# `uv run` options that take a value as the next word; skipping them finds the program uv starts.
+_UV_RUN_VALUE_FLAGS = frozenset({
+    "--with", "--with-editable", "--with-requirements", "--python", "-p", "--project",
+    "--directory", "--group", "--only-group", "--no-group", "--extra", "--env-file",
+    "--package", "--index", "--default-index", "--exclude-newer", "--config-file",
+})
 # gate.py's optional `name=` label in front of a `--gate` command.
 _GATE_LABEL = re.compile(r"^[\w.-]+=(?=\S)")
 
@@ -225,38 +241,165 @@ def _gate_commands(statements: list[list[str]], tool_name: str) -> list[list[str
     return nested
 
 
-def _pyright_runs(statements: list[list[str]], tool_name: str = "Bash") -> list[list[str]]:
-    """pyright's arguments for each statement that RUNS pyright, one list per run.
+def _after_uv_run(argv: list[str], tool_name: str) -> tuple[list[str], str | None] | None:
+    """`(pyright's arguments, uv's --project/--directory or None)` for a `uv run ... pyright`.
+
+    `uv` is not one of the shared launchers `statement_program` steps over, so a statement whose
+    program is `uv run` is read here: uv's own options are skipped (those taking a value with it),
+    then the program must be `pyright` or `python -m pyright`.
+    """
+    idx = statement_program(argv, {"uv", "uv.exe"}, tool_name)
+    if idx is None or idx + 1 >= len(argv) or argv[idx + 1] != "run":
+        return None
+    at, project = idx + 2, None
+    while at < len(argv) and argv[at].startswith("-"):
+        flag, eq, value = argv[at].partition("=")
+        at += 1
+        if not eq and flag in _UV_RUN_VALUE_FLAGS and at < len(argv):
+            value = argv[at]
+            at += 1
+        if flag in ("--project", "--directory"):
+            project = value
+    if at >= len(argv):
+        return None
+    if basename_for_tool(argv[at], tool_name).lower() == "pyright":
+        return argv[at + 1:], project
+    if _is_python(argv[at], tool_name):
+        found = _after_python_m(argv, at)
+        return (found, project) if found is not None else None
+    return None
+
+
+def _pyright_invocations(
+    statements: list[list[str]], tool_name: str = "Bash"
+) -> list[tuple[list[str], bool, str | None]]:
+    """`(pyright's arguments, started by uv run, uv's project dir)` for each run of pyright.
 
     pyright counts where the shell would run it: as the statement's program (launchers such as
-    `timeout`, `env -u VIRTUAL_ENV` and leading assignments skipped), as `python -m pyright`, or
-    behind `uvx` / `npx` / `pipx run`. A bare word anywhere in the argv does NOT count: reading
-    every token as a possible program made `grep -n pyright file` and `cat notes/pyright.md` fire.
-
-    `uv run pyright` is left out on purpose. It puts the project venv first on PATH, where pyright
-    looks for `python`, so it IS pinned: measured 2026-10-18 in soundtouch-watchdog over the same
-    235 files, bare `.venv/bin/pyright` 3904 errors, `uv run --no-sync pyright` 0, pinned 0.
+    `timeout`, `env -u VIRTUAL_ENV` and leading assignments skipped), as `python -m pyright`,
+    behind `uvx` / `npx` / `pipx run`, or behind `uv run`. A bare word anywhere in the argv does
+    NOT count: reading every token as a possible program made `grep -n pyright file` and
+    `cat notes/pyright.md` fire.
     """
-    runs: list[list[str]] = []
+    runs: list[tuple[list[str], bool, str | None]] = []
     for argv in [*statements, *_gate_commands(statements, tool_name)]:
+        uv_run = _after_uv_run(argv, tool_name)
+        if uv_run is not None:
+            runs.append((uv_run[0], True, uv_run[1]))
+            continue
         # statement_program matches basenames exactly, so hand it THIS statement's own spellings
         # of the programs that can start pyright: that keeps `PYRIGHT.EXE` and `python3.12` in
         # without listing every case and minor version.
         names = {basename_for_tool(t, tool_name) for t in argv}
         candidates = {n for n in names if n.lower() in _PYRIGHT_RUNNERS or _PYTHON_NAME.match(n.lower())}
         idx = statement_program(argv, candidates, tool_name) if candidates else None
-        if idx is None or _behind_uv_run(argv, idx, tool_name):
+        if idx is None:
             continue
+        via_uv_run = _behind_uv_run(argv, idx, tool_name)
         if basename_for_tool(argv[idx], tool_name).lower() == "pyright":
-            runs.append(argv[idx + 1:])
+            runs.append((argv[idx + 1:], via_uv_run, None))
             continue
         if _is_python(argv[idx], tool_name):
             found = _after_python_m(argv, idx)
         else:
             found = _after_runner(argv, idx, tool_name)
         if found is not None:
-            runs.append(found)
+            runs.append((found, via_uv_run, None))
     return runs
+
+
+def _pyright_runs(statements: list[list[str]], tool_name: str = "Bash") -> list[list[str]]:
+    """pyright's arguments for each run that is NOT started by `uv run`, one list per run.
+
+    `uv run pyright` is left out on purpose. It puts the project venv first on PATH, where pyright
+    looks for `python`, so it IS pinned: measured 2026-10-18 in soundtouch-watchdog over the same
+    235 files, bare `.venv/bin/pyright` 3904 errors, `uv run --no-sync pyright` 0, pinned 0.
+    """
+    return [args for args, via_uv_run, _dir in _pyright_invocations(statements, tool_name) if not via_uv_run]
+
+
+def _flag_value(args: list[str], flag: str) -> str | None:
+    """The value of `flag` in `args`, in either the `--flag V` or the `--flag=V` spelling."""
+    for at, tok in enumerate(args):
+        if tok == flag and at + 1 < len(args):
+            return args[at + 1]
+        if tok.startswith(flag + "="):
+            return tok[len(flag) + 1:]
+    return None
+
+
+def _venv_minor(venv: Path) -> str | None:
+    """`3.14` from a venv's pyvenv.cfg (`version_info` as uv writes it, `version` as venv does).
+
+    Read from the file, never by running the interpreter: the hook runs before every Bash call and
+    must stay cheap. A minor change rebuilds a venv (bmk and uv both do), so the minor recorded at
+    creation is still the venv's minor; only the patch can drift.
+    """
+    try:
+        text = (venv / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.strip() in ("version_info", "version"):
+            match = re.match(r"\s*(\d+\.\d+)", value)
+            if match:
+                return match.group(1)
+    return None
+
+
+def _venv_of_interpreter(python: str, cwd: Path) -> Path:
+    """The venv root a `--pythonpath` interpreter lives in: `<root>/bin/python`, `<root>/Scripts/...`."""
+    path = Path(python)
+    if not path.is_absolute():
+        path = cwd / path
+    return path.parent.parent
+
+
+def _venv_pyright_reads(args: list[str], via_uv_run: bool, cwd: Path) -> Path | None:
+    """The venv whose packages this pyright run analyses, or None when it cannot be told cheaply.
+
+    `--pythonpath` names it; `uv run` uses the project environment (UV_PROJECT_ENVIRONMENT, else
+    `.venv`); an unpinned run finds `python` on PATH, which an activated VIRTUAL_ENV puts first,
+    else whatever venv the cwd holds. `--venvpath` needs the config's `venv` key and is left out.
+    """
+    python = _flag_value(args, "--pythonpath")
+    if python is not None:
+        return _venv_of_interpreter(python, cwd)
+    if _flag_value(args, "--venvpath") is not None:
+        return None
+    if via_uv_run:
+        project_env = os.environ.get("UV_PROJECT_ENVIRONMENT")
+        if project_env:
+            env_path = Path(project_env)
+            return env_path if env_path.is_absolute() else cwd / env_path
+        return cwd / ".venv"
+    active = os.environ.get("VIRTUAL_ENV")
+    if active:
+        return Path(active)
+    return next((cwd / d for d in _VENV_DIRS if (cwd / d).is_dir()), None)
+
+
+def pythonversion_over_another_minor(
+    statements: list[list[str]], cwd: Path, tool_name: str = "Bash"
+) -> tuple[str, str] | None:
+    """`(asked minor, venv minor)` for a `pyright --pythonversion X.Y` reading a venv of another minor.
+
+    `--pythonversion` changes only the version pyright ASSUMES; the third-party packages it reads
+    are the ones installed in the venv, built for the venv's own Python. Measured 2026-12-03 in
+    bmk: `--pythonversion 3.10` over a 3.14 venv reported 4 errors in httpx2's 3.14 build
+    (`typing.Self`) that a real 3.10 install never has, and a package whose 3.10 wheel differs is
+    never checked that way. Silent when the venv's minor cannot be read.
+    """
+    for args, via_uv_run, uv_dir in _pyright_invocations(statements, tool_name):
+        asked = _flag_value(args, "--pythonversion")
+        if asked is None:
+            continue
+        venv = _venv_pyright_reads(args, via_uv_run, cwd if uv_dir is None else cwd / uv_dir)
+        actual = _venv_minor(venv) if venv is not None else None
+        if actual is not None and actual != asked:
+            return asked, actual
+    return None
 
 
 def pyright_without_pinned_interpreter(
@@ -353,6 +496,22 @@ def build_notice(command: str, cwd: Path, tool_name: str = "Bash") -> str | None
             "`python -m pyright` analyses the ambient interpreter. Every venv-only dependency then "
             "reports reportMissingImports and the output looks like a broken codebase. Add "
             "`--pythonpath <venv>/bin/python`, or set [tool.pyright] venvPath+venv."
+        )
+
+    mismatch = pythonversion_over_another_minor(statements, cwd, tool_name)
+    if mismatch is not None:
+        asked, actual = mismatch
+        floor_venv = cwd / f".venv-{asked}"
+        remedy = (
+            f"`--pythonpath .venv-{asked}/bin/python` (that venv exists here)"
+            if floor_venv.is_dir() else f"a venv built on {asked} via `--pythonpath`"
+        )
+        notes.append(
+            f"`pyright --pythonversion {asked}` over a {actual} venv: the flag changes only the "
+            f"version pyright assumes, while the third-party packages it reads are the {actual} "
+            "builds installed in that venv - errors in site-packages that a real "
+            f"{asked} install never has, and {asked}-only differences unchecked. Check the floor "
+            f"against its own venv: `make test-all` (bmk), or {remedy}."
         )
 
     if not notes:

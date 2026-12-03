@@ -29,6 +29,21 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.34.0]
+
+### Added
+
+- nudge-detector-footguns: a fifth check, `pyright --pythonversion X.Y` reading a venv built on
+  another Python minor. The flag changes only the version pyright assumes; the third-party
+  packages it reads stay the venv's own builds, so `--pythonversion 3.10` over a 3.14 venv
+  reported errors in httpx2's 3.14 build that a real 3.10 install never has. The venv is the
+  `--pythonpath` interpreter's, `uv run`'s project environment (`UV_PROJECT_ENVIRONMENT`,
+  `--project`, `--directory`), the activated `VIRTUAL_ENV`, or the cwd's; its minor is read from
+  `pyvenv.cfg`, and the check stays silent when that cannot be read. The nudge points at
+  `make test-all`, and names `.venv-X.Y` when that venv exists.
+- The hook now recognises `uv run pyright` and `uv run python -m pyright` as pyright runs (the
+  unpinned-interpreter check still leaves them alone, since `uv run` pins the venv).
+
 ## [11.33.0]
 
 ### Added
