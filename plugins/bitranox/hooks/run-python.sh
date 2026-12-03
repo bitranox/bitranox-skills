@@ -20,7 +20,8 @@
 #
 # The hard part is finding Python, not finding bash:
 #   - python3 is canonical on macOS/Linux; on Windows it is usually the Microsoft
-#     Store stub, which exits non-zero in a non-TTY subprocess - the probe skips it.
+#     Store stub, which exits non-zero in a non-TTY subprocess. Candidates that resolve into
+#     WindowsApps are therefore probed last, after every other candidate.
 #   - python is the python.org install on Windows (and Python 2 on some EOL Linux,
 #     guarded by the >= 3.14 check).
 #   - python3.15 / python3.14 find a new enough Python installed beside an older distro python3.
@@ -61,9 +62,17 @@ _degrade() {
 # other target. Cygwin is accepted best-effort and untested: it has cygpath, so the conversion
 # below plausibly works. WSL reports Linux to uname and cannot be told apart from it here. Any
 # other kernel name is an unexpected shell: say so and degrade rather than misbehave.
-case "$(uname -s 2>/dev/null)" in
-  MINGW* | MSYS* | CYGWIN* | Linux | Darwin) : ;;
-  *) _degrade "unexpected shell '$(uname -s 2>/dev/null)'; script not run." ;;
+# bash's own OSTYPE decides first: every hook call goes through here, and under Git Bash each
+# extra process costs about 50 ms (measured on a Windows 11 VM), so uname is asked only when
+# OSTYPE names none of the supported shells.
+case "$OSTYPE" in
+  msys* | cygwin* | linux* | darwin*) : ;;
+  *)
+    case "$(uname -s 2>/dev/null)" in
+      MINGW* | MSYS* | CYGWIN* | Linux | Darwin) : ;;
+      *) _degrade "unexpected shell '$(uname -s 2>/dev/null)'; script not run." ;;
+    esac
+    ;;
 esac
 
 # Self-document a missing or unreadable script arg instead of erroring obscurely. The bootstrap
@@ -134,8 +143,11 @@ except OSError as exc:
 _is_supported() { "$@" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)' >/dev/null 2>&1; }
 _version_of() { "$@" -c 'import sys; print("%d.%d.%d" % tuple(sys.version_info[:3]))' 2>/dev/null; }
 
-_too_old=""
-for cmd in python3 python python3.15 python3.14 "py -3.15" "py -3.14" "py -3"; do
+# Run the script with candidate $1 (word-split on purpose: "py -3.14") when it is new enough; exec
+# never returns. Otherwise note its version, if it has one, for the refusal below.
+_run_with() {
+  local cmd=$1
+  shift
   # shellcheck disable=SC2086
   if _is_supported $cmd; then
     # shellcheck disable=SC2086
@@ -144,6 +156,33 @@ for cmd in python3 python python3.15 python3.14 "py -3.15" "py -3.14" "py -3"; d
   # shellcheck disable=SC2086
   _v=$(_version_of $cmd) || _v=""
   if [ -n "$_v" ]; then _too_old="${_too_old:+$_too_old, }$cmd $_v"; fi
+}
+
+# A Windows "App execution alias" lives in ...\WindowsApps. For python3 it is usually the Store
+# stub, which only fails, and each probe of it cost about 250 ms per hook (measured on a Windows 11
+# VM, where it was probed twice before python). A real Store Python is an alias there too, so such
+# a candidate is deferred to the end rather than skipped. The lookup reads bash's hash table, so
+# it starts no process.
+_is_app_alias() {
+  local prog=${1%% *}
+  hash "$prog" 2>/dev/null || return 1
+  case "${BASH_CMDS[$prog]}" in
+    */[Ww]indows[Aa]pps/*) return 0 ;;
+  esac
+  return 1
+}
+
+_too_old=""
+_aliases=()
+for cmd in python3 python python3.15 python3.14 "py -3.15" "py -3.14" "py -3"; do
+  if _is_app_alias "$cmd"; then
+    _aliases+=("$cmd")
+    continue
+  fi
+  _run_with "$cmd" "$@"
+done
+for cmd in "${_aliases[@]}"; do
+  _run_with "$cmd" "$@"
 done
 
 if [ -n "$_too_old" ]; then

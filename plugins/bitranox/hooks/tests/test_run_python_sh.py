@@ -271,8 +271,10 @@ def test_cygpath_failure_degrades_with_a_labelled_line(tmp_path):
 
 
 def test_unexpected_shell_degrades(tmp_path):
+    # bash keeps an OSTYPE it inherits, so an unknown one sends the shim to its uname fallback
     s, marker = _marker_script(tmp_path)
     env = _stub_dir(tmp_path, "ubin", uname="echo FreeBSD\n")
+    env["OSTYPE"] = "freebsd14.1"
     _assert_degraded(_run(["--hook", str(s)], env_extra=env), True, "unexpected shell 'FreeBSD'")
     _assert_degraded(_run([str(s)], env_extra=env), False, "unexpected shell 'FreeBSD'")
     assert _run(["--hook", str(s)], strict=True, env_extra=env).returncode == 3
@@ -281,12 +283,67 @@ def test_unexpected_shell_degrades(tmp_path):
 
 @pytest.mark.parametrize("kernel", ["CYGWIN_NT-10.0-19045", "MINGW64_NT-10.0-19045", "MSYS_NT-10.0"])
 def test_windows_shells_are_accepted(tmp_path, kernel):
-    # Git Bash is the supported Windows shell; Cygwin is accepted best-effort
+    # Git Bash is the supported Windows shell; Cygwin is accepted best-effort. An unknown OSTYPE
+    # makes the shim ask uname, so this exercises the fallback.
     s, marker = _marker_script(tmp_path)
     env = _stub_dir(tmp_path, "ubin", uname="echo %s\n" % kernel)
+    env["OSTYPE"] = "unrecognised"
     r = _run(["--hook", str(s)], env_extra=env)
     assert r.returncode == 0 and r.stderr == "", r.stderr
     assert marker.exists()
+
+
+@pytest.mark.parametrize("ostype", ["msys", "cygwin", "linux-gnu", "darwin23"])
+def test_a_known_ostype_decides_without_starting_uname(tmp_path, ostype):
+    # every process start costs ~50 ms under Git Bash (measured on vm-pydev-win), so the shell is
+    # recognised from bash's own OSTYPE; a uname that would refuse proves it was never asked
+    s, marker = _marker_script(tmp_path)
+    log = tmp_path / "uname.log"
+    env = _stub_dir(tmp_path, "ubin", uname='echo called >> "%s"\necho FreeBSD\n' % log)
+    env["OSTYPE"] = ostype
+    r = _run(["--hook", str(s)], env_extra=env)
+    assert r.returncode == 0 and r.stderr == "", r.stderr
+    assert marker.exists()
+    assert not log.exists()
+
+
+# On Windows, Git Bash finds `python3` as the Microsoft Store alias in ...\WindowsApps: without the
+# Store Python it is a stub that fails, and each probe of it cost ~250 ms on vm-pydev-win, twice
+# per hook. The shim therefore tries a candidate that resolves into a WindowsApps directory only
+# after every other one.
+
+def _store_layout(tmp_path, stub_body):
+    """PATH = <tmp>/WindowsApps (python3 = stub) before <tmp>/bin; returns (env, log)."""
+    store = tmp_path / "Microsoft" / "WindowsApps"
+    store.mkdir(parents=True)
+    log = tmp_path / "store.log"
+    stub = store / "python3"
+    stub.write_text("#!/bin/sh\necho called >> \"%s\"\n%s" % (log, stub_body), encoding="utf-8")
+    stub.chmod(0o755)
+    real = tmp_path / "realbin"
+    real.mkdir()
+    return {"PATH": str(store) + os.pathsep + str(real) + os.pathsep + os.environ.get("PATH", "")}, real, log
+
+
+def test_a_windowsapps_alias_is_tried_after_the_other_candidates(tmp_path):
+    env, real, log = _store_layout(tmp_path, "exit 9009\n")
+    (real / "python").symlink_to(sys.executable)
+    s, marker = _marker_script(tmp_path)
+    r = _run(["--hook", str(s)], env_extra=env)
+    assert r.returncode == 0 and r.stderr == "", r.stderr
+    assert marker.exists()
+    assert not log.exists()                          # the Store stub was never started
+
+
+def test_a_windowsapps_python_is_used_when_it_is_the_only_one(tmp_path):
+    # a real Store install also lives in WindowsApps: deferring it must not lose it
+    env, _real, log = _store_layout(tmp_path, 'exec "%s" "$@"\n' % sys.executable)
+    env["PATH"] = env["PATH"].split(os.pathsep, 1)[0] + os.pathsep + _path_without_python(tmp_path)
+    s, marker = _marker_script(tmp_path)
+    r = _run(["--hook", str(s)], env_extra=env, bash=shutil.which("bash"))
+    assert r.returncode == 0 and r.stderr == "", r.stderr
+    assert marker.exists()
+    assert log.exists()
 
 
 _FIDELITY = '''\

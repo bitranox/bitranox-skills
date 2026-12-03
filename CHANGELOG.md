@@ -29,6 +29,20 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.34.1]
+
+### Fixed
+
+- `hooks/run-python.sh`, the launcher every hook goes through, started three needless processes
+  per hook on Windows. Git Bash resolves `python3` to the Microsoft Store stub in `WindowsApps`,
+  which the launcher probed twice before trying `python`, and `uname` ran on every call. The
+  launcher now recognises the shell from bash's own `OSTYPE` (asking `uname` only when `OSTYPE`
+  names no supported shell) and probes a candidate that resolves into a `WindowsApps` directory
+  only after every other one, so a real Store install is still found. Measured on a Windows 11 VM
+  (12 cores, Python 3.14.6): the launcher with an empty script went from 887 ms to 292 ms, a
+  typical hook from 1.05 s to 0.50 s, and the 45 PreToolUse hooks of one Bash call from 5.5 s to
+  4.2 s of wall time. Linux is unchanged (24 ms against 28 ms for the launcher).
+
 ## [11.34.0]
 
 ### Added
