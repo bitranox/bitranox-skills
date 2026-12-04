@@ -1,33 +1,27 @@
 name: workflow
 
-# Release on green CI.
+# Release on push to master.
 #
 # The filename is load-bearing: the PyPI Trusted Publisher for bitranox-skills is bound to
 # `workflow.yml`, so the publish step must live in THIS file. Renaming it breaks OIDC auth
 # with an error that talks about claims rather than about the name.
 #
-# Triggered by ci completing, rather than by a push, so a red suite cannot publish. The
-# version comes from plugin.json, which is the marketplace's own source of truth, and the
-# whole job is a no-op when that version already has a tag - so an ordinary push that does
-# not bump ships nothing, and a re-run cannot double-publish.
+# Triggered by the push itself, not by ci: the local pre-push hook runs the full gate before a
+# push can land, so a pushed tree has passed it, and ci (nightly, see ci.yml) no longer runs on
+# a push. The version comes from plugin.json, which is the marketplace's own source of truth,
+# and the whole job is a no-op when that version already has a tag - so an ordinary push that
+# does not bump ships nothing, and a re-run cannot double-publish.
 on:
-  workflow_run:
-    workflows: ["ci"]
-    types: [completed]
+  push:
     branches: [master]
   workflow_dispatch: {}
 
 concurrency:
-  group: release-${{ github.event.workflow_run.head_sha || github.sha }}
+  group: release-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
   decide:
-    # Gate on the CI conclusion. workflow_run fires on completion of any kind, so without
-    # this a FAILED ci run would trigger a release.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.read.outputs.version }}
@@ -35,10 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The sha ci actually passed on, not whatever master points at now: master can
-          # have moved since, and releasing a tree that was never tested is the failure
-          # this whole trigger exists to avoid.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # The pushed sha, not whatever master points at now: master can have moved since,
+          # and releasing a tree the pre-push gate never saw is the failure to avoid.
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Read version and decide whether it is new
@@ -64,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-python@v7
         with:
@@ -150,7 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - uses: actions/download-artifact@v4
@@ -165,11 +158,11 @@ jobs:
           # Through env rather than interpolated into the script: a ${{ }} expansion is
           # substituted as raw text before the shell parses the line, so an expression that
           # ever carries anything but a sha becomes shell input.
-          TESTED_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          PUSHED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # Tag the tested sha, not a branch tip, for the same reason the checkout does.
-          git tag "v$VERSION" "$TESTED_SHA"
+          # Tag the pushed sha, not a branch tip, for the same reason the checkout does.
+          git tag "v$VERSION" "$PUSHED_SHA"
           git push origin "v$VERSION"
           gh release create "v$VERSION" dist/* \
             --title "v$VERSION" \

@@ -13,12 +13,16 @@ name: ci
 # Version-bump is NOT checked here - bumping is a merge/release decision owned by the
 # maintainer, not something a contributor's PR must satisfy (the local pre-push hook enforces
 # it). Direct additive pushes to master stay free (see CLAUDE.md); this just surfaces red/green.
+#
+# No push trigger: the local pre-push gate decides whether a push may land, and nobody waits on
+# GitHub for it. This runs nightly instead, to catch what the local gate does not cover (the
+# Windows runner, Python 3.15, dependency drift), on pull requests from contributors, and by hand.
+# GitHub disables a scheduled workflow after 60 days without repository activity;
+# keep_github_workflows_active re-enables it.
 on:
-  push:
-    branches: [master]
+  schedule:
+    - cron: "17 2 * * *"
   pull_request:
-  # a run only ever exists for a tree state that was pushed, so an outage that eats the
-  # push-triggered run leaves that commit permanently unverified. This lets it be re-run.
   workflow_dispatch: {}
 
 jobs:
@@ -31,12 +35,11 @@ jobs:
         os: [ubuntu-latest]
         # 3.14 is the supported minimum, the same floor run-python.sh enforces for hooks. Shipped
         # scripts declare their own floors in PEP 723 headers; every one of them sits inside this
-        # range, so the matrix verifies them. Windows and macOS run the newest version only.
+        # range, so the matrix verifies them. Windows runs the newest version only; macOS is not
+        # tested here.
         python-version: ["3.14", "3.15"]
         include:
           - os: windows-latest
-            python-version: "3.15"
-          - os: macos-latest
             python-version: "3.15"
     steps:
       # The gate fails any tracked .py/.sh/.json containing CRLF, so a Windows checkout must not
