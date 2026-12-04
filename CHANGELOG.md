@@ -29,6 +29,17 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.35.1]
+
+### Fixed
+
+- A refusal from a dispatched hook names its script again. Since 11.35.0 a block comes back as a
+  JSON deny or `decision: "block"`, and Claude Code shows only the reason, so the message no longer
+  said which guard refused (seen live on a `find /` refused by `block-unbounded-find.py`). The
+  dispatcher now heads every refusal with `[bitranox: <script>.py]`: an exit-2 block, a deny or
+  block a script answers in JSON, and the exit-2 stderr of an event without a JSON block form.
+  Allow and ask reasons are left as they were.
+
 ## [11.35.0]
 
 ### Changed

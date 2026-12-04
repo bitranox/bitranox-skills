@@ -38,18 +38,19 @@ def test_silent_scripts_give_an_empty_answer():
 def test_an_exit_2_on_pretooluse_becomes_a_json_deny_with_the_stderr_as_reason():
     out = _json(merge_runs("PreToolUse", [HookRun("a.py", 0, "", ""), HookRun("b.py", 2, "", "no: why\n")]))
     assert out == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                          "permissionDecisionReason": "no: why"}}
+                                          "permissionDecisionReason": "[bitranox: b.py] no: why"}}
 
 
 def test_two_blocking_scripts_both_give_their_reason():
     out = _json(merge_runs("PreToolUse", [HookRun("a.py", 2, "", "first"), HookRun("b.py", 2, "", "second")]))
-    assert out["hookSpecificOutput"]["permissionDecisionReason"] == "first\n\nsecond"
+    assert out["hookSpecificOutput"]["permissionDecisionReason"] == (
+        "[bitranox: a.py] first\n\n[bitranox: b.py] second")
 
 
 def test_a_blocking_scripts_own_json_reason_wins_over_its_stderr():
     deny = json.dumps({"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "json"}})
     out = _json(merge_runs("PreToolUse", [HookRun("a.py", 2, deny, "stderr")]))
-    assert out["hookSpecificOutput"]["permissionDecisionReason"] == "json"
+    assert out["hookSpecificOutput"]["permissionDecisionReason"] == "[bitranox: a.py] json"
 
 
 def test_an_exit_2_blocks_even_when_its_json_allows_and_its_context_is_kept():
@@ -58,7 +59,8 @@ def test_an_exit_2_blocks_even_when_its_json_allows_and_its_context_is_kept():
                                                "permissionDecisionReason": "fine", "additionalContext": "ctx"}})
     out = _json(merge_runs("PreToolUse", [HookRun("a.py", 2, allow, "refused")]))
     assert out == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "ctx",
-                                          "permissionDecision": "deny", "permissionDecisionReason": "refused"}}
+                                          "permissionDecision": "deny",
+                                          "permissionDecisionReason": "[bitranox: a.py] refused"}}
 
 
 def _decision(name, reason):
@@ -72,7 +74,8 @@ def test_the_most_restrictive_permission_decision_wins_with_only_its_reasons(dec
     runs = [HookRun(f"{d}.py", 0, _decision(d, f"because {d}"), "") for d in decisions]
     specific = _json(merge_runs("PreToolUse", runs))["hookSpecificOutput"]
     assert specific["permissionDecision"] == expected
-    assert specific["permissionDecisionReason"] == f"because {expected}"
+    label = f"[bitranox: {expected}.py] " if expected == "deny" else ""
+    assert specific["permissionDecisionReason"] == f"{label}because {expected}"
 
 
 def test_additional_context_is_joined_in_script_order():
@@ -85,12 +88,32 @@ def test_additional_context_is_joined_in_script_order():
 @pytest.mark.parametrize("event", ["PostToolUse", "Stop", "UserPromptSubmit"])
 def test_an_exit_2_on_a_top_level_decision_event_becomes_decision_block(event):
     out = _json(merge_runs(event, [HookRun("a.py", 2, "", "stop that")]))
-    assert out == {"decision": "block", "reason": "stop that"}
+    assert out == {"decision": "block", "reason": "[bitranox: a.py] stop that"}
 
 
 def test_an_exit_2_on_an_event_without_a_json_block_keeps_exit_2():
     answer = merge_runs("SessionStart", [HookRun("a.py", 0, "", ""), HookRun("b.py", 2, "", "broken")])
-    assert (answer.rc, answer.stdout, answer.stderr) == (2, "", "broken\n")
+    assert (answer.rc, answer.stdout, answer.stderr) == (2, "", "[bitranox: b.py] broken\n")
+
+
+@pytest.mark.parametrize("event,run,path", [
+    ("PreToolUse", HookRun("guard.py", 2, "", "refused\n"), ("hookSpecificOutput", "permissionDecisionReason")),
+    ("PreToolUse", HookRun("guard.py", 0, _decision("deny", "refused"), ""),
+     ("hookSpecificOutput", "permissionDecisionReason")),
+    ("PostToolUse", HookRun("guard.py", 2, "", "refused\n"), ("reason",)),
+    ("PostToolUse", HookRun("guard.py", 0, json.dumps({"decision": "block", "reason": "refused"}), ""), ("reason",)),
+])
+def test_a_refusal_is_headed_with_the_script_that_made_it(event, run, path):
+    """Run alone, a script's exit-2 message was headed with its command line; merged, it needs the name."""
+    out = _json(merge_runs(event, [HookRun("quiet.py", 0, "", ""), run]))
+    for key in path:
+        out = out[key]
+    assert out == "[bitranox: guard.py] refused"
+
+
+def test_an_allow_or_ask_reason_carries_no_label():
+    specific = _json(merge_runs("PreToolUse", [HookRun("a.py", 0, _decision("ask", "check"), "")]))["hookSpecificOutput"]
+    assert specific["permissionDecisionReason"] == "check"
 
 
 def test_plain_stdout_is_context_only_where_claude_code_reads_it_as_context():
