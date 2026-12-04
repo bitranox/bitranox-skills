@@ -92,3 +92,42 @@ Frontmatter unchanged.
 - [x] Router stays inside a compaction: body 19,506 characters, the whole router survives.
 - [x] Security: no secret, private host or path added; example host is `host.example`.
 - [x] Decisions: d-20261204-2cf77302, d-20261204-6d6574ac, d-20261204-4b1f68a5, d-20261204-8e577734, d-20261204-e2d8baac
+
+## Round 2 - the `envcheck` stage and the floor-kept line (2026-12-04)
+
+Change: `references/gate-enforcement.md` gains an `envcheck` section; `envcheck` joins the
+order-40 stage lists there and in `references/output-format.md`; `references/troubleshooting.md`
+gains a row for an `[envcheck]` failure or `WinError 10106`; the router's gate-enforcement routing
+row names `envcheck` (router now 19,998 characters, ~7.1k tokens; four routing cells shortened to
+stay under 20,000). In `references/release-and-push.md` the line on a bmk release that lowered a
+hand-raised floor is replaced by the current behaviour.
+
+- [x] RED: the pre-split skill and the round-1 text contain `envcheck` zero times
+      (`grep -c envcheck`), and the floor line described one bmk release, not the tool now.
+- [x] Verified against the code before writing: `helpers/_envcheck.py` (exit 0/1/2, JSON keys
+      `findings`/`files`, `error` on exit 2, unparsable files skipped with a stderr note),
+      `helpers/_envscan.py` (the checked calls, the safe forms, fixtures from the same file then
+      each `conftest.py` up to the project root, the transparent decorators),
+      `tools.envcheck_argv` (`--output-format json` in JSON mode) and the registry
+      (`Stage("envcheck", 40, ...)`). Ran the helper on a scratch project: `env={'PATH': '/bin'}`
+      gave rc 1, kind `risky`, the documented keys. The floor line was checked against
+      `_dependencies._floor_beyond_listed` (note `floor kept`, `blocks_lock` False).
+- [x] Corrected from the proposed text: it checks the five `subprocess` calls and the two
+      `asyncio.create_subprocess_*` calls (not every child-process call); fixtures are followed
+      through each `conftest.py` up to the project root (not only the parent); the Windows
+      symptom also includes `failed to get random numbers`; exit 2 adds an `error` key.
+- [x] GREEN: opus and haiku, seven questions (what it checks, a `{"PATH": ...}` literal, opt-out,
+      a conftest fixture two levels up, exit codes and JSON, `WinError 10106`, the floor kept):
+      7 of 7 on both, each with a quote. Gap closed: the decorator rule read as excluding
+      `@pytest.fixture`; the text now says a test's or fixture's parameter is looked up as a
+      fixture and the decorator rule covers a helper's callers. Re-probe on the final text,
+      opus, four questions (fixture two levels up, a `@click.command()` helper, exit 2, the
+      order-40 stages): 4 of 4.
+- [x] Declined: how to restructure a click helper (the finding's `remedy` names the merge at the
+      call site); whether the `floor kept` ERROR changes the stage's exit status (not verified,
+      so not claimed); fixtures from plugins or above the project root (the text says "up to the
+      project root").
+- [x] Loss check: 40 of 1,114 old lines missing, the 32 of round 1 plus 8 expected: the five
+      lines of the replaced floor history and the three order-40 list lines now naming
+      `envcheck`. Width check on added lines clean; ASCII only.
+- [x] Decisions: d-20261204-573532e5, d-20261204-5f4c77dc

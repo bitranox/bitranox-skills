@@ -226,11 +226,9 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
   alone, because it is correct: re-run once the version resolves, and release the dependent only
   after CI is green on that commit. The lag runs the other way too: a floor you raised by hand to
   a release the JSON does not list yet is reported as `floor >=X matches no listed release on
-  PyPI, floor kept` and left as written. bmk 3.33.2 LOWERED it instead (measured; older releases
-  untested), with the false note `does not install on Python 3.10`, so after a gate on that bmk
-  check `git diff pyproject.toml` for a floor that moved down. Restore the floor you wrote, wait
-  until both endpoints list the release, and run the gate again: the lock it wrote went with the
-  lowered floor.
+  PyPI, floor kept` and left as written. It does not block the lock, since uv reads the Simple
+  index, which may already serve the release. If the lock still fails, wait until both endpoints
+  list the release and run the gate again.
 - **Right after a green publish, a version missing from PyPI is index lag, not a failed upload.**
   Either `info.version` in `https://pypi.org/pypi/<pkg>/json` or the Simple index
   `https://pypi.org/simple/<pkg>/` (what resolvers read; ask for JSON with

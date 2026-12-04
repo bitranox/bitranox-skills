@@ -41,9 +41,9 @@ mode streams every stage's output, but writes the same markers). So list every m
 (`grep -n '(exit code: '` on the saved log) rather than reading the tail, then place each silent
 stage by its order: the same order as a marker means it ran and passed, a later order means it
 never ran and tells you nothing. In `make test` every read-only check (`bandit`, `lint_imports`,
-`pip_audit`, `pyright`, `pytest`, `ruff_format_check`, `ruff_lint`, `psscriptanalyzer`, and
-`shellcheck`, which also runs shfmt and bashate) shares order 40, so a failure in `update_deps`,
-`uv_lock` or a ruff apply stage leaves all of them unrun. In `make push` the `test` stage runs that
+`pip_audit`, `pyright`, `pytest`, `ruff_format_check`, `ruff_lint`, `psscriptanalyzer`,
+`envcheck`, and `shellcheck`, which also runs shfmt and bashate) shares order 40, so a failure
+in `update_deps`, `uv_lock` or a ruff apply stage leaves all of them unrun. In `make push` the `test` stage runs that
 whole pipeline inside itself, so the grep lists the outer `[test]` marker beside the inner ones
 (`[pytest]`, say); place each stage by the order numbers of its own pipeline, and read a failing
 `test` as nothing committed or pushed. After each fix, re-run the whole gate and expect the next

@@ -44,6 +44,13 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - `devops-bmk` explains a pyright run that hangs for hours (an in-tree venv under a
   `[tool.pyright].exclude` list, which bmk extends), `No module named pip` from the `pip_audit`
   stage, and shows a pipeline overlay example under custom pipelines.
+- `devops-bmk` documents bmk's new `envcheck` test stage: which `subprocess` and `asyncio` calls
+  it checks, which `env=` values pass, why a dict built without `os.environ` fails (on Windows the
+  child has no `SystemRoot` and dies with `WinError 10106`), what it follows (same-module callers,
+  pytest fixtures up to the project root), its exit codes and its JSON output. Troubleshooting
+  gains a row for an `[envcheck]` failure.
+- `devops-bmk` describes a hand-raised floor that PyPI's JSON does not list yet as bmk handles it
+  now: reported, kept, and not blocking the lock.
 
 ## [11.36.1]
 

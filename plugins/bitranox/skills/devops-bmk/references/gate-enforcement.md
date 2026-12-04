@@ -9,7 +9,8 @@ rather than from your code.
 
 **1. `ruff --fix` rewrites the tree before any checker runs.** In the stage registry
 `ruff_fix_apply` is order **30**, while `bandit`, `lint_imports`, `pip_audit`, `pyright`, `pytest`,
-`ruff_format_check`, `ruff_lint`, `psscriptanalyzer` and `shellcheck` are ALL order **40**. So a probe you plant to prove a checker fires can be DELETED
+`ruff_format_check`, `ruff_lint`, `psscriptanalyzer`, `shellcheck` and `envcheck` are ALL order
+**40**. So a probe you plant to prove a checker fires can be DELETED
 before that checker ever sees it: a bare unused `import` is removed at stage 30 and the gate greens
 having never examined it. To plant a probe that survives, BIND the imported name so `--fix` cannot
 remove it, and keep the binding after the last import or `E402` fires instead.
@@ -25,6 +26,30 @@ on the theory that it was skipped.
 The pinning differs per tool, which decides which environment a stage actually used: `pytest` runs
 on `ctx.python_cmd`, `pyright` is pinned via `--pythonpath`, and `lint-imports` is pinned to
 nothing.
+
+**`envcheck` refuses a child process started without the caller's environment.** The stage
+(order 40) reads the project's own `.py` files (gitignored files and virtualenvs skipped) and
+checks every `subprocess.run`, `Popen`, `call`, `check_call`, `check_output` and
+`asyncio.create_subprocess_exec` / `_shell` call that passes `env=`. A value is safe when it is
+`os.environ`, a copy or merge of it (`{**os.environ, ...}`, `dict(os.environ, ...)`,
+`os.environ | {...}`), a comprehension over it, an allowlist comprehension that keeps
+`SYSTEMROOT`, or `None`. A dict literal or `dict(...)` built without `os.environ`, or an
+allowlist without `SYSTEMROOT`, fails as `risky`: on Windows that child has no `SystemRoot` and
+dies before it does any work (`WinError 10106` on importing `asyncio`, or Python's
+`failed to get random numbers`). A value the check cannot follow fails too, as `unknown`.
+
+It follows local assignments, closures, module constants, same-module helper returns,
+same-module callers of a parameter (defaults included) and pytest fixtures (the same file, then
+each `conftest.py` up to the project root): a test's or fixture's parameter is looked up as a
+fixture. A helper's parameter is followed through its callers, which are out of view for a
+lambda and for a helper with a decorator other than `staticmethod`, `classmethod`, `cache`,
+`lru_cache` or `wraps`, so such a parameter reads as `unknown`. There is no marker and no
+switch: fix each site as its `remedy` says, usually `env={**os.environ, **extra}`. Exit 0 when
+clean, 1 with findings, 2 when no file was examined although the project has `.py` files (a
+count of zero is a refusal, not a pass); a file that does not parse is skipped with a note on
+stderr, and ruff reports it. In JSON mode (bmk's default) it prints one object,
+`{"findings": [{"path", "line", "call", "expression", "kind", "reason", "remedy"}], "files": N}`,
+with an `"error"` key (a one-line explanation) added on exit 2.
 
 **`pyright` checks every OS your CI runs on.** pyright type-checks one platform
 per run, so a check on Linux passes code whose types break under Windows' stubs (`os.geteuid()`,
