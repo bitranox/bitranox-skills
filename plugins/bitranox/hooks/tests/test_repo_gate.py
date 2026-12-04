@@ -245,6 +245,14 @@ def test_json_valid_flags_broken_plugin_json(tmp_path):
     assert any("plugin.json" in line for line in failures)
 
 
+def test_json_valid_flags_broken_dispatch_json(tmp_path):
+    """The dispatcher's script list: broken, every multi-script hook event runs nothing."""
+    make_repo(tmp_path)
+    write(tmp_path / "plugins/bitranox/hooks/dispatch.json", '{"Stop": [}')
+    failures = RG.check_json_valid(tmp_path)
+    assert any("dispatch.json" in line for line in failures)
+
+
 # --------------------------------------------------------------------------
 # git-dependent checks self-skip outside a git repo
 # --------------------------------------------------------------------------

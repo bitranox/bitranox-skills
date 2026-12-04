@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-banner.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-listing-budget.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/tmp-prune-hook.py\" \"--when=compact\" \"${CLAUDE_PLUGIN_ROOT}/hooks/compact-resume.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"--event=SessionStart\""
           }
         ]
       }
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/recall-memory.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-router.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/sibling-ledger.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/forgotten-backstop-nudge.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"--event=UserPromptSubmit\""
           }
         ]
       }
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-pgrep-self-match.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-env-dump.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-partial-typecheck.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-unbounded-find.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-edit-guard.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/repo-gate-hook.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-footgun-guard.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-git-semicolon-chain.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-commit-branch-guard.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/commit-tell-sweep.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-sed-structured-files.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-masked-gate-exit.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-or-echo-verdict.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-index-splice.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/sibling-ledger.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-commit-beside-sibling-gate.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/toolbox-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/gated-prep-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/sed-line1-range-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/tail-obsolete-count-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/pct-path-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/nudge-detector-footguns.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/missing-mechanism-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-revparse-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-ls-files-tracking-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/bmk-gate-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/make-push-args-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/sha-literal-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/arbitrary-sleep-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/unbuffered-python-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/shell-prefix-selfref-guard.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-cmd-if-chain.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/venv-guard.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/warn-inline-powershell.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/warn-ps1-copy.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/retry-with-a-flag-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-wrong-repo-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-write-after-sibling-cd.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/git-path-not-here-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stamp-clock-nudge.py\" \"--when=Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-claim-guard.py\" \"--when=Task|Agent\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-probe-capability-gate.py\" \"--when=Task|Agent\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-model-gate.py\" \"--when=Task|Agent\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-backstop-nudge.py\" \"--when=Task|Agent\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-brief-pyright-nudge.py\" \"--when=Task|Agent\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-brief-fetch-nudge.py\" \"--when=Task|Agent|SendMessage\" \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-brief-must-not-nudge.py\" \"--when=AskUserQuestion\" \"${CLAUDE_PLUGIN_ROOT}/hooks/missing-mechanism-nudge.py\" \"--when=EnterWorktree\" \"${CLAUDE_PLUGIN_ROOT}/hooks/enter-worktree-first-refusal.py\" \"--when=Edit|Write|MultiEdit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-edit-guard.py\" \"--when=Edit|Write|MultiEdit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/store-edit-guard.py\" \"--when=Edit|Write|MultiEdit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/toolbox-nudge.py\" \"--when=Edit|Write|MultiEdit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/config-edit-guard.py\" \"--when=Edit|Write|MultiEdit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/unchained-gate-in-doc.py\" \"--when=Edit|Write|MultiEdit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stamp-clock-nudge.py\" \"--when=Edit|Write|MultiEdit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-claim-guard.py\" \"--when=Write|Bash|PowerShell\" \"${CLAUDE_PLUGIN_ROOT}/hooks/jig-repetition-nudge.py\" \"--when=Bash|PowerShell|Write|Edit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/recovery-retry-gate.py\" \"--when=Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Skill\" \"${CLAUDE_PLUGIN_ROOT}/hooks/tooling-detour-nudge.py\" \"--when=Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Task|Agent\" \"${CLAUDE_PLUGIN_ROOT}/hooks/raw-char-arg-nudge.py\" \"--when=Monitor\" \"${CLAUDE_PLUGIN_ROOT}/hooks/toolbox-nudge.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"--event=PreToolUse\""
           }
         ]
       }
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"--when=Write|Edit|MultiEdit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/validate-structured-files.py\" \"--when=Write|Edit|MultiEdit|NotebookEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/touched-paths.py\" \"--when=Write|Edit|MultiEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/tell-sweep.py\" \"--when=Write|Edit|MultiEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/non-ascii-introduced.py\" \"--when=Write|Edit|MultiEdit\" \"${CLAUDE_PLUGIN_ROOT}/hooks/reformat-md-tables.py\" \"--when=Bash|PowerShell|Monitor\" \"${CLAUDE_PLUGIN_ROOT}/hooks/reformat-md-tables.py\" \"--when=Bash|PowerShell|Monitor\" \"${CLAUDE_PLUGIN_ROOT}/hooks/ci-watch-nudge.py\" \"--when=Bash|PowerShell|Monitor\" \"${CLAUDE_PLUGIN_ROOT}/hooks/grep-ignored-empty-nudge.py\" \"--when=Bash|PowerShell|Monitor\" \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-claim-guard.py\" \"--when=AskUserQuestion\" \"${CLAUDE_PLUGIN_ROOT}/hooks/user-decision-log.py\" \"--when=Task|Agent\" \"${CLAUDE_PLUGIN_ROOT}/hooks/withheld-report-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/context-watcher.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"--event=PostToolUse\""
           }
         ]
       }
@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/self-improve-gate.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/decision-review-nudge.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/context-watcher.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/ci-watch-gate.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/tmp-prune-hook.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/sibling-ledger.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/user-decision-log.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"--event=Stop\""
           }
         ]
       }
@@ -118,7 +118,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/sibling-ledger.py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/publish-after-failed-edit-note.py\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"--event=PostToolBatch\""
           }
         ]
       }

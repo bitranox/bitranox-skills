@@ -29,6 +29,31 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.36.1]
+
+### Fixed
+
+- A PostToolUse or Stop refusal through the hook dispatcher no longer starts with a block of about
+  1200 characters. Claude Code heads such a JSON block with `hook blocking error from command:`
+  and the whole hook command, which listed every script of the event; the command now reads
+  `hook_dispatch.py" "--event=<Event>"` (at most 129 characters). A PreToolUse deny was never
+  affected: it shows the reason alone.
+
+### Changed
+
+- The dispatcher's script lists moved from the `hooks.json` command lines into
+  `hooks/dispatch.json`, one ordered list per event, each entry `{"script": ..., "when": ...}`
+  (`when` as `--when` was before). The scripts, their order and their filters are unchanged; the
+  expanded registrations are identical row for row. A new hook is an entry in dispatch.json under
+  its event.
+- A list that is missing, unreadable, empty for the event, holds a malformed entry, or belongs to
+  another event than the one on stdin runs no script and is named in `systemMessage`.
+- `repo-gate.py`'s json-valid check covers `hooks/dispatch.json`.
+- `meta-skill-writer` (`references/bundled-scripts.md`) says where a new hook is registered.
+
+Reading the file costs nothing measurable: Linux, median of 7, every scenario still one process,
+11.36.0 -> 11.36.1 within the run-to-run spread (PreToolUse Bash 121 -> 112 ms, Stop 234 -> 234 ms).
+
 ## [11.36.0]
 
 ### Changed

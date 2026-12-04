@@ -68,6 +68,9 @@ does not silently break it. These rules are enforced/encoded by `.gitattributes`
   block code). Python is started on a small
   `-c` bootstrap rather than on the script, because python's own "can't open file" exit is 2, the
   block code: a script that vanishes or cannot be opened degrades instead.
+- **A new hook is an entry in `hooks/dispatch.json` under its event**, with `when` naming the tools
+  it runs on, never a new group in hooks.json: a new group starts its own interpreter again, and
+  `test_an_event_with_two_or_more_scripts_has_exactly_one_registration` refuses it.
 
 When a learning here applies beyond this repo (it usually does), it also belongs in the shared
 `meta-skill-writer` skill's `references/bundled-scripts.md` ("Bundled scripts and hooks: keep

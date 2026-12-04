@@ -11,6 +11,7 @@ import pytest
 
 import shell_text
 import toolbox_nudge as N
+from hook_registrations import registrations
 
 
 # ---- the pure matcher ---------------------------------------------------------------------------
@@ -298,10 +299,8 @@ def test_main_leaves_an_ordinary_monitor_wait_loop_alone(home, monkeypatch, caps
 
 
 def test_the_hooks_json_routes_monitor_to_the_nudge():
-    hooks = json.loads((Path(N.__file__).parent / "hooks.json").read_text(encoding="utf-8"))
-    routed = [e["matcher"] for e in hooks["hooks"]["PreToolUse"]
-              if any("toolbox-nudge.py" in h.get("command", "") for h in e["hooks"])]
-    assert any("Monitor" in m.split("|") for m in routed), routed
+    routed = [r.tools for r in registrations() if r.event == "PreToolUse" and r.script == "toolbox-nudge.py"]
+    assert any("Monitor" in tools for tools in routed), routed
 
 
 def test_main_nudges_on_hand_rolled_write(home, monkeypatch, capsys):

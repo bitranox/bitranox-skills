@@ -82,3 +82,33 @@ def test_a_when_filter_on_a_single_script_registration_is_unreadable(tmp_path):
     path = _write(tmp_path, {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]})
     assert registrations(path) == []
     assert unreadable(path) == [("PreToolUse", command)]
+
+
+def _by_event(event):
+    return {"type": "command", "command": SHIM + ROOT % DISPATCHER + f' "--event={event}"'}
+
+
+def test_an_event_command_reads_its_list_from_the_dispatch_json_beside_it(tmp_path):
+    path = _write(tmp_path, {"PreToolUse": [{"matcher": "Bash|Edit", "hooks": [_by_event("PreToolUse")]}]})
+    (tmp_path / "dispatch.json").write_text(json.dumps(
+        {"PreToolUse": [{"script": "a.py", "when": "Edit"}, {"script": "b.py"}]}), encoding="utf-8")
+    assert registrations(path) == [
+        Registration("PreToolUse", "Edit", "a.py", True),
+        Registration("PreToolUse", "Bash|Edit", "b.py", True),
+    ]
+    [group] = dispatch_groups(path)
+    assert group.scripts == (("a.py", "Edit"), ("b.py", ""))
+    assert group.command_args == ("--event=PreToolUse",)
+    assert unreadable(path) == []
+
+
+def test_an_event_command_without_a_usable_list_is_unreadable(tmp_path):
+    hooks = {"Stop": [{"hooks": [_by_event("Stop")]}],
+             "UserPromptSubmit": [{"hooks": [_by_event("Stop")]}]}
+    path = _write(tmp_path, hooks)
+    commands = [("Stop", _by_event("Stop")["command"]), ("UserPromptSubmit", _by_event("Stop")["command"])]
+    assert unreadable(path) == commands  # no dispatch.json at all
+    (tmp_path / "dispatch.json").write_text(json.dumps({"Stop": [{"script": "a.py"}]}), encoding="utf-8")
+    # The list is read, but a command registered under another event than it names is still refused.
+    assert unreadable(path) == commands[1:]
+    assert registrations(path) == [Registration("Stop", "", "a.py", True)]

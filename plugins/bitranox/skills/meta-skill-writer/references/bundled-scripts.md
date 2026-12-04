@@ -29,7 +29,9 @@ so Windows does not silently break it:
   when it cannot run the script (missing file, no Python 3, an unexpected shell) it exits 2, so
   a hook registration must pass `--hook` as the FIRST shim argument, before the script path, to
   get the exit-0 contract below. Copy the exact command form from any entry in the plugin's
-  `hooks/hooks.json`; a skill step that launches a script never passes `--hook`.
+  `hooks/hooks.json`; a skill step that launches a script never passes `--hook`. In this plugin a
+  new hook is an entry in `hooks/dispatch.json` under its event, with `when` naming the tools it
+  runs on, never a new group in hooks.json.
 - **Git Bash on Windows.** Write hooks for Git Bash (Git for Windows). `run-python.sh` also
   runs them under Cygwin, best-effort and untested there. WSL reports `Linux` to `uname -s`, so
   nothing can tell it apart from Linux; it runs as Linux and resolves a Linux interpreter. Guard

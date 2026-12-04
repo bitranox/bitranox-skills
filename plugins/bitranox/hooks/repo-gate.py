@@ -30,7 +30,7 @@ Checks:
   1. tests-exist  - every skill/hook package that ships non-demo .py has a tests/ dir
                     with at least one test_*.py (demos/ and examples/ are exempt).
   2. pytest       - the test suite passes (hook mode: the fast hooks/tests; CI: all).
-  3. json-valid   - plugin.json, marketplace.json, hooks.json all parse.
+  3. json-valid   - plugin.json, marketplace.json, hooks.json, dispatch.json all parse.
   4. lf-endings   - no tracked *.py/*.sh/*.json/*.jsonl contains a CRLF.
   5. version-bump - HOOK MODE ONLY (maintainer pre-commit): if anything under plugins/
                     changed vs origin/master, plugin.json version must differ. Skipped in
@@ -256,6 +256,7 @@ def check_json_valid(root: Path) -> list[str]:
         root / "plugins" / "bitranox" / ".claude-plugin" / "plugin.json",
         root / ".claude-plugin" / "marketplace.json",
         root / "plugins" / "bitranox" / "hooks" / "hooks.json",
+        root / "plugins" / "bitranox" / "hooks" / "dispatch.json",
     ]
     bad: list[str] = []
     for t in targets:

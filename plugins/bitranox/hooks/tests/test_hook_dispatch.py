@@ -233,6 +233,80 @@ def test_only_a_script_in_the_hooks_dir_runs(tmp_path):
     assert "evil-outside.py" in message and "script not found" in message
 
 
+def _write_list(tmp_path, content):
+    path = tmp_path / "dispatch.json"
+    path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+    return path
+
+
+def test_listed_scripts_reads_the_events_entries_in_order(tmp_path):
+    path = _write_list(tmp_path, {"PreToolUse": [{"script": "a.py", "when": "Bash"}, {"script": "b.py"}]})
+    assert D.listed_scripts("PreToolUse", path) == [("a.py", "Bash"), ("b.py", "")]
+
+
+@pytest.mark.parametrize("content,event,expected", [
+    (None, "PreToolUse", "cannot read"),
+    ("{not json", "PreToolUse", "cannot read"),
+    ([], "PreToolUse", "lists no scripts"),
+    ({"Stop": [{"script": "a.py"}]}, "PreToolUse", "lists no scripts"),
+    ({"PreToolUse": []}, "PreToolUse", "lists no scripts"),
+    ({"PreToolUse": ["a.py"]}, "PreToolUse", "malformed"),
+    ({"PreToolUse": [{"when": "Bash"}]}, "PreToolUse", "malformed"),
+    ({"PreToolUse": [{"script": ""}]}, "PreToolUse", "malformed"),
+    ({"PreToolUse": [{"script": "a.py", "when": ""}]}, "PreToolUse", "malformed"),
+    ({"PreToolUse": [{"script": "a.py", "matcher": "Bash"}]}, "PreToolUse", "malformed"),
+])
+def test_an_unreadable_list_is_refused_with_its_reason(tmp_path, content, event, expected):
+    path = tmp_path / "dispatch.json" if content is None else _write_list(tmp_path, content)
+    with pytest.raises(ValueError, match=expected):
+        D.listed_scripts(event, path)
+
+
+def _copied_dispatcher(tmp_path, listed, marker):
+    """hook_dispatch.py beside its own dispatch.json and a script that leaves a marker when it runs."""
+    (tmp_path / "hook_dispatch.py").write_bytes((HOOKS_DIR / "hook_dispatch.py").read_bytes())
+    (tmp_path / "leave-marker.py").write_text(f"open({str(marker)!r}, 'w').close()\n", encoding="utf-8")
+    if listed is not None:
+        _write_list(tmp_path, listed)
+    return tmp_path / "hook_dispatch.py"
+
+
+@pytest.mark.parametrize("listed,args,event,expected", [
+    (None, ["--event=Stop"], "Stop", "cannot read dispatch.json"),
+    ({"PreToolUse": [{"script": "leave-marker.py"}]}, ["--event=Stop"], "Stop", "lists no scripts for Stop"),
+    ({"Stop": [{"script": "leave-marker.py", "if": "x"}]}, ["--event=Stop"], "Stop", "malformed entry"),
+    ({"Stop": [{"script": "leave-marker.py"}]}, ["--event=Stop"], "UserPromptSubmit",
+     "registered for Stop, called on UserPromptSubmit"),
+    ({"Stop": [{"script": "leave-marker.py"}]}, ["--event=Stop", "leave-marker.py"], "Stop",
+     "--event takes no other arguments"),
+])
+def test_an_unusable_list_runs_nothing_and_says_so(tmp_path, listed, args, event, expected):
+    marker = tmp_path / "ran"
+    (tmp_path / "hooks").mkdir()
+    dispatcher = _copied_dispatcher(tmp_path / "hooks", listed, marker)
+    proc = subprocess.run([sys.executable, str(dispatcher), *args],
+                          input=json.dumps({"hook_event_name": event}).encode(),
+                          capture_output=True, check=False, timeout=120)
+    assert proc.returncode == 0, proc.stderr
+    assert not marker.exists()
+    assert proc.stdout.strip(), "no answer at all: the unusable list was passed over silently"
+    message = json.loads(proc.stdout)["systemMessage"]
+    assert "hook_dispatch" in message and expected in message, message
+
+
+def test_a_listed_script_runs_through_the_event_argument(tmp_path):
+    """Liveness for the refusals above: the same copied dispatcher runs a script its list names."""
+    marker = tmp_path / "ran"
+    (tmp_path / "hooks").mkdir()
+    dispatcher = _copied_dispatcher(tmp_path / "hooks", {"Stop": [{"script": "leave-marker.py"}]}, marker)
+    proc = subprocess.run([sys.executable, str(dispatcher), "--event=Stop"],
+                          input=json.dumps({"hook_event_name": "Stop"}).encode(),
+                          capture_output=True, check=False, timeout=120)
+    assert proc.returncode == 0, proc.stderr
+    assert marker.exists()
+    assert proc.stdout == b""
+
+
 def test_report_mode_prints_each_scripts_result(tmp_path):
     payload = json.dumps({"hook_event_name": "PreToolUse"}).encode()
     proc = _dispatch(["no-such-hook.py"], payload, env=dict(os.environ, BITRANOX_DISPATCH_REPORT="1"))
@@ -392,6 +466,25 @@ def test_an_event_with_two_or_more_scripts_has_exactly_one_registration():
             assert [g.event for g in _groups()].count(event) == 1, event
 
 
+def test_every_registered_command_is_short():
+    """Claude Code heads a PostToolUse or Stop block with the whole command, before the reason.
+
+    With every script in the command that header was about 1200 characters; the list belongs in
+    dispatch.json and the command names only the event.
+    """
+    config = json.loads((HOOKS_DIR / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    commands = [h["command"] for groups in config.values() for group in groups for h in group["hooks"]]
+    assert commands
+    assert [c for c in commands if len(c) > 160] == []
+    assert all(g.command_args == (f"--event={g.event}",) for g in _groups())
+
+
+def test_every_dispatch_list_has_exactly_one_registration():
+    """A list no registration reads never runs; a registration with no list runs nothing."""
+    listed = json.loads(D.DISPATCH_LIST.read_text(encoding="utf-8"))
+    assert sorted(listed) == sorted(g.event for g in _groups())
+
+
 def test_a_when_filter_is_written_only_where_it_narrows_the_registration():
     for g in _groups():
         registered = set(g.matcher.split("|")) if g.matcher else None
@@ -489,8 +582,8 @@ def test_registered_groups_answer_as_separate_processes(tmp_path):
             for home in homes:
                 home.mkdir(parents=True)
             a = _separately(scripts, _payload(event, tool, extra, homes[0], cwd), _env(homes[0], cwd), cwd)
-            # The registered argv, `--when=` filters included: the dispatcher must pick these scripts itself.
-            b = _together(group.argv, _payload(event, tool, extra, homes[1], cwd), _env(homes[1], cwd), cwd)
+            # The registered arguments (`--event=`): the dispatcher must read its list and pick these itself.
+            b = _together(group.command_args, _payload(event, tool, extra, homes[1], cwd), _env(homes[1], cwd), cwd)
             assert sorted(b) == sorted(scripts), (event, tool)
             for script in scripts:
                 compared += 1
@@ -517,7 +610,7 @@ def test_a_registered_block_reaches_claude_code_as_a_json_deny_with_the_scripts_
     alone = subprocess.run([sys.executable, str(HOOKS_DIR / "block-pgrep-self-match.py")], input=payload,
                            capture_output=True, env=_env(home, cwd), cwd=cwd, check=False, timeout=120)
     assert alone.returncode == 2
-    proc = _dispatch(group.argv, payload, env=_env(home, cwd), cwd=cwd)
+    proc = _dispatch(group.command_args, payload, env=_env(home, cwd), cwd=cwd)
     assert proc.returncode == 0
     specific = json.loads(proc.stdout)["hookSpecificOutput"]
     assert specific["permissionDecision"] == "deny"

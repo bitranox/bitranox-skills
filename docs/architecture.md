@@ -71,15 +71,22 @@ shim itself exit 0 so a broken hook never wedges a turn. Without `--hook` (a CLI
 same failures exit 2 (could not run), so a mistyped script path cannot read as a clean pass.
 
 Every event with two or more scripts has exactly one registration:
-[`hook_dispatch.py`](../plugins/bitranox/hooks/hook_dispatch.py) with the event's scripts as
-arguments. Its matcher is the union of the names the scripts react to, and each script whose names
-are narrower carries them in a `--when=A|B` argument before it, so a tool no hook watches (Read,
-Grep) still starts no process. A new hook joins its event's command with a `--when`, never as a
-group of its own. The dispatcher runs the scripts one after another in one interpreter, each as if
+[`hook_dispatch.py`](../plugins/bitranox/hooks/hook_dispatch.py) called with `--event=<Event>`,
+which reads that event's ordered script list from
+[`dispatch.json`](../plugins/bitranox/hooks/dispatch.json) beside it. The registration's matcher is
+the union of the names the scripts react to, and each script whose names are narrower carries them
+in its entry's `when` (`"when": "Edit|Write"`), so a tool no hook watches (Read, Grep) still starts
+no process. A new hook is an entry in dispatch.json under its event, never a group of its own in
+hooks.json. The list lives in a file rather than on the command line because Claude Code heads a
+PostToolUse or Stop block with the whole hook command, which as an argument list ran to about 1200
+characters. A list that is missing, unreadable or names another event runs no script and says so
+in `systemMessage`. The dispatcher runs the scripts one after another in one interpreter, each as if
 it were its own process (own stdin, stdout, stderr, argv; cwd and environment restored; code loaded
 from its `__pycache__` bytecode), and merges their answers into the one JSON answer Claude Code
 reads. A block comes back as a JSON deny or `decision: "block"` rather than exit 2, since an exit-2
-message names the whole command; every refusal is headed with `[bitranox: <script>.py]`, so the
+message names the whole command (a PreToolUse JSON deny shows the reason alone, a PostToolUse or
+Stop JSON block is headed with the command too); every refusal is headed with
+`[bitranox: <script>.py]`, so the
 reader still sees which guard refused. A Bash call thus starts one PreToolUse and one PostToolUse
 process; the measured cost and the one event that got slower (SessionStart, whose scripts no longer
 overlap) are in the dispatcher's Decisions. The table lists each script under its own row;

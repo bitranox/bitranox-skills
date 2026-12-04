@@ -358,7 +358,5 @@ def test_a_rejected_non_plan_tool_or_a_bare_rejection_is_not_logged(repo, tmp_pa
 
 
 def test_hooks_json_registers_it_on_stop():
-    groups = json.loads((_HOOK.parent / "hooks.json").read_text(encoding="utf-8"))["hooks"]["Stop"]
-    hits = [h for g in groups for h in g["hooks"]
-            if h["command"].endswith('/hooks/user-decision-log.py"')]
+    hits = [r for r in registrations() if r.event == "Stop" and r.script == "user-decision-log.py"]
     assert len(hits) == 1

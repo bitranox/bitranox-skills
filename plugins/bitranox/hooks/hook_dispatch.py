@@ -1,13 +1,18 @@
 """Run the hook scripts of one hook event in ONE Python process and merge their answers.
 
 Usage (hooks.json, one registration per event that has two or more scripts):
-    bash run-python.sh --hook hook_dispatch.py [--when=A|B] ${CLAUDE_PLUGIN_ROOT}/hooks/<script>.py ...
+    bash run-python.sh --hook hook_dispatch.py --event=<Event>
+The scripts of <Event> are listed, in order, in dispatch.json beside this file:
+    {"PostToolUse": [{"script": "validate-structured-files.py", "when": "Write|Edit"},
+                     {"script": "context-watcher.py"}], ...}
+The same list can be given as arguments instead (tests and benchmarks do):
+    hook_dispatch.py [--when=A|B] <script>.py ...
 
-`--when=A|B` applies to the script after it: that script runs only when the event's match field
-is exactly one of the names, the same test Claude Code applies to a matcher written as a plain
-list. The match field is the one Claude Code matches a group's matcher against: `tool_name` on
-the tool events, `source` on SessionStart, `trigger` on PreCompact and PostCompact. A script with
-no `--when` runs whenever the registration does.
+A `when` (or `--when=A|B` before a script argument) filters that one script: it runs only when the
+event's match field is exactly one of the names, the same test Claude Code applies to a matcher
+written as a plain list. The match field is the one Claude Code matches a group's matcher against:
+`tool_name` on the tool events, `source` on SessionStart, `trigger` on PreCompact and PostCompact.
+A script with no `when` runs whenever the registration does.
 
 Each script used to be its own registration, so one Bash tool call started 45 processes, each a
 bash and a Python interpreter. On Windows a start costs about 0.3 s even after the launcher fix,
@@ -28,9 +33,11 @@ The merged answer is one JSON object on stdout with exit 0, built the way Claude
 script's own answer:
 - a script that exits 2 blocks: on PreToolUse the answer denies with permissionDecision "deny",
   on the events that take a top-level decision it is decision "block", and the reason is that
-  script's own JSON reason or else its stderr. JSON is used rather than exit 2 because Claude Code
-  heads an exit-2 message with the whole hook command, which here would name every script of the
-  group. An event with neither form (SessionStart, ...) keeps exit 2 and stderr.
+  script's own JSON reason or else its stderr. On PreToolUse, JSON is used rather than exit 2
+  because Claude Code heads an exit-2 message with the whole hook command and shows a JSON deny's
+  reason alone; on PostToolUse and Stop it heads a JSON block with the command too, which is why
+  the command is kept short (see Decisions). An event with neither form (SessionStart, ...) keeps
+  exit 2 and stderr.
 - every refusal (a block, or a deny or block a script answers in JSON) is headed with the script
   that made it, `[bitranox: <script>.py]`: run alone, a script's exit-2 message was headed with its
   own command line, and the reader needs the name to report a false refusal or to find the guard.
@@ -47,8 +54,8 @@ Decisions:
 - One registration per event, its matcher the union of the names its scripts were registered
   under, and each script's own names in `--when`. A Bash call used to start five PreToolUse
   processes (the Bash group plus four single-script groups whose matchers also named Bash) and
-  two PostToolUse ones; it now starts one of each. hooks.json stays the one list of what runs
-  where, and a new hook joins its event's command with a `--when`, never as a new group. Pinned by
+  two PostToolUse ones; it now starts one of each. A new hook is an entry in dispatch.json under
+  its event, never a new group in hooks.json. Pinned by
   tests/test_hook_dispatch.py::test_registered_groups_*,
   ::test_an_event_with_two_or_more_scripts_has_exactly_one_registration and
   tests/test_hook_registrations.py. Measured (wall time of every process an event starts, run in
@@ -59,6 +66,18 @@ Decisions:
   (session-start.py 241 ms and skill-listing-budget.py 124 ms in-process on Windows) where their
   processes used to overlap. A Bash call saves more than that on every call; SessionStart pays it
   once per session.
+- The script list lives in dispatch.json, and the hooks.json command names only the event
+  (`--event=PostToolUse`, about 110 characters). Seen live on 11.36.0 (2026-12-04): Claude Code
+  heads a PostToolUse or Stop JSON block with `hook blocking error from command: "<command>"`, and
+  with every script and `--when` in the command that header was about 1200 characters in front of
+  the reason. Pinned by tests/test_hook_dispatch.py::test_every_registered_command_is_short and
+  ::test_registered_groups_answer_as_separate_processes, which runs the registered arguments.
+- Rejected: keeping the list in hooks.json (the header above), and a key of our own inside
+  hooks.json, since nothing shows Claude Code accepts unknown keys there.
+- A list that cannot be read (no dispatch.json, invalid JSON, no entry for the event, a malformed
+  entry) or an `--event` that is not the event on stdin runs no script and says so in
+  systemMessage: a registration mistake has to show. Pinned by
+  tests/test_hook_dispatch.py::test_an_unusable_list_runs_nothing_and_says_so.
 - Rejected: one registration per event with matcher "*". On PreToolUse every tool call would
   start a process, including Read, Grep and the other tools no hook watches. The union matcher
   keeps those at zero; PostToolUse has no matcher because context-watcher already ran on every
@@ -73,7 +92,8 @@ Decisions:
   97 ms against 3.5 ms from the .pyc on the Windows VM, 23 ms against 0.8 ms on Linux. Where the
   .pyc cannot be written (PYTHONDONTWRITEBYTECODE, a read-only directory) the loader compiles in
   memory, as before. Pinned by tests/test_hook_dispatch.py::test_a_script_loads_from_its_bytecode.
-- Rejected: exit 2 for a block. See above: the error header would list the whole group.
+- Rejected: exit 2 for a block. On PreToolUse the error header would name the command, where a
+  JSON deny shows only the reason.
 - A refusal names its script. Measured live on 11.35.0 (a JSON deny from block-unbounded-find):
   without the label the message no longer said which guard refused. Pinned by
   tests/test_hook_dispatch.py::test_a_refusal_is_headed_with_the_script_that_made_it.
@@ -99,7 +119,7 @@ from pathlib import Path
 from types import CodeType, ModuleType
 from typing import Final
 
-__all__ = ["Answer", "HookRun", "main", "merge_runs", "run_script", "when_matches"]
+__all__ = ["DISPATCH_LIST", "Answer", "HookRun", "listed_scripts", "main", "merge_runs", "run_script", "when_matches"]
 
 BLOCK_RC: Final = 2
 _HERE: Final = Path(__file__).resolve().parent
@@ -120,6 +140,9 @@ _MATCH_FIELD: Final = {
     "PostCompact": "trigger",
 }
 _WHEN: Final = "--when="
+_EVENT: Final = "--event="
+DISPATCH_LIST: Final = _HERE / "dispatch.json"
+_ENTRY_KEYS: Final = frozenset({"script", "when"})
 # A plain list of names: anything else Claude Code would read as a regex, which `--when` is not.
 _WHEN_VALUE: Final = re.compile(r"[A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*")
 
@@ -478,19 +501,68 @@ def _run_named(name: str, when: str | None, event: str, data: Mapping[str, objec
     return run_script(script, payload) if script is not None else _missing(label)
 
 
+def _entry(entry: object, event: str, source: str) -> tuple[str, str]:
+    """One dispatch.json entry as a (script, when) pair; when is "" for a script with no filter."""
+    if isinstance(entry, dict) and not set(entry) - _ENTRY_KEYS:
+        script, when = entry.get("script"), entry.get("when", "")
+        if isinstance(script, str) and script and isinstance(when, str) and ("when" not in entry or when):
+            return script, when
+    raise ValueError(f"{source} has a malformed entry under {event}: {json.dumps(entry)[:120]}")
+
+
+def listed_scripts(event: str, path: Path = DISPATCH_LIST) -> list[tuple[str, str]]:
+    """The (script, when) pairs dispatch.json lists for ``event``, in order; when is "" for none.
+
+    Raises:
+        ValueError: the file cannot be read or is not JSON, it lists no scripts for ``event``, or
+            an entry is not {"script": <name>} with an optional non-empty "when".
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read {path.name}: {exc}") from None
+    entries = data.get(event) if isinstance(data, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(f"{path.name} lists no scripts for {event or 'an unnamed event'}")
+    return [_entry(entry, event, path.name) for entry in entries]
+
+
+def _failure(message: str) -> HookRun:
+    return HookRun("hook_dispatch", 1, "", f"hook_dispatch: {message}\n")
+
+
+def _listed_names(args: Sequence[str], event: str) -> list[str] | HookRun:
+    """The argv dispatch.json gives for `--event=X`, or the failure that stops every script."""
+    listed = args[0][len(_EVENT):]
+    if len(args) != 1:
+        return _failure(f"--event takes no other arguments: {' '.join(args[1:])}")
+    if listed != event:
+        return _failure(f"registered for {listed}, called on {event or 'an unnamed event'}")
+    try:
+        pairs = listed_scripts(listed)
+    except ValueError as exc:
+        return _failure(str(exc))
+    return [arg for script, when in pairs for arg in ([f"{_WHEN}{when}", script] if when else [script])]
+
+
 def _report(runs: Sequence[HookRun]) -> str:
     return json.dumps([{"script": r.script, "rc": r.rc, "stdout": r.stdout, "stderr": r.stderr,
                         "ms": round(r.seconds * 1000, 1)} for r in runs], ensure_ascii=False) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run every script named in argv against this process's stdin and print the merged answer."""
-    names = list(sys.argv[1:] if argv is None else argv)
+    """Run the scripts argv names, or dispatch.json lists, on this stdin; print the merged answer."""
+    names: list[str] | HookRun = list(sys.argv[1:] if argv is None else argv)
     payload = sys.stdin.buffer.read()
     data = _parse_json(payload.decode("utf-8", errors="replace"))
     event = _event_name(data)
-    runs = [run for name, when in _named(names)
-            if (run := _run_named(name, when, event, data, payload)) is not None]
+    if names and names[0].startswith(_EVENT):
+        names = _listed_names(names, event)
+    if isinstance(names, HookRun):
+        runs = [names]
+    else:
+        runs = [run for name, when in _named(names)
+                if (run := _run_named(name, when, event, data, payload)) is not None]
     if os.environ.get(_REPORT_ENV) == "1":
         sys.stdout.write(_report(runs))
         return 0
