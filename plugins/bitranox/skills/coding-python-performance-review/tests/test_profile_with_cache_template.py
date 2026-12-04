@@ -190,6 +190,50 @@ def test_a_benefit_larger_than_the_spread_is_recommended(monkeypatch, capsys, ta
     assert "Improvement: 90.0%" in out                   # medians 1.00 s vs 0.10 s
 
 
+def test_one_stalled_cached_run_does_not_hide_a_real_benefit(monkeypatch, capsys, target):
+    """Load only ever makes a run slower. One cached run held up 0.37 s by a busy host must not
+    turn a 91% gain into a noise verdict: the fast arm's single slowest run is left out."""
+    rc, out, _order = _verdict(monkeypatch, capsys, target,
+                               uncached=[0.32, 0.321, 0.319, 0.32, 0.323],
+                               cached=[0.027, 0.027, 0.028, 0.027, 0.40])
+    assert rc == 0
+    assert "RECOMMEND:" in out, out
+
+
+def test_two_stalled_cached_runs_are_still_rejected_as_noise(monkeypatch, capsys, target):
+    """Only ONE run is left out: two cached runs above the fastest uncached one is an overlap."""
+    rc, out, _order = _verdict(monkeypatch, capsys, target,
+                               uncached=[0.32, 0.321, 0.319, 0.32, 0.323],
+                               cached=[0.027, 0.40, 0.028, 0.027, 0.41])
+    assert rc == 0
+    assert "RECOMMEND:" not in out
+    assert "REJECT" in out and "noise" in out
+
+
+def test_with_fewer_than_five_runs_no_run_is_left_out(monkeypatch, capsys, target):
+    """At 3 runs per arm, leaving one out reads pure noise as separated 1 time in 5, so the
+    strict rule holds there: one stalled cached run of three means REJECT."""
+    rc, out, _order = _verdict(monkeypatch, capsys, target,
+                               uncached=[0.32, 0.321, 0.319],
+                               cached=[0.027, 0.40, 0.028])
+    assert rc == 0
+    assert "RECOMMEND:" not in out
+    assert "REJECT" in out and "noise" in out
+
+
+@pytest.mark.parametrize(("cached", "uncached", "separated"), [
+    ([0.1, 0.1, 0.1, 0.1, 0.9], [0.5] * 5, True),          # one slow fast-arm run: left out
+    ([0.1, 0.1, 0.1, 0.9, 0.9], [0.5] * 5, False),         # two: an overlap
+    ([0.1] * 5, [0.5, 0.5, 0.5, 0.5, 0.05], False),        # a FAST slow-arm run is never left out
+    ([0.1, 0.9, 0.1], [0.5] * 3, False),                   # under five runs: strict
+    ([0.1] * 3, [0.5] * 3, True),
+    ([0.1] * 6 + [0.9], [0.5] * 7, True),                  # seven runs: one left out
+])
+def test_assess_leaves_out_only_the_fast_arms_slowest_run_from_five_runs(cached, uncached,
+                                                                         separated):
+    assert pwct.assess(uncached, cached)[1] is separated
+
+
 def test_the_arms_are_interleaved_not_run_in_two_blocks(monkeypatch, capsys, target):
     """All-uncached-then-all-cached would confound the arm with anything that drifts over the
     run (a warming disk cache, a CPU that throttles)."""
@@ -318,10 +362,17 @@ def test_e2e_a_cache_with_no_benefit_is_not_recommended(tmp_path, clean_env):
 
 
 def test_e2e_an_expensive_pure_function_is_recommended(tmp_path, clean_env):
-    """Each call sleeps 10 ms, so an uncached run takes at least 0.3 s and a cached run pays
-    one miss: the separation is decided by sleep() lower bounds, not by how fast the host is."""
+    """Each call sleeps 20 ms, so an uncached run takes at least 0.6 s and a cached run pays
+    one miss (~0.02 s). sleep() bounds only the uncached runs from below; a busy host can still
+    hold up a cached run. The template leaves the slowest cached run out from 5 runs, so one
+    such stall does not flip the verdict (it did on a host at load average 24).
+
+    The 20 ms is sized against load, not taste: every run is a pytest subprocess whose start-up
+    a CPU-starved host stretches by 0.1-0.3 s in both arms. With 10 ms per call (a 0.3 s signal)
+    the arms' margin under the gate's rule was +0.16 to +0.29 s and once -0.04 s (8 runs, the
+    test and six CPU burners pinned to two cores); with 20 ms it was +0.37 to +0.58 s."""
     files = dict(PROJECT_FILES)
-    files["mypkg/mod.py"] = "import time\n\n\ndef f(x):\n    time.sleep(0.01)\n    return x + 1\n"
+    files["mypkg/mod.py"] = "import time\n\n\ndef f(x):\n    time.sleep(0.02)\n    return x + 1\n"
     files["tests/test_f.py"] = ("from mypkg.mod import f\n\n\ndef test_f():\n"
                                 "    for _ in range(30):\n        assert f(3) == 4\n")
     proj = _project(tmp_path, files)

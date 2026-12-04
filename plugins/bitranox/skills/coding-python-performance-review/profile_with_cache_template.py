@@ -10,7 +10,9 @@ What it does: one untimed warm-up run of the test suite (imports, collection, fi
 caches), then REPEATS timed runs WITHOUT the cache and REPEATS WITH the function wrapped in
 a fresh lru_cache, interleaved (U C, C U, U C, ...) so anything that drifts during the
 experiment lands on both arms. It compares the medians, and it recommends the cache only
-when the two arms do not overlap at all - every cached run faster than every uncached one.
+when the arms do not overlap: every cached run faster than every uncached one, where from
+5 runs per arm the single slowest cached run is left out (load only makes a run slower, so
+one run held up by a busy host must not hide a real gain).
 One run per arm is not a measurement: on a small suite two identical runs differ by 30%.
 The copy may live anywhere (SKILL.md puts it in the scratch dir): the current directory goes
 on sys.path first, the way ``python -m pytest`` would put it there.
@@ -82,11 +84,14 @@ def _run_suite(label, clock=time.perf_counter):
 MIN_HIT_RATE_PERCENT = 20  # Minimum cache hit rate percentage to recommend caching
 MIN_IMPROVEMENT_PERCENT = 5  # Minimum performance improvement percentage to recommend caching
 CACHE_SIZE = 128  # Default LRU cache size
-# Timed runs per arm. Under pure noise every cached run beats every uncached one with
-# probability 1 / C(2*REPEATS, REPEATS): 1/252 at 5. Raise it for a very noisy suite; each
-# repeat costs two suite runs.
+# Timed runs per arm. Under pure noise the arms read as separated (see assess) with
+# probability 6/252 = 2.4% at 5 and 0.2% at 7; with 3 or 4 runs the strict rule holds,
+# 1/20 = 5% at 3. Raise it for a noisy suite; each repeat costs two suite runs.
 REPEATS = 5
 MIN_REPEATS = 3
+# From this many runs per arm the single slowest cached run is left out of the separation
+# test; below it, leaving one out would read pure noise as separated 1 time in 5 (at 3).
+LEAVE_ONE_OUT_FROM = 5
 
 # TODO: Update these
 MODULE_NAME = "module.submodule"
@@ -164,14 +169,22 @@ def profile_without_cache(clock=time.perf_counter):
 def assess(uncached, cached):
     """Compare the repeated timings of both arms; return (improvement %, separated).
 
-    *improvement* compares the medians. *separated* is True only when the slowest cached run
-    is still faster than the fastest uncached one: a median gap smaller than the spread of
-    the runs is noise, whatever its size."""
+    *improvement* compares the medians. *separated* is True only when the cached runs are
+    all faster than the fastest uncached one: a median gap smaller than the spread of the runs
+    is noise, whatever its size. From LEAVE_ONE_OUT_FROM runs per arm the single slowest
+    cached run is left out first. Load only ever makes a run slower, so a stall can hide a
+    gain only through the fast arm's slowest run; on the slow arm it pushes a run away from
+    the boundary. Comparing the extremes as they are (max < min) turned one run held up by a
+    busy host into a REJECT of a 91% gain, and every extra repeat was one more chance of it.
+    Under pure noise this rule reads separated 6 times in 252 at 5 runs (2.4%), the strict
+    one 1 in 252; quartiles were rejected at 26 in 252 (10.3%)."""
     median_uncached = statistics.median(uncached)
     median_cached = statistics.median(cached)
     improvement = ((median_uncached - median_cached) / median_uncached * 100
                    if median_uncached > 0 else 0)
-    return improvement, max(cached) < min(uncached)
+    ordered = sorted(cached)
+    slowest_counted = ordered[-2] if len(ordered) >= LEAVE_ONE_OUT_FROM else ordered[-1]
+    return improvement, slowest_counted < min(uncached)
 
 
 def recommend(improvement, hit_rate, *, separated):
@@ -185,7 +198,8 @@ def recommend(improvement, hit_rate, *, separated):
         return f"REJECT: Performance improvement ({improvement:.1f}%) too low (minimum {MIN_IMPROVEMENT_PERCENT}%)"
     if not separated:
         return (f"REJECT: Performance improvement ({improvement:.1f}%) is within run-to-run noise: "
-                f"the cached and uncached runs overlap (raise REPEATS to measure more precisely)")
+                f"the cached and uncached runs overlap (raise REPEATS to measure more "
+                f"precisely; from {LEAVE_ONE_OUT_FROM} runs one slow cached run is left out)")
     return (f"RECOMMEND: Apply @lru_cache(maxsize={CACHE_SIZE})\n"
             f"  Expected speedup: {improvement:.1f}%\n"
             f"  Cache hit rate: {hit_rate:.1f}%")

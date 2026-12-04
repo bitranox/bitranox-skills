@@ -69,7 +69,9 @@ with a confidence interval; "No change in performance detected" or "Change withi
 threshold" is not a win. The two runs happen one after the other, so one pair is all-A-then-all-B:
 alternate old and new at least three times each, saving each run under its own name
 (`--save-baseline old1`, then `new1`, `old2`, ...), and compare saved runs without re-sampling
-(`--load-baseline new1 --baseline old1`) before calling a change real. `black_box` keeps the
+(`--load-baseline new1 --baseline old1`) before calling a change real; judge those alternating
+runs by the generic step 4 rule (the arms must not overlap, and from five runs per arm the
+faster arm's single slowest run is left out). `black_box` keeps the
 compiler from deleting the work being timed. A criterion run is a micro-benchmark: confirm a win
 on the real workload too.
 

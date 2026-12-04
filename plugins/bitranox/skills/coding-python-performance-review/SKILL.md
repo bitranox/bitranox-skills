@@ -627,8 +627,10 @@ Wait for the user's response before proceeding to the next finding.
    an untimed warm-up run it times the suite `REPEATS` (default 5) times without and 5 times
    with a fresh cache, interleaved, and prints the hit rate, the median improvement, and a
    RECOMMEND/REJECT verdict: it recommends only when the hit rate is >20%, the median
-   improvement is >5%, AND every cached run beat every uncached run - otherwise REJECT as
-   run-to-run noise (raise `REPEATS` for a noisy suite).
+   improvement is >5%, AND the arms do not overlap by the rule of the generic step 4: every
+   cached run beat every uncached run, where from 5 runs per arm the single slowest cached run
+   is left out (a busy host can hold up one cached run) - otherwise REJECT as run-to-run noise
+   (raise `REPEATS` for a noisy suite).
 3. **On REJECT: do not add the cache.** Report the measured numbers and move on - a measured
    rejection is a successful finding, not a failure. **On ABORT (exit 2)** there is no
    measurement, so do not add the cache. Either a suite run failed, with or without the cache

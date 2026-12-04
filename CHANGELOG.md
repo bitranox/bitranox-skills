@@ -29,6 +29,22 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.38.0]
+
+### Fixed
+
+- `coding-python-performance-review`: `profile_with_cache_template.py` no longer loses a real
+  cache gain to one stalled run on a busy host. The arms count as separated when every cached run
+  beats the fastest uncached run, with the single slowest cached run left out from five runs per
+  arm (with three or four runs nothing is left out). Load only ever slows a run, so one stall could
+  hide a gain only through that run; under pure noise the rule reads as separated 2.4 percent of
+  the time at five runs and 0.2 percent at seven. The generic `coding-performance-review` step 4
+  and `coding-rust-performance-review` state the same rule.
+- The template's end-to-end RECOMMEND test sleeps 20 ms per call instead of 10, so pytest start-up
+  noise on a CPU-starved host no longer reaches its signal: with the test and six CPU burners
+  pinned to two cores the arms' margin was +0.37 to +0.58 s, against +0.16 to +0.29 s and once
+  -0.04 s with 10 ms.
+
 ## [11.37.1]
 
 ### Changed

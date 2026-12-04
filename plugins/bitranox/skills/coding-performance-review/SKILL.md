@@ -34,15 +34,21 @@ in code. The language skills add their own tools on top of this one; the method 
 3. **Identical settings on both sides.** Same build mode and flags, input, data size, warm or cold
    state, host and concurrency. Diff what each side RESOLVED, defaults included, not its config
    file.
-4. **Interleave the arms: A, B, A, B, at least three runs each.** All-A-then-all-B confounds the
-   arm with the clock (thermal state, other load, caches). Report the median and the spread per
-   arm; a difference smaller than the spread within one arm is noise. On a shared or loaded host
-   a wall-clock suite timing cannot resolve a few-percent change: compare user CPU
-   (`/usr/bin/time -f %U`) on a serial subset that exercises the hot path, with the old arm in a
-   detached worktree proven to run its own code. CPU seconds are not immune to load either
-   (shared caches, memory bandwidth, frequency): before taking any figure, check that none of
-   your OWN background jobs (a suite profile, a gate, a build) is still running, and take the
-   before figure inside the same interleaved run as the after, never from an earlier single run.
+4. **Interleave the arms: A, B, A, B, at least three runs each.** All-A-then-all-B confounds the arm
+   with the clock (thermal state, other load, caches). Report the median and the spread per arm. A
+   difference is real only when the arms do not overlap: every run of the faster arm is faster than
+   the fastest run of the slower arm, and from five runs per arm the faster arm's single slowest run
+   is left out first (one run, however many there are). Load only ever makes a run slower, so one
+   stall can hide a real gain only through the faster arm's slowest run; compared bare, one stalled
+   run turned a 91 percent gain into noise, and each extra run is one more chance of that. Under
+   pure noise this reads as real 2.4 percent of the time at five runs and 0.2 at seven; with three
+   or four runs leave nothing out (5 percent at three). On a shared or loaded host a wall-clock
+   suite timing cannot resolve a few-percent change: compare user CPU (`/usr/bin/time -f %U`) on a
+   serial subset that exercises the hot path, with the old arm in a detached worktree proven to run
+   its own code. CPU seconds are not immune to load either (shared caches, memory bandwidth,
+   frequency): before taking any figure, check that none of your OWN background jobs (a suite
+   profile, a gate, a build) is still running, and take the before figure inside the same
+   interleaved run as the after, never from an earlier single run.
 5. **Pin the core on a hybrid CPU.** On a CPU with performance and efficiency cores (on Linux,
    compare `cpuinfo_max_freq` across `/sys/devices/system/cpu/cpu*/cpufreq/`), identical code
    spreads widely by core placement alone. Pin each run (`taskset -c N`, `sched_setaffinity`) or
