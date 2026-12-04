@@ -40,14 +40,18 @@ dies before it does any work (`WinError 10106` on importing `asyncio`, or Python
 
 It follows local assignments, closures, module constants, same-module helper returns,
 same-module callers of a parameter (defaults included) and pytest fixtures (the same file, then
-each `conftest.py` up to the project root): a test's or fixture's parameter is looked up as a
-fixture. A helper's parameter is followed through its callers, which are out of view for a
-lambda and for a helper with a decorator other than `staticmethod`, `classmethod`, `cache`,
-`lru_cache` or `wraps`, so such a parameter reads as `unknown`. There is no marker and no
-switch: fix each site as its `remedy` says, usually `env={**os.environ, **extra}`. Exit 0 when
-clean, 1 with findings, 2 when no file was examined although the project has `.py` files (a
-count of zero is a refusal, not a pass); a file that does not parse is skipped with a note on
-stderr, and ruff reports it. In JSON mode (bmk's default) it prints one object,
+each `conftest.py` up to the project root, the directory bmk runs in, passed as
+`--project-dir`): a test's or fixture's parameter is looked up as a fixture, and
+`@pytest.fixture` does not put it out of view. A helper's parameter is followed through its
+callers, which are out of view for a lambda and for a helper with a decorator other than
+`staticmethod`, `classmethod`, `cache`, `lru_cache` or `wraps`, so such a parameter reads as
+`unknown`. There is no marker and no switch: fix each site as its `remedy` says, usually
+`env={**os.environ, **extra}`. Exit 0 when clean, 1 with findings, 2 when no file was examined
+although the project has `.py` files (a count of zero is a refusal, not a pass); a file that
+does not parse is skipped with a note on stderr, and ruff reports it. With `--human` each
+finding prints as `<path>:<line>: <call> env=<expression>` plus a `reason:` and a `remedy:`
+line, then one summary line (`envcheck: N findings (R risky, U unknown) in F .py files`). In
+JSON mode (bmk's default) it prints one object,
 `{"findings": [{"path", "line", "call", "expression", "kind", "reason", "remedy"}], "files": N}`,
 with an `"error"` key (a one-line explanation) added on exit 2.
 

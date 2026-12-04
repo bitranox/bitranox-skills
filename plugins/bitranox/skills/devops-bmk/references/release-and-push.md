@@ -226,9 +226,11 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
   alone, because it is correct: re-run once the version resolves, and release the dependent only
   after CI is green on that commit. The lag runs the other way too: a floor you raised by hand to
   a release the JSON does not list yet is reported as `floor >=X matches no listed release on
-  PyPI, floor kept` and left as written. It does not block the lock, since uv reads the Simple
-  index, which may already serve the release. If the lock still fails, wait until both endpoints
-  list the release and run the gate again.
+  PyPI, floor kept` and left as written. It is an `[XX]` row of the dependency report (shown with
+  `--human`; JSON mode runs the check silently) and fails nothing: an error about
+  reading PyPI never fails the check, so an index outage cannot block a push, and it does not
+  block the lock, since uv reads the Simple index, which may already serve the release. If the
+  lock still fails, wait until both endpoints list the release and run the gate again.
 - **Right after a green publish, a version missing from PyPI is index lag, not a failed upload.**
   Either `info.version` in `https://pypi.org/pypi/<pkg>/json` or the Simple index
   `https://pypi.org/simple/<pkg>/` (what resolvers read; ask for JSON with

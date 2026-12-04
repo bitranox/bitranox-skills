@@ -50,7 +50,7 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   pytest fixtures up to the project root), its exit codes and its JSON output. Troubleshooting
   gains a row for an `[envcheck]` failure.
 - `devops-bmk` describes a hand-raised floor that PyPI's JSON does not list yet as bmk handles it
-  now: reported, kept, and not blocking the lock.
+  now: an `[XX]` row of the dependency report, kept, failing nothing and not blocking the lock.
 
 ## [11.36.1]
 

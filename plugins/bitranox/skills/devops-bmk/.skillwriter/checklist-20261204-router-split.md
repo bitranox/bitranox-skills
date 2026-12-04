@@ -131,3 +131,25 @@ hand-raised floor is replaced by the current behaviour.
       lines of the replaced floor history and the three order-40 list lines now naming
       `envcheck`. Width check on added lines clean; ASCII only.
 - [x] Decisions: d-20261204-573532e5, d-20261204-5f4c77dc
+
+## Round 3 - the v5 probe's remaining gaps (2026-12-04)
+
+- [x] Closed, verified in the code: "project root" is the directory bmk runs in, passed as
+      `--project-dir` (`tools.envcheck_argv`); the `--human` output shape and summary line
+      (`_envcheck._print_text`); the exit-2 `error` key is a one-line explanation
+      (`_envcheck.main`); `@pytest.fixture` does not put a fixture's parameter out of view
+      (`_envscan._is_test_or_fixture` looks it up as a fixture). The floor-kept note is an `[XX]`
+      row of the dependency report, printed with `--human` and silent in JSON mode, and fails
+      nothing (`_dependencies._check_fails` counts only OUTDATED and `blocks_lock`).
+- [x] Declined: a remedy for a non-Python child hitting `WinError 10106` (envcheck checks only
+      Python's `subprocess` and `asyncio` calls; the troubleshooting row's cause, an `env=`
+      without `SystemRoot`, holds for any child); running from a subdirectory or a nested
+      worktree (bmk runs at the project root through its Makefile); fixtures from plugins.
+- [x] Re-probe on the final text, opus and haiku, five questions (project root, `--human`
+      output, a fixture-filled parameter, the exit-2 JSON, the floor kept): opus 5 of 5; haiku 4
+      of 5, answering the fixture question NONE while quoting the governing sentence, so the
+      text now says outright that `@pytest.fixture` does not put the parameter out of view.
+- [x] Loss check: 41 of 1,114, one more than round 2: the order-40 paragraph's next line in
+      `output-format.md`, reflowed. Width check on added lines clean.
+- [x] Decisions: d-20261204-a09b638f (supersedes d-20261204-5f4c77dc, whose anchor the
+      rewording removed)
