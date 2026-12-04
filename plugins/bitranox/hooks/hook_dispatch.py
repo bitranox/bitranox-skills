@@ -1,7 +1,13 @@
-"""Run the hook scripts of one matcher group in ONE Python process and merge their answers.
+"""Run the hook scripts of one hook event in ONE Python process and merge their answers.
 
-Usage (hooks.json, one registration per matcher group of two or more scripts):
-    bash run-python.sh --hook hook_dispatch.py ${CLAUDE_PLUGIN_ROOT}/hooks/<script>.py ...
+Usage (hooks.json, one registration per event that has two or more scripts):
+    bash run-python.sh --hook hook_dispatch.py [--when=A|B] ${CLAUDE_PLUGIN_ROOT}/hooks/<script>.py ...
+
+`--when=A|B` applies to the script after it: that script runs only when the event's match field
+is exactly one of the names, the same test Claude Code applies to a matcher written as a plain
+list. The match field is the one Claude Code matches a group's matcher against: `tool_name` on
+the tool events, `source` on SessionStart, `trigger` on PreCompact and PostCompact. A script with
+no `--when` runs whenever the registration does.
 
 Each script used to be its own registration, so one Bash tool call started 45 processes, each a
 bash and a Python interpreter. On Windows a start costs about 0.3 s even after the launcher fix,
@@ -10,9 +16,11 @@ and the 45 of them saturate the CPU: the PreToolUse hooks of one Bash call took 
 Linux, because the interpreter starts once per group and shared modules (hook_event, shell_text,
 ...) are imported once instead of 41 times.
 
-Each script runs as if it were its own process: `__name__ == "__main__"`, `sys.argv[0]` is the
-script, stdin holds the event JSON, stdout and stderr are captured, `SystemExit` gives the exit
-code, and the cwd and environment are restored afterwards. An exception a script raises is that
+Each script runs as if it were its own process: `__name__ == "__main__"` (a fresh module that is
+`sys.modules["__main__"]` while it runs), `sys.argv[0]` is the script, stdin holds the event JSON,
+stdout and stderr are captured, `SystemExit` gives the exit code, and the cwd and environment are
+restored afterwards. Its code comes from its `__pycache__` bytecode when that is current, written
+there on first use the way an import writes it. An exception a script raises is that
 script's own failure (exit 1), as it would be in a process; the other scripts still run. Only a
 script inside this file's directory is run; the arguments are reduced to their file name.
 
@@ -36,11 +44,35 @@ script's own answer:
 BITRANOX_DISPATCH_REPORT=1 prints the per-script results as JSON instead (equivalence tests).
 
 Decisions:
-- One registration per existing matcher group, scripts passed as arguments: every matcher stays
-  as it was, hooks.json stays the one list of what runs where, and groups matching the same tool
-  still run in parallel. Pinned by tests/test_hook_dispatch.py::test_registered_groups_*.
-- Rejected: one registration per event with matcher "*" and the matching done here. Every tool
-  call would start a process, including the tools no hook watches today.
+- One registration per event, its matcher the union of the names its scripts were registered
+  under, and each script's own names in `--when`. A Bash call used to start five PreToolUse
+  processes (the Bash group plus four single-script groups whose matchers also named Bash) and
+  two PostToolUse ones; it now starts one of each. hooks.json stays the one list of what runs
+  where, and a new hook joins its event's command with a `--when`, never as a new group. Pinned by
+  tests/test_hook_dispatch.py::test_registered_groups_*,
+  ::test_an_event_with_two_or_more_scripts_has_exactly_one_registration and
+  tests/test_hook_registrations.py. Measured (wall time of every process an event starts, run in
+  parallel as Claude Code runs them, median of 7 interleaved runs, old -> new): PreToolUse for a
+  Bash `ls -la` 1249 -> 922 ms on the Windows VM and 180 -> 99 ms on Linux. The other events
+  moved within the run-to-run spread (Edit, PostToolUse, UserPromptSubmit, Stop), except
+  SessionStart: 734 -> 880 ms and 79 -> 109 ms, because its scripts now run one after another
+  (session-start.py 241 ms and skill-listing-budget.py 124 ms in-process on Windows) where their
+  processes used to overlap. A Bash call saves more than that on every call; SessionStart pays it
+  once per session.
+- Rejected: one registration per event with matcher "*". On PreToolUse every tool call would
+  start a process, including Read, Grep and the other tools no hook watches. The union matcher
+  keeps those at zero; PostToolUse has no matcher because context-watcher already ran on every
+  tool there.
+- Rejected: keeping one registration per old matcher group. Groups that share a tool each start
+  their own interpreter, and on Windows the start is the dominant cost (0.3 s each).
+- A `--when` that cannot be judged (a malformed value, or an event with no match field) fails
+  that script (exit 1, named in systemMessage) rather than running or skipping it silently: a
+  registration mistake has to show. Pinned by tests/test_hook_dispatch.py::test_when_*.
+- Scripts load from bytecode: runpy compiled the source on every call, and the interpreter never
+  caches a script it runs as __main__. Measured (repo-gate.py, 7 cold processes, median): compile
+  97 ms against 3.5 ms from the .pyc on the Windows VM, 23 ms against 0.8 ms on Linux. Where the
+  .pyc cannot be written (PYTHONDONTWRITEBYTECODE, a read-only directory) the loader compiles in
+  memory, as before. Pinned by tests/test_hook_dispatch.py::test_a_script_loads_from_its_bytecode.
 - Rejected: exit 2 for a block. See above: the error header would list the whole group.
 - A refusal names its script. Measured live on 11.35.0 (a JSON deny from block-unbounded-find):
   without the label the message no longer said which guard refused. Pinned by
@@ -53,19 +85,21 @@ Decisions:
 from __future__ import annotations
 
 import contextlib
+import importlib.machinery
 import io
 import json
 import os
-import runpy
+import re
 import sys
 import time
 import traceback
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import CodeType, ModuleType
 from typing import Final
 
-__all__ = ["HookRun", "Answer", "merge_runs", "run_script", "main"]
+__all__ = ["Answer", "HookRun", "main", "merge_runs", "run_script", "when_matches"]
 
 BLOCK_RC: Final = 2
 _HERE: Final = Path(__file__).resolve().parent
@@ -78,6 +112,16 @@ _TOP_LEVEL_DECISION: Final = frozenset({
 })
 _DECISION_RANK: Final = {"allow": 1, "ask": 2, "deny": 3}
 _REPORT_ENV: Final = "BITRANOX_DISPATCH_REPORT"
+# The payload field Claude Code matches a group's matcher against, for the events a `--when` can
+# be written on. An event missing here has no such field this module knows of.
+_MATCH_FIELD: Final = {
+    "PreToolUse": "tool_name", "PostToolUse": "tool_name", "PostToolUseFailure": "tool_name",
+    "PermissionRequest": "tool_name", "SessionStart": "source", "PreCompact": "trigger",
+    "PostCompact": "trigger",
+}
+_WHEN: Final = "--when="
+# A plain list of names: anything else Claude Code would read as a regex, which `--when` is not.
+_WHEN_VALUE: Final = re.compile(r"[A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,13 +191,43 @@ def _exit_code(code: object, err: io.TextIOWrapper) -> int:
     return 1
 
 
+def _code(script: Path) -> CodeType:
+    """The script's code, from its `__pycache__` bytecode when that is current (see Decisions)."""
+    code = importlib.machinery.SourceFileLoader("__main__", str(script)).get_code("__main__")
+    if code is None:  # only a loader for a namespace or a module without code answers None
+        raise ImportError(f"no code for {script.name}")
+    return code
+
+
+@contextlib.contextmanager
+def _main_module(script: Path) -> Iterator[ModuleType]:
+    """A fresh `__main__` module for the script, `sys.modules["__main__"]` while it runs.
+
+    runpy.run_path did the same: a dataclass or a pickle in the script resolves its module through
+    sys.modules, and would otherwise find the dispatcher's own __main__.
+    """
+    module = ModuleType("__main__")
+    module.__dict__.update({"__file__": str(script), "__cached__": None, "__loader__": None,
+                            "__package__": "", "__spec__": None})
+    saved = sys.modules.get("__main__")
+    sys.modules["__main__"] = module
+    try:
+        yield module
+    finally:
+        if saved is None:
+            sys.modules.pop("__main__", None)
+        else:
+            sys.modules["__main__"] = saved
+
+
 def run_script(script: Path, payload: bytes) -> HookRun:
     """Run one hook script in this process as if it were its own process."""
     start = time.perf_counter()
     rc = 0
     with _isolated(script, payload) as (out, err):
         try:
-            runpy.run_path(str(script), run_name="__main__")
+            with _main_module(script) as module:
+                exec(_code(script), module.__dict__)  # noqa: S102 - running a hook script is this module's job; runpy did the same
         except SystemExit as exc:
             rc = _exit_code(exc.code, err.text)
         except KeyboardInterrupt:
@@ -341,10 +415,67 @@ def merge_runs(event: str, runs: Sequence[HookRun]) -> Answer:
     return Answer(0, stdout, stderr)
 
 
-def _event_name(payload: bytes) -> str:
-    data = _parse_json(payload.decode("utf-8", errors="replace"))
+def _event_name(data: Mapping[str, object] | None) -> str:
     name = data.get("hook_event_name") if data else None
     return name if isinstance(name, str) else ""
+
+
+def _named(argv: Sequence[str]) -> list[tuple[str, str | None]]:
+    """The scripts argv names, each with the `--when=` value written just before it, or None.
+
+    A `--when=` with no script after it (at the end, or before another `--when=`) comes back as a
+    script named "" so it fails visibly.
+    """
+    named: list[tuple[str, str | None]] = []
+    when: str | None = None
+    for arg in argv:
+        if arg.startswith(_WHEN):
+            if when is not None:  # two filters in a row: the first one filters nothing
+                named.append(("", when))
+            when = arg[len(_WHEN):]
+            continue
+        named.append((arg, when))
+        when = None
+    if when is not None:
+        named.append(("", when))
+    return named
+
+
+def when_matches(when: str, event: str, data: Mapping[str, object] | None) -> bool:
+    """Whether a script filtered by ``when`` runs on this event.
+
+    Raises:
+        ValueError: ``when`` is not a plain `A|B` list, or ``event`` has no match field.
+
+    Examples:
+        >>> when_matches("Bash|PowerShell", "PreToolUse", {"tool_name": "Bash"})
+        True
+        >>> when_matches("Bash|PowerShell", "PreToolUse", {"tool_name": "BashOutput"})
+        False
+    """
+    if _WHEN_VALUE.fullmatch(when) is None:
+        raise ValueError(f"--when={when} is not a plain list of names (A|B)")
+    field_name = _MATCH_FIELD.get(event)
+    if field_name is None:
+        raise ValueError(f"--when={when} on {event or 'an unnamed event'}, which has no match field")
+    value = data.get(field_name) if data else None
+    return isinstance(value, str) and value in when.split("|")
+
+
+def _run_named(name: str, when: str | None, event: str, data: Mapping[str, object] | None,
+               payload: bytes) -> HookRun | None:
+    """Run one named script, or None when its `--when` leaves it out of this event."""
+    if not name:
+        return HookRun("hook_dispatch", 1, "", f"hook_dispatch: --when={when} has no script after it\n")
+    label = Path(name).name
+    if when is not None:
+        try:
+            if not when_matches(when, event, data):
+                return None
+        except ValueError as exc:
+            return HookRun(label, 1, "", f"hook_dispatch: {exc}\n")
+    script = _resolve(name)
+    return run_script(script, payload) if script is not None else _missing(label)
 
 
 def _report(runs: Sequence[HookRun]) -> str:
@@ -356,14 +487,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run every script named in argv against this process's stdin and print the merged answer."""
     names = list(sys.argv[1:] if argv is None else argv)
     payload = sys.stdin.buffer.read()
-    runs = []
-    for name in names:
-        script = _resolve(name)
-        runs.append(run_script(script, payload) if script is not None else _missing(name))
+    data = _parse_json(payload.decode("utf-8", errors="replace"))
+    event = _event_name(data)
+    runs = [run for name, when in _named(names)
+            if (run := _run_named(name, when, event, data, payload)) is not None]
     if os.environ.get(_REPORT_ENV) == "1":
         sys.stdout.write(_report(runs))
         return 0
-    answer = merge_runs(_event_name(payload), runs)
+    answer = merge_runs(event, runs)
     sys.stdout.write(answer.stdout)
     sys.stderr.write(answer.stderr)
     return answer.rc

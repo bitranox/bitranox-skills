@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import withheld_report_nudge as hook
+from hook_registrations import registrations
 
 HOOKS_DIR = Path(__file__).resolve().parent.parent
 SCRIPT = HOOKS_DIR / "withheld-report-nudge.py"
@@ -168,8 +169,5 @@ def test_script_exits_zero_on_garbage_stdin():
 
 
 def test_registered_in_hooks_json_under_post_tool_use_on_agent():
-    hooks = json.loads((HOOKS_DIR / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    groups = [g for g in hooks["PostToolUse"]
-              if any(h["command"].endswith('withheld-report-nudge.py"') for h in g["hooks"])]
-    assert len(groups) == 1
-    assert set(groups[0]["matcher"].split("|")) == {"Task", "Agent"}
+    rows = [r for r in registrations() if r.script == "withheld-report-nudge.py"]
+    assert [(r.event, r.tools) for r in rows] == [("PostToolUse", {"Task", "Agent"})]

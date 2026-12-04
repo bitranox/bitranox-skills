@@ -18,6 +18,8 @@ import pathlib
 import subprocess
 import sys
 
+from hook_registrations import registrations
+
 _HOOK = pathlib.Path(__file__).resolve().parent.parent / "enter-worktree-first-refusal.py"
 _spec = importlib.util.spec_from_file_location("enter_worktree_first_refusal", _HOOK)
 N = importlib.util.module_from_spec(_spec)
@@ -101,7 +103,5 @@ def test_junk_stdin_passes():
 
 
 def test_hooks_json_registers_it_on_enter_worktree():
-    hooks = json.loads((_HOOK.parent / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    groups = [g for g in hooks["PreToolUse"] if "EnterWorktree" in (g.get("matcher") or "").split("|")]
-    commands = [h["command"] for g in groups for h in g["hooks"]]
-    assert any(c.endswith('/hooks/enter-worktree-first-refusal.py"') and "--hook" in c for c in commands)
+    assert any(r.event == "PreToolUse" and r.script == "enter-worktree-first-refusal.py" and "EnterWorktree" in r.tools
+               for r in registrations())

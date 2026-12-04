@@ -22,6 +22,7 @@ import string
 from pathlib import Path
 
 import pytest
+from hook_registrations import registrations
 
 HOOKS_JSON = Path(__file__).resolve().parent.parent / "hooks.json"
 CONFIG = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]
@@ -92,11 +93,8 @@ def test_the_ci_watch_nudge_matcher_names_monitor():
     Widening only the code leaves the hook switched off for the tool it was widened for - the
     trap `is_shell_tool`'s own docstring names.
     """
-    groups = [g for e, g in GROUPS
-              if e == "PostToolUse"
-              and any("ci-watch-nudge" in str(h.get("command", "")) for h in g.get("hooks", []))]
-    assert groups, "ci-watch-nudge is not registered on PostToolUse at all"
-    tools = groups[0]["matcher"].split("|")
-    assert "Monitor" in tools, (
-        "PostToolUse matcher %r does not name Monitor, so a Monitor call that watches CI never "
-        "reaches the hook and the pushed sha is never cleared" % groups[0]["matcher"])
+    rows = [r for r in registrations() if r.event == "PostToolUse" and r.script == "ci-watch-nudge.py"]
+    assert rows, "ci-watch-nudge is not registered on PostToolUse at all"
+    assert "Monitor" in rows[0].tools, (
+        f"PostToolUse matcher {rows[0].matcher!r} does not name Monitor, so a Monitor call that watches "
+        "CI never reaches the hook and the pushed sha is never cleared")

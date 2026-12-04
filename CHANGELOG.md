@@ -29,6 +29,33 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.36.0]
+
+### Changed
+
+- Every hook event with two or more scripts is now ONE registration in `hooks.json`: a
+  `hook_dispatch.py` command whose matcher is the union of the names its scripts react to, each
+  narrower script preceded by `--when=A|B`. A Bash call used to start five PreToolUse processes
+  (the Bash group plus four single-script groups that also matched Bash) and two PostToolUse ones;
+  it now starts one of each. SessionStart, UserPromptSubmit, Stop and PostToolBatch are dispatched
+  too. Tools no hook watches (Read, Grep) still start no process. A new hook joins its event's
+  command with a `--when`; a test refuses a second registration for the same event.
+- The dispatcher loads each script from its `__pycache__` bytecode instead of compiling the source
+  on every call (repo-gate.py: 97 ms compile against 3.5 ms from the .pyc on Windows).
+- PreToolUse runs `repo-gate-hook.py`, a thin entry that loads `repo-gate.py` only for a command
+  that can commit or push; a plain `ls -la` no longer pays for the gate (199 ms in-process on
+  Windows before).
+
+Measured with every process an event starts run in parallel, median of 7 interleaved runs, old ->
+new: PreToolUse for a Bash call 1249 -> 922 ms on a Windows 11 VM and 180 -> 99 ms on Linux. The
+other events stayed within the run-to-run spread, except SessionStart, which got slower (734 ->
+880 ms, 79 -> 109 ms): its scripts now run one after another where their processes overlapped.
+
+### Fixed
+
+- A `--when` that cannot be judged (malformed, two in a row, or on an event with no match field)
+  fails that script visibly, named in systemMessage, instead of running or skipping it silently.
+
 ## [11.35.1]
 
 ### Fixed

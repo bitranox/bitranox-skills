@@ -1,7 +1,9 @@
 """The hook scripts hooks.json registers, one row per script, dispatcher groups expanded.
 
 A registration either launches one script through the shim, or launches hook_dispatch.py with the
-scripts of its matcher group as arguments. Code that asks "which scripts run on which event and
+scripts of its event as arguments, each optionally preceded by `--when=A|B`, the names that script
+runs on. A row's matcher is the one the script effectively runs under: its `--when` when it has
+one, else the registration's matcher. Code that asks "which scripts run on which event and
 tool" reads this module rather than parsing commands itself, so the two forms cannot be told apart
 by accident: a reader that took the last `.py` of a command, or tested `command.endswith(...)`,
 saw only one script of a dispatcher group and silently dropped the rest.
@@ -20,14 +22,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-__all__ = ["DISPATCHER", "Registration", "registrations", "scripts_of", "unreadable"]
+__all__ = [
+    "DISPATCHER", "DispatchGroup", "Registration", "dispatch_groups", "filtered_scripts_of", "registrations",
+    "scripts_of", "unreadable",
+]
 
 DISPATCHER: Final = "hook_dispatch.py"
 HOOKS_JSON: Final = Path(__file__).resolve().parent / "hooks.json"
 _SHIM: Final = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" --hook '
 _ARG: Final = r'"\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([\w.-]+\.py)"'
-_COMMAND: Final = re.compile(re.escape(_SHIM) + r"(%s(?: %s)*)" % (_ARG, _ARG))
-_ARGS: Final = re.compile(_ARG)
+_WHEN: Final = r'"--when=([A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*)"'
+_FILTERED: Final = rf"(?:{_WHEN} )?{_ARG}"
+_COMMAND: Final = re.compile(re.escape(_SHIM) + rf"({_ARG}(?: {_FILTERED})*)")
+_DISPATCH_PREFIX: Final = _SHIM + f'"${{CLAUDE_PLUGIN_ROOT}}/hooks/{DISPATCHER}"'
+_ARGS: Final = re.compile(_FILTERED)
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,15 +55,21 @@ class Registration:
         return frozenset(part.strip() for part in self.matcher.split("|") if part.strip())
 
 
-def scripts_of(command: str) -> list[str] | None:
-    """The scripts a registered command runs, or None when the command is neither known form."""
+def filtered_scripts_of(command: str) -> list[tuple[str, str]] | None:
+    """The (script, `--when` value or "") pairs a registered command runs, or None when unreadable."""
     match = _COMMAND.fullmatch(command)
     if match is None:
         return None
-    names = _ARGS.findall(match.group(1))
-    if names[0] == DISPATCHER:
-        return names[1:] or None
-    return names if len(names) == 1 else None
+    pairs = [(name, when) for when, name in _ARGS.findall(match.group(1))]
+    if pairs[0] == (DISPATCHER, ""):
+        return pairs[1:] or None
+    return pairs if len(pairs) == 1 and not pairs[0][1] else None
+
+
+def scripts_of(command: str) -> list[str] | None:
+    """The scripts a registered command runs, or None when the command is neither known form."""
+    pairs = filtered_scripts_of(command)
+    return None if pairs is None else [name for name, _ in pairs]
 
 
 def _load(path: Path) -> dict[str, list[dict[str, object]]]:
@@ -73,13 +87,36 @@ def _commands(path: Path) -> list[tuple[str, str, str]]:
     return out
 
 
+@dataclass(frozen=True, slots=True)
+class DispatchGroup:
+    """One hook_dispatch.py registration: its event, its own matcher and its (script, `--when`) pairs."""
+
+    event: str
+    matcher: str
+    scripts: tuple[tuple[str, str], ...]
+
+    @property
+    def argv(self) -> list[str]:
+        """The dispatcher's arguments, `--when=` tokens included, as hooks.json passes them."""
+        out: list[str] = []
+        for script, when in self.scripts:
+            out.extend([f"--when={when}", script] if when else [script])
+        return out
+
+
+def dispatch_groups(path: Path = HOOKS_JSON) -> list[DispatchGroup]:
+    """Every hook_dispatch.py registration in hooks.json, in file order."""
+    return [DispatchGroup(event, matcher, tuple(filtered_scripts_of(command) or ()))
+            for event, matcher, command in _commands(path) if command.startswith(_DISPATCH_PREFIX)]
+
+
 def registrations(path: Path = HOOKS_JSON) -> list[Registration]:
     """Every (event, matcher, script) hooks.json registers, in file order."""
     rows = []
     for event, matcher, command in _commands(path):
-        scripts = scripts_of(command)
-        dispatched = command.startswith(_SHIM + '"${CLAUDE_PLUGIN_ROOT}/hooks/%s"' % DISPATCHER)
-        rows.extend(Registration(event, matcher, s, dispatched) for s in scripts or [])
+        pairs = filtered_scripts_of(command)
+        dispatched = command.startswith(_DISPATCH_PREFIX)
+        rows.extend(Registration(event, when or matcher, s, dispatched) for s, when in pairs or [])
     return rows
 
 

@@ -70,16 +70,21 @@ probing, UTF-8 forcing, Git-Bash-only on Windows) with `--hook`, which makes eve
 shim itself exit 0 so a broken hook never wedges a turn. Without `--hook` (a CLI or gate call) the
 same failures exit 2 (could not run), so a mistyped script path cannot read as a clean pass.
 
-A matcher group of two or more `PreToolUse` or `PostToolUse` scripts is one registration:
-[`hook_dispatch.py`](../plugins/bitranox/hooks/hook_dispatch.py) with the group's scripts as
-arguments. It runs them one after another in one interpreter, each as if it were its own process
-(own stdin, stdout, stderr, argv; cwd and environment restored), and merges their answers into the
-one JSON answer Claude Code reads. A block comes back as a JSON deny or `decision: "block"` rather
-than exit 2, since an exit-2 message names the whole group's command; every refusal is headed with
-`[bitranox: <script>.py]`, so the reader still sees which guard refused. One Bash call used to start
-45 interpreters; on a Windows VM that took 5.9 s, the dispatcher takes 2.4 s. The table lists each
-script under its own row; [`hook_registrations.py`](../plugins/bitranox/hooks/hook_registrations.py)
-is how code and tests read hooks.json, with both registration forms expanded.
+Every event with two or more scripts has exactly one registration:
+[`hook_dispatch.py`](../plugins/bitranox/hooks/hook_dispatch.py) with the event's scripts as
+arguments. Its matcher is the union of the names the scripts react to, and each script whose names
+are narrower carries them in a `--when=A|B` argument before it, so a tool no hook watches (Read,
+Grep) still starts no process. A new hook joins its event's command with a `--when`, never as a
+group of its own. The dispatcher runs the scripts one after another in one interpreter, each as if
+it were its own process (own stdin, stdout, stderr, argv; cwd and environment restored; code loaded
+from its `__pycache__` bytecode), and merges their answers into the one JSON answer Claude Code
+reads. A block comes back as a JSON deny or `decision: "block"` rather than exit 2, since an exit-2
+message names the whole command; every refusal is headed with `[bitranox: <script>.py]`, so the
+reader still sees which guard refused. A Bash call thus starts one PreToolUse and one PostToolUse
+process; the measured cost and the one event that got slower (SessionStart, whose scripts no longer
+overlap) are in the dispatcher's Decisions. The table lists each script under its own row;
+[`hook_registrations.py`](../plugins/bitranox/hooks/hook_registrations.py) is how code and tests
+read hooks.json, with every registration form expanded.
 
 | Event | Script | Job |
 |---|---|---|
@@ -91,7 +96,7 @@ is how code and tests read hooks.json, with both registration forms expanded.
 | `UserPromptSubmit` | `recall-memory.py` | Per-prompt recall (path 3 above) |
 | `UserPromptSubmit` | `skill-router.py` | Nudge up to 2 skills whose triggers match the prompt, once per session |
 | `UserPromptSubmit` | `forgotten-backstop-nudge.py` | On a task notification, name the deadline-only background shells whose guarded tasks have all reported, so they are stopped before they fire |
-| `PreToolUse` Bash | `repo-gate.py` | This repo's shipping rules (version bump, skill artifacts, CSO lint, taxonomy) |
+| `PreToolUse` Bash | `repo-gate-hook.py` | This repo's shipping rules (version bump, skill artifacts, CSO lint, taxonomy): passes a command that cannot commit or push, and loads `repo-gate.py` only for one that can |
 | `PreToolUse` Bash | `block-pgrep-self-match.py`, `git-footgun-guard.py`, `git-commit-branch-guard.py`, `commit-tell-sweep.py`, `block-sed-structured-files.py` | Guards against classic shell/git footguns, non-ASCII tells in commits, and AI attribution lines in commits and `gh pr` bodies |
 | `PreToolUse` Bash | `block-env-dump.py` | Refuses a command that prints secret-bearing output (an environment dump, `git remote -v`, `git config --list`, a `.env` or credentials file) not narrowed by a filter |
 | `PreToolUse` Bash | `sha-literal-nudge.py` | Refuse a full sha typed as a literal the session was never shown (a nudge when no transcript can be read) |

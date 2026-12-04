@@ -6,7 +6,13 @@ every script it runs, and a command in neither known form must yield no row rath
 
 import json
 
-from hook_registrations import DISPATCHER, Registration, registrations, unreadable
+from hook_registrations import (
+    DISPATCHER,
+    Registration,
+    dispatch_groups,
+    registrations,
+    unreadable,
+)
 
 ROOT = '"${CLAUDE_PLUGIN_ROOT}/hooks/%s"'
 SHIM = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" --hook '
@@ -53,6 +59,26 @@ def test_a_command_in_neither_form_yields_no_row_and_is_reported(tmp_path):
 def test_the_real_hooks_json_registers_existing_scripts_only():
     rows = registrations()
     assert len(rows) >= 60
-    assert all(not r.script == DISPATCHER for r in rows)
+    assert all(r.script != DISPATCHER for r in rows)
     from hook_registrations import HOOKS_JSON
     assert all((HOOKS_JSON.parent / r.script).is_file() for r in rows)
+
+
+def test_a_when_filter_is_the_rows_effective_matcher(tmp_path):
+    command = (SHIM + ROOT % DISPATCHER + ' "--when=Edit|Write" ' + ROOT % "a.py" + " " + ROOT % "b.py")
+    path = _write(tmp_path, {"PreToolUse": [{"matcher": "Bash|Edit|Write", "hooks": [{"type": "command",
+                                                                                       "command": command}]}]})
+    assert registrations(path) == [
+        Registration("PreToolUse", "Edit|Write", "a.py", True),
+        Registration("PreToolUse", "Bash|Edit|Write", "b.py", True),
+    ]
+    [group] = dispatch_groups(path)
+    assert group.argv == ["--when=Edit|Write", "a.py", "b.py"]
+    assert unreadable(path) == []
+
+
+def test_a_when_filter_on_a_single_script_registration_is_unreadable(tmp_path):
+    command = SHIM + '"--when=Bash" ' + ROOT % "a.py"
+    path = _write(tmp_path, {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]})
+    assert registrations(path) == []
+    assert unreadable(path) == [("PreToolUse", command)]

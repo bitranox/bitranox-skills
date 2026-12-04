@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 import self_improve_signals as sig
 import user_decision_log as U
+from hook_registrations import registrations
 
 _HOOK = Path(__file__).resolve().parent.parent / "user-decision-log.py"
 
@@ -250,10 +251,8 @@ def test_an_unanswered_or_foreign_event_writes_nothing(repo, tmp_path):
 
 
 def test_hooks_json_registers_it_for_posttooluse_askuserquestion():
-    groups = json.loads((_HOOK.parent / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
-    matchers = [g["matcher"] for g in groups
-                for h in g["hooks"] if h["command"].endswith('/hooks/user-decision-log.py"')]
-    assert matchers == ["AskUserQuestion"]
+    rows = [r for r in registrations() if r.script == "user-decision-log.py" and r.event == "PostToolUse"]
+    assert [r.matcher for r in rows] == ["AskUserQuestion"]
 
 
 # ---- A remark typed while REJECTING a plan (ExitPlanMode) -------------------------------------

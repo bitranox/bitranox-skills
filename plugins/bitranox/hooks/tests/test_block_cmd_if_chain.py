@@ -14,6 +14,7 @@ from pathlib import Path
 
 import block_cmd_if_chain as guard
 import pytest
+from hook_registrations import registrations
 
 HOOK = Path(guard.__file__)
 
@@ -272,12 +273,8 @@ def test_a_long_remote_line_is_shortened_in_the_refusal() -> None:
 
 
 def test_registered_on_bash_and_powershell() -> None:
-    hooks = json.loads((HOOK.parent / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    groups = [g for g in hooks["PreToolUse"]
-              if any("block-cmd-if-chain.py" in h["command"] for h in g["hooks"])]
-    assert [g["matcher"] for g in groups] == ["Bash|PowerShell"]
-    command = next(h["command"] for h in groups[0]["hooks"] if "block-cmd-if-chain.py" in h["command"])
-    assert "run-python.sh\" --hook " in command
+    rows = [r for r in registrations() if r.script == "block-cmd-if-chain.py"]
+    assert [(r.event, r.tools) for r in rows] == [("PreToolUse", {"Bash", "PowerShell"})]
 
 
 def test_replay_decision_is_recorded() -> None:

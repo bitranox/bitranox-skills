@@ -11,9 +11,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import grep_ignored_empty_nudge as hook
+import pytest
+from hook_registrations import registrations
 
 HOOK_FILE = Path(__file__).resolve().parent.parent / "grep-ignored-empty-nudge.py"
 
@@ -217,8 +217,6 @@ def test_the_shipped_file_runs_end_to_end():
 
 
 def test_registered_in_hooks_json_under_post_tool_use_on_bash():
-    config = json.loads((HOOK_FILE.parent / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    groups = [g for g in config["PostToolUse"]
-              if any("grep-ignored-empty-nudge.py" in h["command"] for h in g["hooks"])]
-    assert len(groups) == 1
-    assert "Bash" in groups[0]["matcher"].split("|")
+    rows = [r for r in registrations() if r.script == "grep-ignored-empty-nudge.py"]
+    assert [r.event for r in rows] == ["PostToolUse"]
+    assert "Bash" in rows[0].tools

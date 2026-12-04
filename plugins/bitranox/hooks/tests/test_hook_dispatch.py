@@ -7,6 +7,8 @@ processes, on a few real-shaped events.
 """
 
 import concurrent.futures as cf
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
@@ -14,11 +16,10 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-import pytest
-
 import hook_dispatch as D
+import pytest
 from hook_dispatch import HookRun, merge_runs, run_script
-from hook_registrations import registrations
+from hook_registrations import dispatch_groups, registrations
 
 HOOKS_DIR = Path(__file__).resolve().parent.parent
 
@@ -240,24 +241,163 @@ def test_report_mode_prints_each_scripts_result(tmp_path):
     assert (row["script"], row["rc"]) == ("no-such-hook.py", 1)
 
 
+
+# --- loading a script from its bytecode ----------------------------------------------------
+
+
+def test_a_script_loads_from_its_bytecode(tmp_path, monkeypatch):
+    """The first run writes the script's .pyc; a later run executes it without compiling the source.
+
+    runpy.run_path compiled the source on every call: 97 ms for repo-gate.py on the Windows VM,
+    3.5 ms from its .pyc.
+    """
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    path = _script(tmp_path, "print('ran')\n")
+    assert run_script(path, b"").rc == 0
+    assert Path(importlib.util.cache_from_source(str(path))).is_file()
+
+    def no_compiling(*_args, **_kwargs):
+        raise AssertionError("compiled the source although its bytecode was current")
+
+    monkeypatch.setattr(importlib.machinery.SourceFileLoader, "source_to_code", no_compiling)
+    run = run_script(path, b"")
+    assert (run.rc, _nl(run.stdout)) == (0, "ran\n"), run.stderr
+
+
+def test_a_script_runs_as_main_and_the_dispatchers_main_comes_back(tmp_path):
+    path = _script(tmp_path, (
+        "import dataclasses, sys\n"
+        "@dataclasses.dataclass\n"
+        "class Row:\n"
+        "    x: int\n"
+        "print(__name__, Row(1).x, sys.modules['__main__'].__dict__ is globals(), __spec__)\n"))
+    before = sys.modules.get("__main__")
+    run = run_script(path, b"")
+    assert (run.rc, _nl(run.stdout)) == (0, "__main__ 1 True None\n"), run.stderr
+    assert sys.modules.get("__main__") is before
+
+
+def test_a_syntax_error_is_the_scripts_own_failure(tmp_path):
+    run = run_script(_script(tmp_path, "def broken(:\n"), b"")
+    assert run.rc == 1
+    assert "SyntaxError" in run.stderr
+
+
+# --- --when=A|B: a script that runs only on some tools, sources or triggers -----------------
+
+
+@pytest.mark.parametrize("event,field_name", [
+    ("PreToolUse", "tool_name"), ("PostToolUse", "tool_name"), ("PostToolUseFailure", "tool_name"),
+    ("PermissionRequest", "tool_name"), ("SessionStart", "source"), ("PreCompact", "trigger"),
+    ("PostCompact", "trigger"),
+])
+def test_when_matches_the_events_match_field_exactly(event, field_name):
+    assert D.when_matches("Bash|Edit", event, {field_name: "Edit"})
+    assert not D.when_matches("Bash|Edit", event, {field_name: "NotebookEdit"})
+    assert not D.when_matches("Bash|Edit", event, {field_name: "Bas"})
+    assert not D.when_matches("Bash|Edit", event, {})
+    assert not D.when_matches("Bash|Edit", event, None)
+
+
+@pytest.mark.parametrize("when", ["", "Bash.*", "Bash||Edit", "|Bash", "Bash|", "Bash Edit", "*"])
+def test_a_when_that_is_not_a_plain_list_is_refused(when):
+    with pytest.raises(ValueError, match="not a plain list"):
+        D.when_matches(when, "PreToolUse", {"tool_name": "Bash"})
+
+
+def test_a_when_on_an_event_without_a_match_field_is_refused():
+    with pytest.raises(ValueError, match="has no match field"):
+        D.when_matches("Bash", "Stop", {"tool_name": "Bash"})
+
+
+def _report(args, event, **fields):
+    payload = json.dumps({"hook_event_name": event, **fields}).encode()
+    proc = _dispatch(args, payload, env=dict(os.environ, BITRANOX_DISPATCH_REPORT="1"))
+    assert proc.returncode == 0, proc.stderr
+    return [(row["script"], row["rc"], row["stderr"]) for row in json.loads(proc.stdout)]
+
+
+def test_a_script_runs_only_when_its_when_names_the_tool():
+    missing = "hook_dispatch: script not found: no-such-hook.py\n"
+    assert _report(["--when=Edit|Write", "no-such-hook.py"], "PreToolUse", tool_name="Bash") == []
+    assert _report(["--when=Edit|Bash", "no-such-hook.py"], "PreToolUse", tool_name="Bash") == [
+        ("no-such-hook.py", 1, missing)]
+
+
+def test_a_when_applies_to_the_next_script_only():
+    rows = _report(["--when=Edit", "no-such-a.py", "no-such-b.py"], "PreToolUse", tool_name="Bash")
+    assert [r[0] for r in rows] == ["no-such-b.py"]
+
+
+@pytest.mark.parametrize("args,expected", [
+    (["--when=Bash.*", "no-such-hook.py"], ("no-such-hook.py", "not a plain list")),
+    (["no-such-hook.py", "--when=Bash"], ("hook_dispatch", "has no script after it")),
+    (["--when=Edit", "--when=Bash", "no-such-hook.py"], ("hook_dispatch", "has no script after it")),
+])
+def test_an_unusable_when_fails_visibly_rather_than_silently_skipping(args, expected):
+    rows = _report(args, "PreToolUse", tool_name="Bash")
+    failed = [(script, stderr) for script, rc, stderr in rows if rc == 1]
+    assert any(script == expected[0] and expected[1] in stderr for script, stderr in failed), rows
+
+
+def test_a_when_on_stop_fails_and_is_named_in_the_answer():
+    payload = json.dumps({"hook_event_name": "Stop"}).encode()
+    proc = _dispatch(["--when=Bash", "no-such-hook.py"], payload)
+    assert proc.returncode == 0
+    message = json.loads(proc.stdout)["systemMessage"]
+    assert "no-such-hook.py" in message and "has no match field" in message
+
+
 # --- the registered groups, end to end ------------------------------------------------------
 
 
 def _groups():
-    found = defaultdict(list)
-    for reg in registrations():
-        if reg.dispatched:
-            found[(reg.event, reg.matcher)].append(reg.script)
-    return dict(found)
+    return dispatch_groups()
+
+
+def _runs_on(group, value):
+    """The scripts of a group that run when the event's match field is ``value``, in argv order."""
+    return [s for s, when in group.scripts if not when or value in when.split("|")]
 
 
 def test_registered_groups_each_run_two_or_more_scripts_once():
+    """A script listed twice in one group runs at most once per call: its `--when` sets do not overlap."""
     groups = _groups()
     assert len(groups) >= 6
-    for key, scripts in groups.items():
-        assert len(scripts) >= 2, key
-        assert len(scripts) == len(set(scripts)), key
-        assert all((HOOKS_DIR / s).is_file() for s in scripts), key
+    for g in groups:
+        assert len(g.scripts) >= 2, g.event
+        assert all((HOOKS_DIR / s).is_file() for s, _ in g.scripts), g.event
+        seen = defaultdict(list)
+        for script, when in g.scripts:
+            seen[script].append(set(when.split("|")) if when else None)
+        for script, sets in seen.items():
+            if len(sets) > 1:
+                assert None not in sets, (g.event, script)
+                assert sum(len(s) for s in sets) == len(set().union(*sets)), (g.event, script)
+
+
+def test_an_event_with_two_or_more_scripts_has_exactly_one_registration():
+    """One interpreter per event: a script added as a new matcher group would start its own again.
+
+    A new hook joins its event's dispatcher command, with a `--when=` naming what it runs on.
+    """
+    config = json.loads((HOOKS_DIR / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    by_event = defaultdict(set)
+    for reg in registrations():
+        by_event[reg.event].add(reg.script)
+    for event, scripts in by_event.items():
+        commands = [h for group in config[event] for h in group["hooks"]]
+        if len(scripts) >= 2:
+            assert len(commands) == 1, (event, len(commands))
+            assert [g.event for g in _groups()].count(event) == 1, event
+
+
+def test_a_when_filter_is_written_only_where_it_narrows_the_registration():
+    for g in _groups():
+        registered = set(g.matcher.split("|")) if g.matcher else None
+        for script, when in g.scripts:
+            if when and registered is not None:
+                assert set(when.split("|")) < registered, (g.event, script, when)
 
 
 def _events(tmp_path):
@@ -274,20 +414,44 @@ def _events(tmp_path):
                                          "tool_response": {"filePath": str(md), "success": True}}))
     out.append(("PostToolUse", "Bash", {"tool_input": {"command": "ls"},
                                         "tool_response": {"stdout": "a\n", "stderr": "", "interrupted": False}}))
+    out.append(("UserPromptSubmit", None, {"prompt": "list the files in this directory"}))
+    out.append(("Stop", None, {"stop_hook_active": False, "last_assistant_message": "Listed them."}))
+    out.append(("SessionStart", "startup", {"source": "startup"}))
     return out
 
 
 def _env(home, cwd):
+    # SessionStart and Stop start tmp-prune, which deletes the machine's session scratch dirs that no
+    # live session in ~/.claude/sessions owns. Under this throwaway HOME that registry is empty, so
+    # every scratch dir would look dead: switch the prune off before any hook reads the config.
+    config = home / ".claude"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / ".bitranox-memory.json").write_text('{"tmp_prune": "off"}', encoding="utf-8")
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), CLAUDE_PLUGIN_ROOT=str(HOOKS_DIR.parent),
                CLAUDE_PROJECT_DIR=str(cwd), PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
-    env.pop("BITRANOX_DISPATCH_REPORT", None)
+    for name in ("BITRANOX_DISPATCH_REPORT", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR"):
+        env.pop(name, None)
     return env
 
 
+def test_the_end_to_end_homes_switch_the_temp_prune_off(tmp_path):
+    """Liveness for the guard above: tmp-prune-hook, run in such a HOME, claims no prune slot."""
+    home, cwd = tmp_path / "home", tmp_path / "project"
+    cwd.mkdir()
+    payload = _payload("SessionStart", None, {"source": "startup"}, home, cwd)
+    env = _env(home, cwd)
+    proc = subprocess.run([sys.executable, str(HOOKS_DIR / "tmp-prune-hook.py")], input=payload,
+                          capture_output=True, env=env, cwd=cwd, check=False, timeout=120)
+    assert proc.returncode == 0
+    assert not any((home / ".claude").rglob("*prune*")), sorted((home / ".claude").rglob("*"))
+
+
 def _payload(event, tool, extra, home, cwd):
-    return json.dumps({"session_id": "dispatch-test", "transcript_path": str(home / "t.jsonl"), "cwd": str(cwd),
-                       "permission_mode": "default", "hook_event_name": event, "tool_name": tool,
-                       "tool_use_id": "toolu_dispatch_test", **extra}).encode()
+    base = {"session_id": "dispatch-test", "transcript_path": str(home / "t.jsonl"), "cwd": str(cwd),
+            "permission_mode": "default", "hook_event_name": event}
+    if event in ("PreToolUse", "PostToolUse"):
+        base.update({"tool_name": tool, "tool_use_id": "toolu_dispatch_test"})
+    return json.dumps({**base, **extra}).encode()
 
 
 def _separately(scripts, payload, env, cwd):
@@ -313,17 +477,21 @@ def test_registered_groups_answer_as_separate_processes(tmp_path):
     """
     cwd = tmp_path / "project"
     cwd.mkdir()
-    compared, fired, diffs = 0, set(), []
+    compared, fired, diffs, events_seen = 0, set(), [], set()
     for n, (event, tool, extra) in enumerate(_events(cwd)):
-        for g, ((g_event, matcher), scripts) in enumerate(_groups().items()):
-            if g_event != event or tool not in matcher.split("|"):
+        for g, group in enumerate(_groups()):
+            if group.event != event or (group.matcher and tool not in group.matcher.split("|")):
                 continue
+            scripts = _runs_on(group, tool)
+            events_seen.add(event)
             # An index, not the matcher: Windows refuses "|" in a file name (WinError 123).
             homes = [tmp_path / f"home-{n}-{g}-{arm}" for arm in "ab"]
             for home in homes:
                 home.mkdir(parents=True)
             a = _separately(scripts, _payload(event, tool, extra, homes[0], cwd), _env(homes[0], cwd), cwd)
-            b = _together(scripts, _payload(event, tool, extra, homes[1], cwd), _env(homes[1], cwd), cwd)
+            # The registered argv, `--when=` filters included: the dispatcher must pick these scripts itself.
+            b = _together(group.argv, _payload(event, tool, extra, homes[1], cwd), _env(homes[1], cwd), cwd)
+            assert sorted(b) == sorted(scripts), (event, tool)
             for script in scripts:
                 compared += 1
                 left = tuple(str(v).replace(str(homes[0]), "<HOME>") for v in a[script])
@@ -333,6 +501,7 @@ def test_registered_groups_answer_as_separate_processes(tmp_path):
                 if left != right:
                     diffs.append((event, tool, script, left, right))
     assert compared >= 100
+    assert events_seen == {"PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SessionStart"}
     assert any(rc == "2" for _, rc in fired), fired  # liveness: a blocking guard did fire
     assert diffs == []
 
@@ -343,12 +512,12 @@ def test_a_registered_block_reaches_claude_code_as_a_json_deny_with_the_scripts_
     cwd.mkdir()
     home = tmp_path / "home"
     home.mkdir()
-    scripts = _groups()[("PreToolUse", next(m for e, m in _groups() if e == "PreToolUse" and "Bash" in m.split("|")))]
+    [group] = [g for g in _groups() if g.event == "PreToolUse"]
     payload = _payload("PreToolUse", "Bash", {"tool_input": {"command": "ssh host 'pgrep -f myproc'"}}, home, cwd)
     alone = subprocess.run([sys.executable, str(HOOKS_DIR / "block-pgrep-self-match.py")], input=payload,
                            capture_output=True, env=_env(home, cwd), cwd=cwd, check=False, timeout=120)
     assert alone.returncode == 2
-    proc = _dispatch(scripts, payload, env=_env(home, cwd), cwd=cwd)
+    proc = _dispatch(group.argv, payload, env=_env(home, cwd), cwd=cwd)
     assert proc.returncode == 0
     specific = json.loads(proc.stdout)["hookSpecificOutput"]
     assert specific["permissionDecision"] == "deny"
