@@ -29,6 +29,15 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.37.1]
+
+### Changed
+
+- `devops-bmk` (`references/gate-enforcement.md`): the `envcheck` stage follows a helper imported
+  from another module of the project (relative or absolute import, `alias.f`, a re-export by a
+  package `__init__.py`), not only one defined in the same file; an import from outside the
+  project still reads as `unknown`. Mirrors the bmk skill page.
+
 ## [11.37.0]
 
 ### Added

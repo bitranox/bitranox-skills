@@ -38,8 +38,10 @@ allowlist without `SYSTEMROOT`, fails as `risky`: on Windows that child has no `
 dies before it does any work (`WinError 10106` on importing `asyncio`, or Python's
 `failed to get random numbers`). A value the check cannot follow fails too, as `unknown`.
 
-It follows local assignments, closures, module constants, same-module helper returns,
-same-module callers of a parameter (defaults included) and pytest fixtures (the same file, then
+It follows local assignments, closures, module constants, helper returns (a helper defined in
+the same file, or imported from another module of the project: relative or absolute, `alias.f`,
+or re-exported by a package `__init__.py`; an import from outside the project reads as
+`unknown`), same-module callers of a parameter (defaults included) and pytest fixtures (the same file, then
 each `conftest.py` up to the project root, the directory bmk runs in, passed as
 `--project-dir`): a test's or fixture's parameter is looked up as a fixture, and
 `@pytest.fixture` does not put it out of view. A helper's parameter is followed through its
