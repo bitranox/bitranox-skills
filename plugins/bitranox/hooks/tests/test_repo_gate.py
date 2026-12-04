@@ -6142,3 +6142,232 @@ def test_a_literal_built_from_an_earlier_literal_is_resolved(tmp_path):
     assert RG.chained_commit_refusal(cmd, "Bash", str(tmp_path)) is None
     stage = RG.mirror_stage(cmd, "Bash", str(tmp_path))
     assert any("still 1.0.0" in f for f in RG.check_version_bumped(tmp_path, stage=stage))
+
+
+# --------------------------------------------------------------------------
+# Verdict reuse: a green --pre-push run on a clean tree is not repeated for the same state
+# --------------------------------------------------------------------------
+
+#: The fixed start of every verdict test's clock; each test moves it forward on its own.
+T0 = 1_800_000_000.0
+
+
+class _Counting:
+    """A `pytest_check` stand-in that counts its calls and returns ``failures``."""
+
+    def __init__(self, failures=()):
+        self.calls = 0
+        self.failures = list(failures)
+
+    def __call__(self, root, paths, **kw):
+        self.calls += 1
+        return list(self.failures)
+
+
+def _committed_marketplace(root, monkeypatch):
+    """A clean marketplace repo with one commit, as the session's working directory."""
+    make_repo(root, good_skill=True)
+    _in_repo(monkeypatch, root)
+    _g(root, "add", "-A")
+    _g(root, "commit", "-qm", "base")
+    return root
+
+
+def _verdict_parts(suite, *, env=(("env", "A"),), now=T0):
+    return _parts(pytest_check=suite, environment=lambda root: [list(p) for p in env],
+                  clock=lambda: now)
+
+
+def _push(monkeypatch, parts, *flags):
+    _cli(monkeypatch, "--pre-push", *flags)
+    return RG.main(parts=parts)
+
+
+def _verdict_file(root):
+    return root / ".git" / RG.VERDICT_FILE
+
+
+def test_a_green_pre_push_on_a_clean_tree_is_reused_for_the_same_state(tmp_path, monkeypatch, capsys):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    assert _push(monkeypatch, _verdict_parts(suite)) == 0
+    assert _verdict_file(root).is_file()
+    assert _push(monkeypatch, _verdict_parts(suite, now=T0 + 60)) == 0
+    assert suite.calls == 1
+    out = capsys.readouterr().out
+    assert "reusing the green verdict" in out and RG.VERDICT_NO_REUSE_ENV in out
+
+
+def test_a_new_commit_runs_the_gate_again(tmp_path, monkeypatch):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    _push(monkeypatch, _verdict_parts(suite))
+    write(root / "plugins/bitranox/hooks/somehook.py", "x = 2\n")
+    _g(root, "commit", "-qam", "next")
+    _push(monkeypatch, _verdict_parts(suite))
+    assert suite.calls == 2
+
+
+def test_a_moved_origin_master_runs_the_gate_again(tmp_path, monkeypatch):
+    # The version-bump and merge-base checks read origin/master, so the same HEAD against another
+    # origin/master is another question.
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    _push(monkeypatch, _verdict_parts(suite))
+    _g(root, "update-ref", "refs/remotes/origin/master", "HEAD")
+    _push(monkeypatch, _verdict_parts(suite))
+    assert suite.calls == 2
+
+
+def test_a_changed_environment_runs_the_gate_again(tmp_path, monkeypatch):
+    _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    _push(monkeypatch, _verdict_parts(suite, env=[("dists", "pytest==9.0")]))
+    _push(monkeypatch, _verdict_parts(suite, env=[("dists", "pytest==9.1")]))
+    assert suite.calls == 2
+
+
+@pytest.mark.parametrize("dirt", ["modified", "untracked"])
+def test_a_dirty_tree_neither_records_nor_reuses_a_verdict(tmp_path, monkeypatch, dirt):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    _push(monkeypatch, _verdict_parts(suite))
+    assert _verdict_file(root).is_file()
+    if dirt == "modified":
+        write(root / "plugins/bitranox/hooks/somehook.py", "x = 3\n")
+    else:
+        write(root / "plugins/bitranox/hooks/tests/test_new.py", "def test_x():\n    assert False\n")
+    _push(monkeypatch, _verdict_parts(suite))
+    assert suite.calls == 2
+    assert not _verdict_file(root).exists()
+
+
+def test_a_red_run_records_nothing_and_drops_the_old_verdict(tmp_path, monkeypatch):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    _push(monkeypatch, _verdict_parts(_Counting()))
+    assert _verdict_file(root).is_file()
+    assert _push(monkeypatch, _verdict_parts(_Counting(["boom"]), env=[("env", "B")])) == 1
+    assert not _verdict_file(root).exists()
+
+
+def test_a_verdict_past_its_age_limit_runs_the_gate_again(tmp_path, monkeypatch):
+    _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    _push(monkeypatch, _verdict_parts(suite))
+    _push(monkeypatch, _verdict_parts(suite, now=T0 + RG.VERDICT_MAX_AGE - 1))
+    assert suite.calls == 1
+    _push(monkeypatch, _verdict_parts(suite, now=T0 + RG.VERDICT_MAX_AGE + 1))
+    assert suite.calls == 2
+
+
+def test_a_verdict_dated_in_the_future_runs_the_gate_again(tmp_path, monkeypatch):
+    # A clock set back after the verdict was written must not stretch its life.
+    _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    _push(monkeypatch, _verdict_parts(suite, now=T0 + 600))
+    _push(monkeypatch, _verdict_parts(suite, now=T0))
+    assert suite.calls == 2
+
+
+def test_ci_neither_records_nor_reuses_a_verdict(tmp_path, monkeypatch):
+    # --ci runs a smaller check set (no version-bump, skill review, mirrors), so its green is not
+    # a pre-push green, and a pre-push green is not asked of CI.
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    _cli(monkeypatch, "--ci")
+    RG.main(parts=_verdict_parts(suite))
+    assert not _verdict_file(root).exists()
+    _push(monkeypatch, _verdict_parts(suite))
+    _cli(monkeypatch, "--ci")
+    RG.main(parts=_verdict_parts(suite))
+    assert suite.calls == 3
+
+
+def test_a_run_without_pytest_records_no_verdict(tmp_path, monkeypatch):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    assert _push(monkeypatch, _verdict_parts(_Counting()), "--no-pytest") == 0
+    assert not _verdict_file(root).exists()
+
+
+def test_the_kill_switch_runs_the_gate_again(tmp_path, monkeypatch):
+    _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    _push(monkeypatch, _verdict_parts(suite))
+    monkeypatch.setenv(RG.VERDICT_NO_REUSE_ENV, "1")
+    _push(monkeypatch, _verdict_parts(suite))
+    assert suite.calls == 2
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]", '{"mode": "pre-push"}',
+                                     '{"mode": "pre-push", "digest": 5, "written": "x"}'])
+def test_a_corrupt_verdict_file_runs_the_gate_again(tmp_path, monkeypatch, content):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    suite = _Counting()
+    _verdict_file(root).write_text(content, encoding="utf-8")
+    assert _push(monkeypatch, _verdict_parts(suite)) == 0
+    assert suite.calls == 1
+
+
+def test_a_head_moved_during_the_run_records_no_verdict(tmp_path, monkeypatch):
+    # The verdict describes the state the run started on; a commit made while the suite ran is
+    # not what was tested.
+    root = _committed_marketplace(tmp_path, monkeypatch)
+
+    def commit_meanwhile(root_, paths, **kw):
+        write(root / "plugins/bitranox/hooks/somehook.py", "x = 4\n")
+        _g(root, "commit", "-qam", "meanwhile")
+        return []
+
+    assert _push(monkeypatch, _verdict_parts(commit_meanwhile)) == 0
+    assert not _verdict_file(root).exists()
+
+
+def test_a_verdict_is_kept_per_worktree(tmp_path, monkeypatch):
+    # A linked worktree has its own git dir, so a verdict there never answers for the main checkout.
+    root = _committed_marketplace(tmp_path / "main", monkeypatch)
+    linked = tmp_path / "linked"
+    _g(root, "worktree", "add", "-q", str(linked), "HEAD")
+    monkeypatch.chdir(linked)
+    _push(monkeypatch, _verdict_parts(_Counting()))
+    assert not _verdict_file(root).exists()
+    assert (root / ".git" / "worktrees" / "linked" / RG.VERDICT_FILE).is_file()
+
+
+def test_the_real_environment_sees_the_interpreter_the_suite_runs_in(tmp_path):
+    env = dict(RG.verdict_environment(tmp_path, mirrors={}, which=lambda name: None))
+    assert env["python"] == sys.version
+    assert "pytest==" in env["dists"]
+    assert env["claude"] == "absent"
+
+
+def test_the_real_environment_sees_the_security_denylist(tmp_path):
+    # The secret scan reads it, so a changed denylist is a changed question. It is read like the
+    # scan reads it: the repo-local file wins over the one in ~/.config.
+    def denylist():
+        return dict(RG.verdict_environment(tmp_path, mirrors={}, which=lambda name: None))["denylist"]
+
+    write(tmp_path / ".security-denylist.local", "alpha\n")
+    first = denylist()
+    write(tmp_path / ".security-denylist.local", "beta\n")
+    assert denylist() != first
+
+
+def test_the_real_environment_sees_a_new_commit_in_a_mirror_twin(tmp_path):
+    # The mirror check reads each twin at its published ref plus what it committed since, so a
+    # twin commit changes the answer; its uncommitted text does not (`published_files`).
+    market = tmp_path / "public" / "KI" / "market"
+    twin = tmp_path / "public" / "libs" / "thing"
+    write(twin / "skills/python-thing/SKILL.md", "one\n")
+    _init_git(twin)
+    _g(twin, "add", "-A")
+    _g(twin, "commit", "-qm", "base")
+    market.mkdir(parents=True)
+
+    def twins():
+        return dict(RG.verdict_environment(market, mirrors=THING, which=lambda name: None))
+
+    first = twins()
+    write(twin / "skills/python-thing/SKILL.md", "two\n")
+    assert twins() == first                       # uncommitted: not what a push compares
+    _g(twin, "commit", "-qam", "next")
+    assert twins() != first

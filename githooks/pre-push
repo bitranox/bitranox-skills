@@ -16,6 +16,10 @@
 #
 #     git config core.hooksPath githooks
 #
+# To gate before pushing, run this hook by hand: bash githooks/pre-push < /dev/null. A green run
+# on a clean tree is recorded, and the push of the same state reuses it (repo-gate.py, "Verdict
+# reuse").
+#
 # Bypass for a genuine emergency: git push --no-verify
 set -euo pipefail
 

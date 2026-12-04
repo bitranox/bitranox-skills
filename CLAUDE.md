@@ -234,4 +234,11 @@ Two things make it silently do nothing, both of which have bitten:
   prefers `uv`, taking the dependency list from `repo-gate.py --print-test-deps` so it cannot drift
   from `ci.yml`.
 
+A green run is not repeated for the same state. On a clean tree the hook records its verdict in the
+worktree's git dir (`repo-gate-verdict.json`), keyed by HEAD, origin/master, the interpreter and its
+installed packages, `claude --version`, the security denylist and each mirror twin's commits; a
+push within an hour whose key matches prints `reusing the green verdict` and skips the suite. So
+gate by hand with `bash githooks/pre-push < /dev/null` (the same mode and dependency set), then
+push. `REPO_GATE_NO_REUSE=1` forces a re-run; a red run deletes the verdict.
+
 `git push --no-verify` bypasses it for a genuine emergency.

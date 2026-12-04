@@ -89,9 +89,12 @@ Keep the registry in sync, or the local pre-commit gate and CI (`hooks/repo-gate
   `.github/workflows/ci.yml`); a bare `pytest` reports failures that come from missing
   dependencies, not from real defects. Detail: "Every shipped Python script needs sibling tests"
   in `CLAUDE.md`.
-- **Verify before pushing.** Run `python3 plugins/bitranox/hooks/repo-gate.py --ci` - the full
-  CI-parity gate (whole-repo pytest), the same checks CI runs - so a stale artifact is caught
-  locally, not by a red CI run. A bare no-arg `repo-gate.py` checks nothing (it expects a commit
+- **Verify before pushing.** Let the pre-push hook gate the push (see "Enable the pre-push hook" in
+  `CLAUDE.md`): it runs the maintainer checks plus the whole-repo pytest CI runs. To gate before
+  pushing, run that same mode by hand with `bash githooks/pre-push < /dev/null`; its green verdict
+  is reused by the push that follows, so the suite does not run twice for one state. A
+  `repo-gate.py --ci` run is no substitute: it skips the version-bump, skill-review and mirror
+  checks, so the push gates again. A bare no-arg `repo-gate.py` checks nothing (it expects a commit
   event on stdin); the pre-commit hook fires on `git commit` and `git push`. The gate reads the
   INDEX as it stands BEFORE the command runs: `git commit -a`, `git commit <pathspec>`, and
   `git add X && git commit` are all judged on the PRE-command index, not on what the command would

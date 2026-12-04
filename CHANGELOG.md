@@ -31,6 +31,16 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ## [11.38.0]
 
+### Added
+
+- The pre-push gate no longer runs twice on one state. A green `repo-gate.py --pre-push` run on a
+  clean tree records its verdict in the worktree's git dir, keyed by HEAD, origin/master, the
+  interpreter and its installed packages, `claude --version`, the security denylist and each
+  mirror twin's commits. A push within an hour whose key matches prints `reusing the green
+  verdict` and skips the roughly 12-minute suite. To gate before pushing, run
+  `bash githooks/pre-push < /dev/null`; `REPO_GATE_NO_REUSE=1` forces a run, and a red run
+  deletes the verdict.
+
 ### Fixed
 
 - `coding-python-performance-review`: `profile_with_cache_template.py` no longer loses a real

@@ -70,13 +70,57 @@ Checks:
                     on a pull request also judges the append-only half.
 
 The collaborators the gate reaches beyond its arguments - the mirror pair table, the pytest run,
-the claude check, the PATH lookup - arrive as one `GateParts` bundle, so a caller can replace them.
+the claude check, the PATH lookup, the verdict environment and clock - arrive as one `GateParts`
+bundle, so a caller can replace them.
+
+Verdict reuse (`--pre-push` only): a green run on a clean tree records its verdict in the
+worktree's git dir (`VERDICT_FILE`), and a later `--pre-push` whose key matches and whose verdict
+is under `VERDICT_MAX_AGE` old prints so and exits 0 without running the checks. Gating by hand is
+`bash githooks/pre-push < /dev/null`, the same mode and dependency set, so the push after it reuses
+its verdict instead of running the ~12-minute suite a second time on one state.
+
+Decisions:
+  - The key is HEAD, origin/master, `sys.version` with every installed distribution, `claude
+    --version`, the denylist digest and each mirror twin's HEAD and published commit
+    (`verdict_key`, `verdict_environment`); a change to any one re-runs the gate. Pinned by
+    test_a_new_commit_runs_the_gate_again, test_a_moved_origin_master_runs_the_gate_again,
+    test_a_changed_environment_runs_the_gate_again and the three test_the_real_environment_* tests.
+  - A twin's uncommitted text is not in the key: a push compares the twin at what it published
+    and committed (`published_files`). Pinned by
+    test_the_real_environment_sees_a_new_commit_in_a_mirror_twin.
+  - No verdict is recorded or reused unless `git status --porcelain --untracked-files=all` is empty:
+    pytest and several checks read the working tree, and an untracked test file is collected.
+    Pinned by test_a_dirty_tree_neither_records_nor_reuses_a_verdict.
+  - A verdict is recorded only when the key and a clean tree still hold at the end of the run, so
+    a commit made while the suite ran is never credited. Pinned by
+    test_a_head_moved_during_the_run_records_no_verdict.
+  - No verdict when the suite would run under a uv environment resolved on the spot
+    (`pytest_interpreter`): its package versions are not this interpreter's, so the key could not
+    see them. Not pinned by a test: a fixture cannot lack the CI set while running pytest.
+  - A verdict lives `VERDICT_MAX_AGE` (one hour) and not before its own write time: that bounds what
+    the key cannot see (the shell environment, files outside the repo that tests read). Pinned by
+    test_a_verdict_past_its_age_limit_runs_the_gate_again and
+    test_a_verdict_dated_in_the_future_runs_the_gate_again.
+  - A red or could-not-run result deletes the verdict; a missing or malformed file reads as none.
+    Pinned by test_a_red_run_records_nothing_and_drops_the_old_verdict and
+    test_a_corrupt_verdict_file_runs_the_gate_again.
+  - `VERDICT_NO_REUSE_ENV` forces a run (and records its result). Pinned by
+    test_the_kill_switch_runs_the_gate_again.
+  - Rejected: reusing a `--ci` verdict for a push, or a pre-push verdict for `--ci`: `--ci` skips
+    version-bump, ragged tables, skill review and mirrors. Pinned by
+    test_ci_neither_records_nor_reuses_a_verdict.
+  - Rejected: keying on `HEAD^{tree}` alone or on a `write-tree` of index plus untracked files: the
+    first misses origin/master and the dependencies, the second credits a state no commit holds.
+  - Rejected: recording a `--no-pytest` run: it did not run the suite. Pinned by
+    test_a_run_without_pytest_records_no_verdict.
 
 Pure standard library; shells out to git and pytest via subprocess.
 """
 
 import contextlib
 import difflib
+import hashlib
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -3984,24 +4028,197 @@ def check_claude_plugin(root: Path, which: Callable[[str], str | None] = shutil.
     return failures
 
 
+# --- verdict reuse: a green pre-push run is not repeated for the same state (module docstring) ---
+
+#: The file a green `--pre-push` verdict is kept in, inside the worktree's own git dir: never
+#: tracked, and a linked worktree's verdict never answers for the main checkout.
+VERDICT_FILE = "repo-gate-verdict.json"
+#: Seconds a verdict stays reusable. It bounds drift in what the key cannot see (the shell
+#: environment, files outside the repo that tests read), so it is short.
+VERDICT_MAX_AGE = 3600
+#: Set to a non-empty value to run the gate even when a matching verdict exists.
+VERDICT_NO_REUSE_ENV = "REPO_GATE_NO_REUSE"
+#: How long `claude --version` may take before the key records it as unreadable.
+_CLAUDE_VERSION_TIMEOUT = 30
+
+VerdictKey = list[list[str]]
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _claude_version(which: Callable[[str], str | None]) -> str:
+    claude = which("claude")
+    if not claude:
+        return "absent"
+    try:
+        out = subprocess.run([claude, "--version"], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=_CLAUDE_VERSION_TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "unreadable: %s" % type(exc).__name__
+    return out.stdout.strip() if out.returncode == 0 else "unreadable: exit %d" % out.returncode
+
+
+def _denylist_digest(root: Path) -> str:
+    """The first denylist file the secret scan would read (`_denylist_terms`), as a digest."""
+    for cand in (root / ".security-denylist.local",
+                 Path.home() / ".config" / "bitranox" / "security-denylist.txt"):
+        try:
+            if cand.is_file():
+                return _digest(cand.read_bytes())
+        except OSError:
+            return "unreadable"
+    return "absent"
+
+
+def _twin_state(public: Path | None, rel: str) -> str:
+    """HEAD and published commit of the repo holding a mirror twin: what a push compares.
+
+    Its uncommitted text is left out on purpose: `published_files` ignores it on a push."""
+    if public is None:
+        return "no public tree"
+    twin = public / rel
+    if not twin.is_dir():
+        return "absent"
+    rc, head, _ = _git(twin, "rev-parse", "HEAD")
+    return "%s %s" % (head.strip() if rc == 0 else "no HEAD", _published_commit(twin) or "unpublished")
+
+
+def verdict_environment(root: Path, mirrors: Mapping[str, str],
+                        which: Callable[[str], str | None] = shutil.which) -> VerdictKey:
+    """What outside the commit decides a pre-push run: the interpreter that runs the suite and its
+    installed distributions, the `claude` that validates the plugin, the secret-scan denylist, and
+    each mirror twin's commits. A verdict is reused only when every one of these is unchanged."""
+    dists = sorted({"%s==%s" % ((d.metadata["Name"] or "?").lower(), d.version)
+                    for d in importlib.metadata.distributions()})
+    public = _marketplace_public(root)
+    key = [["python", sys.version], ["dists", " ".join(dists)],
+           ["claude", _claude_version(which)], ["denylist", _denylist_digest(root)]]
+    key += [["twin " + rel, _twin_state(public, rel)] for rel in sorted(set(mirrors.values()))]
+    return key
+
+
+def tree_is_clean(root: StrPath) -> bool:
+    """No staged, unstaged or untracked change: pytest and several checks read the working tree,
+    and an untracked test file would be collected."""
+    rc, out, _ = _git(root, "status", "--porcelain", "--untracked-files=all")
+    return rc == 0 and not out.strip()
+
+
+def verdict_key(root: Path, environment: Callable[[Path], VerdictKey]) -> VerdictKey | None:
+    """The state a pre-push verdict answers for, or None when there is no HEAD to name it by.
+
+    HEAD covers every tracked file, the gate's own code included; origin/master is what the
+    version-bump and merge-base checks compare with."""
+    rc, head, _ = _git(root, "rev-parse", "HEAD")
+    if rc != 0 or not head.strip():
+        return None
+    rc, origin, _ = _git(root, "rev-parse", "--verify", "-q", "refs/remotes/origin/master")
+    return [["HEAD", head.strip()], ["origin/master", origin.strip() if rc == 0 else "absent"],
+            *environment(root)]
+
+
+def _verdict_path(root: StrPath) -> Path | None:
+    rc, out, _ = _git(root, "rev-parse", "--absolute-git-dir")
+    return Path(out.strip()) / VERDICT_FILE if rc == 0 and out.strip() else None
+
+
+def _key_digest(key: VerdictKey) -> str:
+    return _digest(json.dumps(key, sort_keys=True).encode("utf-8"))
+
+
+def read_verdict(root: StrPath, key: VerdictKey, now: float) -> float | None:
+    """When the green verdict for exactly ``key`` was written, or None when there is none to reuse.
+
+    A missing, unreadable or malformed file, another key, and an age outside 0 to `VERDICT_MAX_AGE`
+    all read as none: the worst a bad file can do is cost one gate run. The lower bound keeps a
+    clock set back after the write from stretching a verdict's life."""
+    path = _verdict_path(root)
+    try:
+        record = json.loads(path.read_text(encoding="utf-8")) if path else None
+    except (OSError, ValueError):
+        return None
+    if not _is_json_object(record) or record.get("mode") != "pre-push":
+        return None
+    written = record.get("written")
+    if record.get("digest") != _key_digest(key) or not isinstance(written, (int, float)):
+        return None
+    return float(written) if 0 <= now - written <= VERDICT_MAX_AGE else None
+
+
+def record_verdict(root: StrPath, key: VerdictKey, now: float) -> None:
+    path = _verdict_path(root)
+    if path is None:
+        return
+    record = {"mode": "pre-push", "digest": _key_digest(key), "written": now,
+              "written_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "key": key}
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def drop_verdict(root: StrPath) -> None:
+    path = _verdict_path(root)
+    if path is not None:
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+
+
+def _verdict_start(root: Path, parts: "GateParts") -> tuple[VerdictKey | None, str]:
+    """(key, "") for a run whose green may be recorded, else (None, why not)."""
+    if not tree_is_clean(root):
+        return None, "the working tree has uncommitted or untracked changes"
+    if check_test_dependencies(root):
+        # The suite would run under a uv environment resolved on the spot (`pytest_interpreter`),
+        # whose versions the key cannot read; this interpreter's distributions would be the wrong ones.
+        return None, "the suite does not run in this interpreter"
+    key = verdict_key(root, parts.environment)
+    return (key, "") if key is not None else (None, "HEAD names no commit")
+
+
+def _settle_verdict(root: Path, start: VerdictKey | None, why_not: str, failures: Sequence[str],
+                    parts: "GateParts") -> None:
+    """Record a green run's verdict, or drop any old one; say which, so a re-run is no surprise."""
+    if failures:
+        drop_verdict(root)
+        return
+    if start is not None and not (tree_is_clean(root) and verdict_key(root, parts.environment) == start):
+        start, why_not = None, "the commit, the tree or the environment changed while the gate ran"
+    if start is None:
+        drop_verdict(root)
+        print("repo-gate: no verdict recorded (%s), so the next push runs the gate again." % why_not)
+        return
+    record_verdict(root, start, parts.clock())
+    print("repo-gate: green verdict recorded for %s; a push of this state within %d min reuses it."
+          % (start[0][1][:12], VERDICT_MAX_AGE // 60))
+
+
 class GateParts:
     """The collaborators the gate reaches beyond its arguments, as one bundle a caller can replace.
 
     Claude Code, the git hook and CI always run on the defaults; a test passes fakes here instead of
     patching this module. ``mirrors`` is the pair table (`MIRRORED_SKILLS`), ``pytest_check`` runs
-    the suite (`check_pytest`), ``plugin_check`` the TypeScript side (`check_claude_plugin`), and
-    ``which`` finds a program on PATH (uv, for `pytest_interpreter`)."""
+    the suite (`check_pytest`), ``plugin_check`` the TypeScript side (`check_claude_plugin`),
+    ``which`` finds a program on PATH (uv, for `pytest_interpreter`), ``environment`` reads what
+    outside the commit a pre-push verdict depends on (`verdict_environment`), and ``clock`` is the
+    time a verdict is written and judged by."""
 
-    __slots__ = ("mirrors", "pytest_check", "plugin_check", "which")
+    __slots__ = ("mirrors", "pytest_check", "plugin_check", "which", "environment", "clock")
 
     def __init__(self, mirrors: Mapping[str, str] | None = None,
                  pytest_check: Callable[..., list[str]] | None = None,
                  plugin_check: Callable[[Path], list[str]] | None = None,
-                 which: Callable[[str], str | None] | None = None) -> None:
+                 which: Callable[[str], str | None] | None = None,
+                 environment: Callable[[Path], VerdictKey] | None = None,
+                 clock: Callable[[], float] | None = None) -> None:
         self.mirrors: Mapping[str, str] = MIRRORED_SKILLS if mirrors is None else mirrors
         self.pytest_check: Callable[..., list[str]] = pytest_check or check_pytest
         self.plugin_check: Callable[[Path], list[str]] = plugin_check or check_claude_plugin
         self.which: Callable[[str], str | None] = which or shutil.which
+        self.environment: Callable[[Path], VerdictKey] = environment or (
+            lambda root: verdict_environment(root, self.mirrors, self.which))
+        self.clock: Callable[[], float] = clock or time.time
 
 
 def run_checks(root: Path, ci: bool, full_pytest: bool | None = None, run_pytest: bool = True,
@@ -4403,10 +4620,22 @@ def main(parts: GateParts | None = None) -> int:
         # including the ones no current change touches.
         return 1 if audit_mirrors(root, parts.mirrors) else 0
 
+    verdicts = pre_push and run_pytest
+    start, why_not = _verdict_start(root, parts) if verdicts else (None, "")
+    if start is not None and not os.environ.get(VERDICT_NO_REUSE_ENV):
+        written = read_verdict(root, start, parts.clock())
+        if written is not None:
+            print("repo-gate: reusing the green verdict of %s for %s (same tree, same deps); set %s=1 "
+                  "to re-run" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(written)),
+                                 start[0][1][:12], VERDICT_NO_REUSE_ENV))
+            return 0
+
     notices: list[str] | None = [] if hook_mode else None
     failures = run_checks(root, ci, full_pytest=ci or pre_push,
                           run_pytest=run_pytest, baseline=expected_collected(root), mirror_at=stage,
                           notices=notices, publishes=publishes, parts=parts)
+    if verdicts:
+        _settle_verdict(root, start, why_not, failures, parts)
 
     if not failures:
         if ci or pre_push:
