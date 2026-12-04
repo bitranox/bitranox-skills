@@ -1,0 +1,34 @@
+# devops-bmk: troubleshooting
+
+Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `make test` prints almost nothing | JSON mode succeeding (output shown only on failure). Use `--human` to see it. |
+| A stage fails: `<tool>` not found | Install it with `make ensure` (`SKILL.md`, section 5). |
+| `make: command not found` (Windows) | Install a `make`: non-admin box -> `winget install --id ezwinports.make -e --scope user` (run make from Git Bash so `SHELL := /bin/bash` resolves); `choco install make` needs an elevated shell. bmk itself needs no shell. |
+| `make release` runs green but no GitHub Release appears (Windows) | `make release` detects `gh` via `shutil.which` and SILENTLY skips the GitHub Release when `gh` is not on the INVOKING process's PATH (tag push + PyPI publish still succeed). Put gh's dir on PATH first, or run `gh release create v<version>` after. |
+| `bmk: command not found` | uv's tool bin dir is not on your PATH. You do not need it there - inside a project use `make <target>` (the Makefile calls the absolute path); to bootstrap a new one use `uvx bmk install`. To put it on PATH anyway: `uv tool update-shell`. |
+| Tools resolve the wrong deps / import errors | Re-run `make`: it re-syncs the PROJECT's venv (what the gates resolve) before every env-touching target. If it persists, check `BMK_NO_VENV_SYNC` (`references/venv.md`); deleting `.venv` only forces a full re-resolve. |
+| `make` keeps using an old bmk right after a release | Usually another bmk holds the tool lock (the output says `another bmk is using the shared tool environment`), so the upgrade is skipped on every `make` until no bmk is running, a hung one included; else uv's index lags briefly. Not uv's cache (`references/venv.md`). |
+| `make test` runs host-mutating `local_only` tests you want only on a throwaway host | Tag those tests `mutating` and set `[tool.scripts.test].exclude-markers = "mutating"` (`references/pytest-and-markers.md`). `make test` running `local_only` is by design - do NOT exclude `local_only` to "match CI". |
+| `make test` fails on a `[dev]`-only import | bmk runs pytest in this project's `.venv`, synced with the `[dev]` extra before every env-touching target. Re-run `make`; if it persists, check `BMK_NO_VENV_SYNC` (`references/venv.md`). |
+| `make release` refuses: version is not canonical / carries a local segment | Not a read failure - the version WAS read. bmk accepts any canonical PEP 440 version but refuses a spelling `packaging` would normalise (`v1.0.0`, `1.0.0-beta`) or a local segment (`1.2.3+local`); the message names the canonical form to write. See `references/release-and-push.md`. |
+| `make release` refuses: `Working tree not clean. Commit or stash changes first.` | A tracked edit is pending. Never commit an unrelated one to get past it: set it aside, release, restore it (`references/release-and-push.md`). |
+| `make release` fails at `Pushing branch` with `[rejected]` and a traceback | Someone pushed after you; nothing was tagged. Do not pull and re-run: tag the commit you gated by hand, or fast-forward and run `make test` and `make test-all` on the new tip (`references/release-and-push.md`). |
+| `make release` refuses: ``no `make test-all` pass is recorded for this commit's content`` | `make test` checks only the newest declared Python. Run `make test-all` on this commit (clean work tree; it says on stderr when a pass is not recorded, and why), then `make release`; `make ship` runs it for you (`references/release-and-push.md`). |
+| `make push` or `make test` fails in `[deps_update]` with `uv lock --upgrade failed after the floor update` | Not your edit: a floor was raised to a release the index does not serve yet (often your own library, just released). Keep the raised floor; re-run once `https://pypi.org/simple/<pkg>/` lists the version (`references/release-and-push.md`, release cascade). |
+| `make test` fails at `[pytest]` though every test passed, in a repo with no remote | The pytest stage also uploads coverage when a `CODECOV_TOKEN` and `codecovcli` are found; with no `origin` there is no slug and the upload fails. Look for `[codecov] upload failed` before debugging code (`references/pytest-and-markers.md`). |
+| CI fails with `Because only <pkg><=<old> is available` after releasing the library | The dependent's floor was raised to a release the index does not serve yet. The pin is correct: confirm PyPI lists the version, then re-run (`references/release-and-push.md`). |
+| Right after a green publish, PyPI's `/json` or Simple index lacks the version | Index lag, not a failed upload: poll both endpoints for a few minutes, served once both list it. Never delete or re-cut the version on this evidence (`references/release-and-push.md`). |
+| PyPI publish fails `400 This filename was previously used` | That version is burned on PyPI for good; not an auth problem. Bump the patch, release again, record it in the CHANGELOG as not published, leave its tag and GitHub release (`references/release-and-push.md`). |
+| `make test-all` fails dozens of tests per cell in a fixed-port or shared-DB suite | The version cells run in parallel and collide, not a code defect: re-run with `BMK_TEST_ALL_WORKERS=1` before diagnosing; set `[tool.scripts.test-all] workers = 1` for good (`references/venv.md`). |
+| Tests break right after `make test` raised a dependency floor | A dependency change, not your edit: `git diff pyproject.toml`, read its CHANGELOG, adapt the caller; then check the published version with `uvx --isolated --refresh <pkg>@latest` (`references/release-and-push.md`). |
+| `ModuleNotFoundError` inside bmk's own dependencies | bmk's shared env, not your code; the next `make` repairs it (`references/venv.md`). |
+| The `pip_audit` stage fails: `No module named pip` | The audited venv has no pip: bmk's best-effort `uv pip install --upgrade pip` before the audit failed. Read the stage's output for uv's line; never `ensurepip` (`references/venv.md`). |
+| pyright (in the gate or by hand) runs for hours with no output | It walks an in-tree `.venv*`: a `[tool.pyright].exclude` list replaces pyright's `**/.*` default. bmk appends the venvs to that list in `pyproject.toml`; a `pyrightconfig.json` you fix yourself (`references/venv.md`). |
+| `make test` exits 4: `Unknown marker(s) in '-m' expression: integration` | Strict markers refuse an unregistered marker that bmk's `-m` names (pytest 9.2 and later). Register it under `[tool.pytest.ini_options] markers` (`references/pytest-and-markers.md`). |
+| `make testintegration` fails: `[pytest_integration] (exit code: 5)` | pytest collected no test: an empty lane, or a filter hiding the tests (`references/pytest-and-markers.md`). |
+| Private GitHub deps fail to resolve | `git config --global url."https://<TOKEN>@github.com/<ORG>/".insteadOf "https://github.com/<ORG>/"` before install. |

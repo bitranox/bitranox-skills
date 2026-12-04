@@ -29,6 +29,22 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.36.2]
+
+### Changed
+
+- `devops-bmk` is now a router `SKILL.md` (about 7.1k tokens on invoke, down from about 37k) plus
+  eight reference pages under `references/`: venv, release and push, Windows and executables,
+  output format, shell lint, pytest and markers, gate enforcement, troubleshooting. The router
+  stays under the 20,000 characters a compaction keeps, so the must-hold release, push, `MSG=`
+  and bump rules survive one; the detail moved to the pages verbatim.
+- `devops-bmk` documents the `include-package-data` key of `[tool.bmk.nuitka]`: bmk adds
+  `--include-package-data` for the entry point's top-level package to every build, so a CLI that
+  reads its own data files runs compiled.
+- `devops-bmk` explains a pyright run that hangs for hours (an in-tree venv under a
+  `[tool.pyright].exclude` list, which bmk extends), `No module named pip` from the `pip_audit`
+  stage, and shows a pipeline overlay example under custom pipelines.
+
 ## [11.36.1]
 
 ### Fixed
