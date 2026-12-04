@@ -29,6 +29,22 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.37.0]
+
+### Added
+
+- `compuse-toolbox` ships `hookbench`: it times what a plugin's hooks cost per event (PreToolUse
+  and PostToolUse for Bash and Edit, UserPromptSubmit, Stop, SessionStart), one plugin root
+  against another. Per event it starts every `hooks.json` command whose matcher takes it, all at
+  once through `bash -c`, as Claude Code does; the arms run interleaved after one uncounted
+  warm-up round. Every home variable (HOME, USERPROFILE, APPDATA, LOCALAPPDATA, the XDG dirs,
+  CLAUDE_CONFIG_DIR) points into one throwaway directory with tmp-prune off, and a launcher's
+  virtual environment is taken off the hooks' PATH. A sandbox that will not go, or comes back,
+  exits 1. On Windows the default bash is Git Bash. Launch it with plain `python3`.
+- `toolbox-nudge` points at `hookbench` when a script sets `CLAUDE_PLUGIN_ROOT` and reads a
+  clock. Replayed over the transcript corpus it fired on 2 of 13,281 written files, both
+  hand-rolled hook benches.
+
 ## [11.36.2]
 
 ### Changed

@@ -218,6 +218,18 @@ _RULES = [
     (re.compile(r"\.jsonl\b" + _SCRIPT_WINDOW + r"(?:json\.loads|json\.load|for line in)"
                 r"|(?:json\.loads|json\.load)" + _SCRIPT_WINDOW + r"\.jsonl", re.S), "jsonl_grep",
      "parsing a JSONL transcript by hand"),
+    # Timing a plugin's hooks by hand: text that sets CLAUDE_PLUGIN_ROOT (the variable a hook
+    # command needs to run outside Claude Code) and reads a clock. Priced with guard_replay over
+    # the transcript corpus: 2 of 13,281 Write bodies, both hand-rolled hook benches; 2 of 252,208
+    # Bash commands, both per-hook timing loops in a heredoc, which this hook strips before
+    # matching, so in practice it fires on authored scripts. CLAUDE_PLUGIN_ROOT= alone fired 9
+    # Bash commands, mostly router and recall probes that time nothing.
+    (re.compile(r"(?s:\A(?=.*CLAUDE_PLUGIN_ROOT\s*=)"
+                r"(?=.*(?:perf_counter|\btime\s|hyperfine|\bdate\s\+%s%N|\$EPOCHREALTIME|timeit)))"),
+     "hookbench",
+     "timing a plugin's hooks by hand: it starts each event's hooks the way Claude Code does, "
+     "interleaves the arms, and runs them in a throwaway home (HOME, USERPROFILE, APPDATA, XDG_*) "
+     "so a hook cannot act on the real machine"),
     # Shipping a tree to a WINDOWS host and running pytest there: an scp to a drive path in a
     # command that also runs pytest, or an ssh into cmd.exe's `cd /d` that runs pytest. Before
     # `fleet_ssh`, which claims any `ssh ... BatchMode=` line: the cmd.exe traps (an `if ... &`

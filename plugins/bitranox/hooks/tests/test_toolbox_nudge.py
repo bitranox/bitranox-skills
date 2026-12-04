@@ -807,6 +807,24 @@ def test_match_winpytest_on_a_hand_rolled_windows_test_run(command):
     assert N.match_tool(command, "Bash")[0] == "winpytest"
 
 
+_HAND_ROLLED_HOOK_BENCH = '''"""Wall time of one PreToolUse(Bash) event, old plugin root against new."""
+import os, subprocess, time
+env = dict(os.environ, HOME="/tmp/bench/home", CLAUDE_PLUGIN_ROOT=root)
+t = time.perf_counter()
+subprocess.run(["bash", "-c", command], input=payload, env=env, text=True)
+print(time.perf_counter() - t)
+'''
+
+
+def test_match_hookbench_on_a_hand_rolled_hook_bench_script():
+    assert N.match_tool(_HAND_ROLLED_HOOK_BENCH, "Write")[0] == "hookbench"
+
+
+def test_setting_claude_plugin_root_without_a_clock_is_not_a_hook_bench():
+    probe = 'env = dict(os.environ, CLAUDE_PLUGIN_ROOT=root)\nsubprocess.run(["python3", h], env=env)\n'
+    assert (N.match_tool(probe, "Write") or (None,))[0] != "hookbench"
+
+
 def test_an_scp_of_a_script_to_a_windows_host_without_pytest_stays_fleet_ssh():
     command = "scp -o BatchMode=yes probe.ps1 'u@winbox:C:\\Temp\\probe.ps1' && ssh -o BatchMode=yes u@winbox x"
     assert N.match_tool(command, "Bash")[0] == "fleet_ssh"
@@ -1327,6 +1345,7 @@ _RUNS_YOUR_COMMANDS = {
     "ci_triage": "--cmd",
     "transfer": "check --cmd (a sampler)",
     "mutation_arm": "the arm's pytest, on its own interpreter",
+    "hookbench": "each arm's hooks.json commands, through bash -c",
 }
 #: Nudged jigs whose computed argv only ever names a fixed program, never the caller's command.
 _SPAWNS_ONLY_FIXED_PROGRAMS = {
@@ -1369,6 +1388,7 @@ def test_every_nudged_jig_that_spawns_a_computed_argv_is_classified():
     "ci_triage",
     "transfer",
     "mutation_arm",
+    "hookbench",
 ])
 def test_a_nudged_jig_that_runs_your_commands_is_never_suggested_under_uv_run(tool):
     cmd, _note = N.launch_command(_SHIPPED_JIGS[tool])
