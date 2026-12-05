@@ -43,7 +43,10 @@ no per-task review; lens review before Task 1; final 11-lens review + failure-mo
 - Commits: message via `git commit -F <file>`, no Claude/AI attribution of any kind, stage in a
   separate call, no pathspec on the commit. No merge, bump, release or push inside a task except
   where a task says so; push only on the user's explicit go.
-- Version: one MINOR bump at the end (Task 6) via `bump_version.py --part minor --changelog`.
+- Version: one MINOR bump, already taken with Task 1 (11.40.0 -> 11.41.0, commit 2a42d0e0: the
+  repo's commit gate refuses a plugins/ change at the fork-point version). Later tasks extend the
+  11.41.0 CHANGELOG section; Task 6 bumps only if origin moved past 11.40.0 meanwhile
+  (`bump_version.py --merge`).
 
 ## Design summary (what the tasks build)
 - `hook_dispatch.py` gains a RESIDENT runner: each listed script is loaded once as module
@@ -202,12 +205,22 @@ End-to-end parity test: full stdin event -> projected through the input template
 Claude Code substitutes it -> server rebuild -> resident dispatch, compared with the process
 dispatch of the original event, over the Task 1 sample set.
 The fd tests and the non-ASCII test also run on the Windows dev VM (the gate runs on Linux only).
+Also fix in the resident runner (Task 1 finding): repo-gate-hook.py inserts the hooks dir into
+sys.path once per reload, so a long-lived server grows sys.path; the runner restores sys.path
+after each script run (or dedups it), with a test that 50 reloads leave sys.path unchanged.
+Task 0 measured three subagent tools/call requests in flight at once (Linux), so the worker
+threads and the lock of the design summary are required, not optional.
 
 ### Task 3: Heartbeat check on UserPromptSubmit
 Files: plugins/bitranox/hooks/hook-server-heartbeat.py, hooks/dispatch.json,
 hooks/tests/test_hook_server_heartbeat.py, conftest `_HOOK_MODULES` entry.
-Per the design summary. Tests: a PreToolUse `hook_non_blocking_error` / `hook_cancelled`
-attachment naming the server (text per Task 0) -> systemMessage; matched tool_use id missing from
+Per the design summary. Task 0 measured that a server dying mid-call leaves a record saying only
+"Connection closed", without the server name, and a server that never connects says "MCP server
+'plugin:bitranox:hooks' not connected": match the exact texts in docs/plans/2026-12-05-mcp-tool-
+hook-spike.md "Premises for [87]", and treat a nameless "Connection closed" on a PreToolUse
+mcp_tool hook record as this server's when the plugin registers no other mcp_tool hook. Tests: a
+PreToolUse `hook_non_blocking_error` / `hook_cancelled` attachment with those texts ->
+systemMessage; matched tool_use id missing from
 answered_ids -> systemMessage; heartbeat status error -> systemMessage; every matched id
 answered -> silent; a plain server kill BETWEEN calls (restarted, nothing unchecked) -> silent;
 no matched tool since last prompt -> silent; unreadable transcript -> silent (never wedge); a
@@ -227,7 +240,20 @@ test_hook_docstring_registrations.py, the architecture hook table doc, CLAUDE.md
 every registration launches the shim.
 Replace the PreToolUse command group with the mcp_tool handler; teach `hook_registrations.py` an
 mcp_tool handler (server/tool instead of command) and update every test that assumed a command;
-the one-registration-per-event rule still holds. `.mcp.json` per Task 0's answers.
+the one-registration-per-event rule still holds.
+Launcher (user decision 2026-12-05, AskUserQuestion "Launcher-Paar (Empf.)"; Task 0 measured
+that Windows starts an MCP stdio server through cmd.exe, where a bare `bash` does not resolve):
+`.mcp.json` sets `command: "${CLAUDE_PLUGIN_ROOT}/hooks/hook-server"` (no extension). On Linux
+and macOS `hooks/hook-server` is a POSIX sh script (committed mode 100755) that execs
+`run-python.sh <hooks>/hook_server.py`. On Windows cmd.exe resolves it through PATHEXT to
+`hooks/hook-server.cmd`, which finds Git's bash.exe from the location of `git` on PATH
+(`<git>\..\..\bin\bash.exe`, then the standard Git for Windows install dirs), never a bare
+`bash` (that could be WSL's), and runs run-python.sh with it; no Git bash -> one stderr line
+naming the problem and exit 1. FIRST, before building the rest of Task 4, probe on the Windows
+dev VM with a no-prompt session (no model call needed; the VM account's weekly limit runs to
+Dec 10): does Claude Code apply PATHEXT to an extensionless absolute command path? STOP and
+report if not (then the user decides again). Tests: both launchers start a stub server on
+their OS; the .cmd finds bash from a fake git layout; a missing Git gives the stderr line.
 `hook_registrations` yields the mcp_tool PreToolUse group with its dispatch.json scripts in the
 same row shape; test_hook_registrations asserts the PreToolUse row count is unchanged before and
 after. Also update every other consumer of `registrations()` / `dispatch_groups()` or of
@@ -253,11 +279,14 @@ unable to start (hook_server.py renamed in the --plugin-dir copy), then a Bash c
 on the next prompt; (b) server killed while a call is in flight (a test script that sleeps) ->
 warning; (c) plain kill BETWEEN calls -> restarted, NO warning. Also measure the fingerprint
 cost per event on the Windows dev VM with the plugin loaded from the SMB share. STOP if the new
-arm is not separated faster on Windows.
+arm is not separated faster on Windows. The Windows arms need model calls, and the VM account hit
+its weekly limit (resets Dec 10, 05:00 Europe/Berlin, measured in Task 0): run the Linux part
+first, then wait for the reset or for the user to log the VM into an account with quota.
 
 ### Task 6: Release prep (no push)
 Files: CHANGELOG.md, plugin.json + pyproject.toml via bump_version.py, OPEN-WORK.md.
-`bump_version.py --part minor --changelog <notes>`; close [87] in OPEN-WORK.md (delete its line,
+Complete the 11.41.0 CHANGELOG section (bump again only per the Version constraint); close [87]
+in OPEN-WORK.md (delete its line,
 reason in the commit message); full gate green. Push only after the user's go.
 CHANGELOG and docs/installation.md, docs/reference.md, docs/architecture.md state what an
 operator now has to know: the server shows in /mcp as plugin:bitranox:hooks; a managed
