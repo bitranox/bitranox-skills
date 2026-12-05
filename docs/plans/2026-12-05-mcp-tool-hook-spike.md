@@ -92,6 +92,45 @@ took the warm dispatch from 125 to 47 ms on Windows and from 11.5 to 8.1 ms on L
 is the executed code (each script's top level runs again per event) and the `mcp_tool` round trip
 itself (arm B, 35 ms on Windows, the floor for any `mcp_tool` hook).
 
+## Importing each script once
+
+What the cached exec still pays per event is each script's top level: its imports, class and
+function definitions and compiled patterns, in some scripts over 600 lines. In the warm, cached
+process on the Windows VM, one `echo` event ran 45 scripts. Four of them took 14 ms together
+(`decision-claim-guard` 5.4, `recovery-retry-gate` 4.0, `jig-repetition-nudge` 2.9,
+`retry-with-a-flag-nudge` 2.1), each reading and rewriting a state file per event. The other 33
+took about 0.5 ms each, 16 ms together.
+
+All 61 PreToolUse scripts define `main()` behind an `if __name__ == "__main__":` guard. So a
+resident server can run each script's top level ONCE, under a module name other than `__main__`
+so `main()` does not start, and per event call only `module.main()` inside hook_dispatch's
+per-script isolation. A prototype did that in-process, interleaved with the cached exec (arm E's
+path), 30 `echo` events per arm, two rounds each:
+
+```
+                         warm median per event (ms)
+                         Linux        Windows
+cached exec (as E)       8.5  9.1     43.7  44.7
+import once, main()      4.8  4.9     28.6  28.7
+```
+
+Five commands, two of them refused (`find /` and a `git add ...; git commit` chain), gave
+identical merged answers on both paths, on both OSes. Five commands only show the path works; a
+build has to run every hook's own tests through it.
+
+The same process ran its first event cold in 323 ms on Windows: the stdlib imports and every
+script's top level. Importing the scripts at server start, without calling `main()`, would move
+that before the first event, since the server starts with the session. How much of arm E's
+359 ms first event that is, and how much the MCP connection's start, was not measured.
+
+What import-once adds to the risks below: a script's module-level state now lives across events,
+so a script written for a fresh process can carry one event's state into the next. An edited
+script has to be re-imported when its mtime changes, as the code cache does.
+
+Not measured, and the next candidates: a declarative trigger per script in `dispatch.json` (a
+keyword or pattern the command must contain), so the server skips scripts that cannot fire on
+the command at all; and the four state-file scripts keeping their state in memory between events.
+
 ## The transport itself
 
 Each `mcp_tool` call, from its `Hooks: mcp_tool calling` debug line to the next
