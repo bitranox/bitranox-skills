@@ -92,6 +92,28 @@ took the warm dispatch from 125 to 47 ms on Windows and from 11.5 to 8.1 ms on L
 is the executed code (each script's top level runs again per event) and the `mcp_tool` round trip
 itself (arm B, 35 ms on Windows, the floor for any `mcp_tool` hook).
 
+## The transport itself
+
+Each `mcp_tool` call, from its `Hooks: mcp_tool calling` debug line to the next
+`Successfully parsed and validated hook JSON output` line, 55 calls per arm:
+
+```
+Arm                        median   p90   min   (ms)
+Linux   B mcp guard           2       8     1
+Linux   D mcp dispatch       17      33    14
+Windows B mcp guard          15      35    13
+Windows E dispatch, cached   80     101    61
+```
+
+Arm B's server work is 0.01 ms per call (median of the server's own timing; only the first call
+of a session, which imports the guard, takes 26 to 64 ms). So B's figure is the stdio round trip
+as Claude Code sees it: about 2 ms on Linux, about 15 ms on Windows. Another transport, such as a
+loopback socket or an `http` hook to a resident 127.0.0.1 server, could save at most that much; it
+was not measured. On Windows, B's per-event gap (35 ms) sits 20 ms above its round trip, and that
+part is Claude Code's own hook phase, which no transport changes. The 13 ms floor lies close to
+the Windows default timer tick (15.6 ms), which suggests a wait rather than data transfer; if so, a
+socket would be no faster (ARGUED, not measured).
+
 ## Several sessions, parallel calls, memory
 
 - Three sessions started at once each got their own server process (three PIDs), and each server
