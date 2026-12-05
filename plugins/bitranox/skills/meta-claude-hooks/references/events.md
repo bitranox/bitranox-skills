@@ -1,4 +1,4 @@
-# The 33 hook events
+# The 34 hook events
 
 Every event, what fires it, what its matcher filters, the fields it adds to the
 [common input](io-contract.md#common-input-fields), and how it can answer.
@@ -12,6 +12,7 @@ Quick index by what you are trying to do:
 | I want to...                                    | Event                                                           |
 |-------------------------------------------------|-----------------------------------------------------------------|
 | block or rewrite a tool call before it runs     | `PreToolUse`                                                    |
+| block a skill's injected shell command          | `PreSkillShellCommand`                                          |
 | decide a permission prompt on the user's behalf | `PermissionRequest`                                             |
 | react after a tool ran, or rewrite its result   | `PostToolUse`, `PostToolUseFailure`                             |
 | act once after a whole parallel batch           | `PostToolBatch`                                                 |
@@ -321,6 +322,28 @@ No matcher support. Input adds `tool_calls`, an array whose entries carry `tool_
 
 Here `tool_response` is **not** `PostToolUse`'s structured object: it is the serialized `tool_result` content the
 model sees, a string or content-block array (for `Read`, line-number-prefixed text).
+
+### PreSkillShellCommand
+
+Fires before a skill's injected shell command (`` !`cmd` `` or a ` ```! ` block in a skill file) runs
+while the skill loads; `PreToolUse` does not fire for those. Needs Claude Code v2.1.332; an older CLI
+warns "Unknown hook event" and runs the commands unchecked. **Can block only**: exit 2,
+`permissionDecision: "deny"` or top-level `decision: "block"` skips the command, the skill still
+loads, and the model reads `[not run: blocked by hook: <reason>]`; `"ask"`, `"defer"` or any
+`updatedInput` block the same way; `continue: false` fails the whole skill load. It cannot approve
+or change a command.
+
+Matcher: the tool that runs the command, `Bash|PowerShell`. Input adds `tool_name`,
+`tool_input.command`, `tool_use_id` (names no tool call in the transcript), `command_name` (the
+skill, `plugin:skill` for a plugin's), `command_source` (`userSettings`, `projectSettings`,
+`policySettings`, `plugin`, `builtin`) and `invoked_by` (`user`, `claude`, `other`). Output uses the
+PreToolUse format; one script can serve both events with `hookEventName` left as `PreToolUse`.
+To block reliably: a non-async `command`, `http` or `mcp_tool` hook (a `prompt` or `agent` hook
+blocks every command it matches), defined in settings or a plugin (a skill's own frontmatter hooks
+do not run on its first load or inside a subagent), with `onFailure: "block"`. It runs after the
+injected-command permission check and in `bypassPermissions` mode; in auto mode a command needing
+approval is skipped at load and may run later as a tool call, which fires `PreToolUse`, so keep a
+guard on both events.
 
 ---
 

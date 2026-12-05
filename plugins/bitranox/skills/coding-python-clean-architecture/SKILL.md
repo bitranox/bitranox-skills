@@ -709,6 +709,18 @@ module it is vacuous and passes unconditionally. And none of these see a DYNAMIC
 (`importlib.import_module`, a string-keyed plugin registry). Prove any contract bites by injecting a
 violation once and watching it go red.
 
+A `forbidden` contract cannot name a SUBMODULE of an external package (import-linter refuses it:
+"subpackages of external packages are not valid"). To ban part of a library from the domain, list
+the library under `root_packages` beside your own package: its submodules are then internal, so a
+`forbidden` contract can name one (`forbidden_modules = ["lib.web"]`) and goes red on a violation
+(measured, import-linter 2.17, with a kept control arm). Where the library cannot be listed there,
+a rule like "the domain may import only `lib.core` and `lib.*.model`" needs an AST test in the
+consuming repo instead. Before banning a library from the domain to keep "own types", check
+whether it already has a dependency-free model layer (one its own import-isolation test
+enforces): banning it makes each app copy those types and map between them. Measured: such a ban
+produced 2-3 identical copies of about 20 types and 3-4 conversion hops per flow, where the
+decision had expected one small mapping per object, and it was reversed.
+
 ## Refactoring Path (framework-centric -> layered architecture)
 
 1. Extract domain to `.../domain/`

@@ -29,6 +29,15 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.40.0]
+
+### Added
+
+- meta-claude-hooks documents the `PreSkillShellCommand` hook event (34 events); the upstream stamp is refreshed.
+- compuse-ssh allows one exception to its no-password rule: when the user insists on one password login to install a key, the install runs as a single ssh call with `SSH_ASKPASS_REQUIRE=force`, so the user types the password into an askpass dialog on their own display; the host key is recorded first, since ssh otherwise sends its host-key question to the same dialog.
+- net-tailscale covers a Windows client (the 401 "already in use by" ownership refusal, `--unattended`, auto-update), tailnet ACL policy (a new `references/acl-policy.md`: an inbound-only tag, and listing `autogroup:shared` when `"*"` is replaced, or every node share stops working) and device audit (an old `lastSeen` is not a dead device).
+- Queued contributions from the machine-wide queue land in 22 skills: meta-skill-ab-test (fix-round counting, blind diffs, one severity per class, decision-rule count), meta-skill-writer (20,000-character compaction budget, headless probes, ledger corrections, release-history finder `+` form), meta-context-watcher (rank as identifier, re-slotting, deferred USER items), meta-dream-tree, meta-skill-audit, compuse-bash/git/ssh/toolbox, process-agents-dispatching-parallel, process-agents-subagent-driven-development, process-plan-writing-plans, process-test-design, files-edit-json, coding-data-architecture, coding-performance-review, coding-python-clean-architecture, coding-python-data-architecture, coding-python-performance-review, coding-python-uv, infra-proxmox (interface-name pinning in answer files, esxi import exit code, blank machine-id after pct clone, Ceph PG autoscale default) and infra-modulejail (triage refusals before whitelisting, diff a regenerated jail against the installed one).
+
 ## [11.39.0]
 
 ### Changed

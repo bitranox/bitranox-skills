@@ -101,6 +101,7 @@ run for Monitor.
 | Event | Matcher filters | Example values |
 |---|---|---|
 | `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied` | tool name | `Bash`, `Edit\|Write`, `mcp__.*` |
+| `PreSkillShellCommand` | the tool that runs the injected command | `Bash`, `PowerShell`, `Bash\|PowerShell` |
 | `SessionStart` | how the session started | `startup`, `resume`, `clear`, `compact`, `fork` |
 | `Setup` | which CLI flag triggered it | `init`, `maintenance` |
 | `SessionEnd` | why the session ended | `clear`, `resume`, `logout`, `prompt_input_exit`, `other` |
@@ -171,13 +172,13 @@ handler stays separate.
 
 ### Common fields (all types)
 
-| Field           | Required | Description                                                                                                                                                                                                                             |
-|-----------------|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `type`          | yes      | `"command"`, `"http"`, `"mcp_tool"`, `"prompt"`, `"agent"`                                                                                                                                                                              |
-| `if`            | no       | one permission rule, e.g. `"Bash(git *)"`, `"Edit(*.ts)"`. **Tool events only** (`PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`); on any other event a handler with `if` set **never runs** |
-| `timeout`       | no       | seconds before cancelling. 600 for `command`/`http`/`mcp_tool`, 30 for `prompt`, 60 for `agent`. Not enforced on a running `async: true` command hook                                                                                   |
-| `statusMessage` | no       | spinner message shown while it runs                                                                                                                                                                                                     |
-| `once`          | no       | remove the hook after its first **successful** run; a run that fails, blocks with exit 2 or times out leaves it in place. **Only honoured in skill frontmatter**; ignored in settings files and agent frontmatter                       |
+| Field           | Required | Description                                                                                                                                                                                                                                                     |
+|-----------------|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `type`          | yes      | `"command"`, `"http"`, `"mcp_tool"`, `"prompt"`, `"agent"`                                                                                                                                                                                                      |
+| `if`            | no       | one permission rule, e.g. `"Bash(git *)"`, `"Edit(*.ts)"`. **Tool events only** (`PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `PreSkillShellCommand`); on any other event a handler with `if` set **never runs** |
+| `timeout`       | no       | seconds before cancelling. 600 for `command`/`http`/`mcp_tool`, 30 for `prompt`, 60 for `agent`. Not enforced on a running `async: true` command hook                                                                                                           |
+| `statusMessage` | no       | spinner message shown while it runs                                                                                                                                                                                                                             |
+| `once`          | no       | remove the hook after its first **successful** run; a run that fails, blocks with exit 2 or times out leaves it in place. **Only honoured in skill frontmatter**; ignored in settings files and agent frontmatter                                               |
 
 Timeout overrides by event: `UserPromptSubmit`, `PreModelSwitch` and `PostModelSwitch` lower `command`/`http`/`mcp_tool`
 to 30s, `MessageDisplay` to 10s. On `PreModelSwitch` a timed-out hook **blocks** the switch.

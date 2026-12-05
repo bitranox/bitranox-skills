@@ -167,6 +167,12 @@ Each agent gets:
   TOOLS cannot, and match the type to the job: a read-only reviewer needs Read but no Write, Edit
   or Bash (Bash alone is enough to write a file), while a text-only probe that must not reach the
   filesystem at all is `bitranox:baseline-probe`. A reviewer stripped of Read cannot review.
+  When the work is in a repo the session was NOT started in, that repo's memory index (its
+  `CLAUDE.local.md` pointer lines) loads neither for you nor for the agent: read it before writing
+  the brief and copy every rule that binds the work (test markers, platform limits, gate quirks).
+  Measured: a fact recorded three days earlier (fixture trees that cannot be written on Windows
+  need a POSIX-only marker) never reached a fixer dispatched from another repo's session; it added
+  five OS-agnostic tests, local gate green, Windows CI red.
 - **"ASK before running anything on a real host."** Put it in every fixer brief. Without it a
   fixer treats a production server or cluster node as a scratch directory.
 - **The repo's commit-attribution policy, for every agent that may commit,** stated as the line
@@ -198,6 +204,13 @@ Each agent gets:
   session's transcript path without `.jsonl` even when a subagent dispatched the probe. The
   `withheld-report-nudge` hook quotes it beside the Agent result; where no quote appears (a plugin
   older than the hook), read that file yourself. Do not re-dispatch the probe for it.
+  For a named agent that dispatches helpers of its own (a coordinator teammate with analysts and
+  fixers), prevent the loss instead: its brief tells every helper to write its full final report
+  to a file in the session scratchpad, one literal path per helper, BEFORE calling
+  `SubagentHandback`, and the coordinator reads those files while it waits. ListAgents showing the
+  coordinator as running is no evidence the hand-backs will arrive: the refusal happens between
+  its turns. Measured: five named coordinators dispatched helpers; all 34 helper hand-backs were
+  refused.
 - **A per-item progress record, when an agent works a list.** Have it write one line per finished
   item (to its notes file, or as one commit per item) as it goes. Agents in a fan-out share one
   usage limit and can all stop at once mid-batch; with the record, a resumed agent, or you, skips
@@ -235,6 +248,11 @@ Each agent gets:
   exits 0. That worktree is also always one of YOUR session's repository: for work in another
   repository, omit `isolation` (bitranox:git-worktrees, Step 1a, "Native tools also take the
   REPOSITORY from the session").
+- **The full contract of a method several agents implement.** When fixers each implement the
+  SAME port or interface method on different backends, write its whole contract into EVERY
+  brief (negative index, out of range, empty input, what it raises), not just its name. Measured:
+  two fixers added the same index accessor to two backends; one followed list rules for a
+  negative index, the other raised `IndexError`, and only a cross-backend review caught it.
 
 **A brief built from an earlier one is re-read whole before dispatch.** Copying a brief and
 replacing some paragraphs (focus, output) while keeping others (rules) leaves the kept text
@@ -242,6 +260,12 @@ written for the old task. Check every KEPT paragraph against what the new text g
 or reword a kept rule that contradicts it in the same edit: an agent given both follows the rule,
 so a new focus offering a test host beside a kept "do not use any remote host" leaves that host
 unused and the tests that needed it unrun.
+A brief derived by a blanket replace of the subject noun (one task's name for its sibling's)
+also rewrites every sentence that names the SIBLING, so the new brief tells its agent that the
+other agent builds its own task. Before dispatch, grep the derived brief for BOTH nouns and read
+each hit of the new one in its sentence: a sentence about the sibling must still name the
+sibling. A grep for only the old noun finds nothing by construction. Measured: a quote agent's
+brief, made from a delivery-note brief by a replace, said another agent was adding the quote.
 
 **Keep destructive steps out of lane briefs.** Deleting a remote ref or a branch, removing
 worktrees, a hard reset or a force push bundled into a brief with ordinary work makes the auto-mode
@@ -255,6 +279,15 @@ a shared cache) and each install it into the same directory: the installs race, 
 rollback can leave that directory broken for all of them. Compare what the base requires with what
 the host has and install it once yourself before dispatching; if an agent has to do it, name that
 one agent as the writer in every brief.
+
+**Commit the table formatter's output on the base before a fan-out that may touch Markdown.**
+Where the `reformat-md-tables` hook runs, a Markdown file not in its canonical form is reflowed
+after each agent's next tool call, every table of it, and agents handle that inconsistently (one
+restores it, one commits it), so merging N branches conflicts on table lines none of them meant to
+change. Run `reformat_tables.py` (bitranox:docs-md-table-formatting) on the base and commit it
+first, or keep the file out of every brief. When a branch arrives with a reflow anyway, find its
+real content lines with `git diff -w <base>`, take the base's tables and re-apply only those lines.
+Measured: one of seven worktree agents' README diff was +27/-25, of which 2 lines were content.
 
 ### 3. Dispatch in Parallel
 
@@ -297,6 +330,12 @@ When agents return:
 - Verify fixes don't conflict
 - Run full test suite
 - Integrate all changes
+- When one branch is a SWEEP over a scope (a typing, lint, rename or docstring sweep) and another
+  ADDS files in that scope, merge the adding branch first and tell the sweep agent to rebase onto
+  the new main BEFORE its final gate, so its one gate run covers the new files. Merged the other
+  way, the new files stay unswept and the sweep's invariant fails on main or needs a second round.
+  Measured: a strict-pyright sweep over tests rebased onto a feature branch that added tests and
+  landed all 564 fixes, the new tests included, in one gate run.
 
 **Re-run the gate YOURSELF, and run the WHOLE gate.** An agent's green is not the gate's green,
 for two separate reasons:
@@ -353,6 +392,14 @@ the whole suite on the merged tree before the release gate, and fold each fix in
 caused it before you push. Before calling a fixer's commit "not landed", note that `git cherry`
 misses work that landed with changed context or squashed; bitranox:git-worktrees Step 4
 (`landed.py`) checks by content.
+
+An ADDED parameter or field is the silent case of the same thing: one branch adds a keyword with
+a default to a shared function and updates its own call sites, a sibling adds a NEW call without
+it, both gates stay green, and the merged tree runs the default where the rule needed the new
+value. After landing, list every parameter or field a branch added to a shared function or type
+and grep the other branches' new call sites of it. Measured: one branch added `maximum=` to a
+shared contrast-line helper, a sibling's new call omitted it, and the merged app printed two
+different thresholds for the same rule.
 
 **An agent that stopped mid-task left no report, so the places its brief told it to write are
 the record.** That holds however it stopped: it hit a session or usage limit, you stopped it, or

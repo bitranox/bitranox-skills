@@ -73,3 +73,8 @@ wrong file. Write `anchor_edit.py replace /abs/path/doc.md ...`, never `replace 
 - **Copy a gitignored file aside before editing it.** `git checkout` cannot restore a file git never
   held; `anchor_edit` writes a byte-exact backup for any file git cannot restore, a hand-rolled
   script does not.
+- **In a linked worktree the backups live in THAT worktree's git dir**
+  (`<main>/.git/worktrees/<name>/anchor_edit-backups`), so `git worktree remove` deletes them
+  with it. Review them (`git -C <worktree> rev-parse --git-path anchor_edit-backups` prints the
+  folder) or copy them out before removing the worktree.
+  Measured: after edits in two worktrees, their backups were gone with the worktrees.

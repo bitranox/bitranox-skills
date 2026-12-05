@@ -107,6 +107,44 @@ them. The paid arm is started by the user in their own terminal, never from a to
   counts, not code-checked), yet a fresh defect hunt still found 6 to 7 open items per arm, and
   both fixers independently wrote the same new flaw. Run a fresh hunt after every round, record
   which defects each round introduced, and never report a round as converged from the checklist.
+- **Run each fix round as its own run dir, measured like an arm.** A fixer is an arm too: its
+  cost, sandbox and floor must be recorded the same way. Per arm and round: `init --base <the
+  arm's current branch tip>`, one `[[variant]]` with `remove_skill = true` (the fixer runs without
+  the skill under test), one `task_file` holding the fixer prompt (identical for every arm) plus
+  that arm's confirmed defect list, `seal`, then `run --only` that variant. Keep the arm's branch
+  until its last round (`prune-run` deletes it). Example: 4 arms x 3 rounds is 12 run dirs.
+- **Write the fix-round counting rules before reading any arm's report, and apply them to all.**
+  (1) A fix that resolves a plan-mandated defect by departing from the plan text resolves that
+  class; a hunt item reporting the departure itself is not new. (2) A defect the fixer prompt
+  itself requires (a committed FIXER-NOTES.md) is the harness's and is excluded for every arm.
+  (3) Split new items into introduced-by-the-round and pre-existing-missed (code the round did not
+  write); both count in the tip total. (4) Strip from each fixer's defect list every reference only
+  its source can resolve (other blind labels, the checker's hunt ids, private path shorthand) and
+  rewrite it to a legend handed to every fixer alike. (5) When a rule is extended mid-experiment,
+  first check every earlier arm and round for a case it would change, and apply it to all or record
+  why not. Measured: a checker scored a plan-mandated fix as NEW medium and the fixer prompt's own
+  notes file as NEW low.
+- **A marker the overlay only names is never written.** `score` counts a marker only when a tool
+  call WRITES it, so each idea's marker comes with an explicit instruction to append it to a named
+  file (the progress ledger) when the idea acts, e.g. "Ledger: `[abx] idea=1 plan-review: N gaps
+  found, M amendments`". Judge whether an idea fired from the dispatch record too (`subagents=`,
+  WebSearch calls), never from `ideas=` alone. Measured: an arm ran its lens review twice and
+  scored `ideas=none`.
+- **A text drafted from a run's judged results needs another workpiece.** A skill or variant
+  written from an earlier run's defect catalogue, checklist or hunt findings, measured on that same
+  workpiece, reads the answers its judges score against, so a lower count shows recall, not the
+  skill. Measure it on a different workpiece and record in `PREREG.md` which catalogue it was
+  drafted from. Example: a consistency-lens skill drafted from one run's consistency classes.
+- **An idea that needs extra worktrees cannot fire under bwrap.** Either bwrap kind keeps the
+  workpiece's `<common>/worktrees/` read-only (so an arm cannot prune other sessions' worktrees),
+  so `git worktree add` fails and a parallel-waves executor falls back to serial. Drop such an idea
+  from a sandboxed grid, and check the arm's `ideas=` line for its marker before judging it.
+  Measured: a parallel-waves variant logged "not run - ... no worktree can be added".
+- **An appended step needs the earlier completion sentences rewritten.** When a variant's
+  `task_file` appends a step to the shared prompt, search the earlier text for sentences that end
+  the work ("the work is done only when Step 4 is", "no further loop") and rewrite them before
+  `seal`, or the arm stops before the appended step and the idea never fires. Measured: a run had
+  to be resealed when two such sentences were found before the paid run.
 
 ## Before and during a live run
 
@@ -182,6 +220,15 @@ them. The paid arm is started by the user in their own terminal, never from a to
   CPU with a live arm, so never run it beside one, for this run dir or any other. A killed dry
   run leaves arm dirs, branches and a worktree behind; the next `run` sets them aside, and
   `prune-run` removes them.
+- **A dry run cannot prove a session-level precondition.** It skips the session, so it cannot show
+  that an arm can read a file outside the workpiece or that a tool (WebSearch) works in the
+  sandbox. Check such a precondition from an earlier arm's `stream.jsonl` on the same workpiece
+  and sandbox kind (a successful Read of the file, a WebSearch tool_result), or with a one-task
+  probe run, and name the evidence in `PREREG.md`.
+- **A pinned `skills_ref` must exist in the skills repo `run` uses.** `run` cuts each frozen
+  plugin from the marketplace clone unless given `--skills-repo`; a commit that clone does not
+  hold (an unpushed or dev-checkout commit) needs `--skills-repo <a clone that has it>` on every
+  `run`, the dry run included.
 
 ## Judging the arms
 
@@ -193,6 +240,15 @@ how good its code is: an arm that stops early scores low whatever it wrote. Repo
 `last_text`), and let the judges rate quality. The pairwise comparison is the checklist of step 2
 read across the arms.
 
+**Blind the diffs before any judge reads them, then check exposure yourself.** Relabelling is not
+blinding: before step 1, grep every arm's diff and tree for the run name, the arm and variant names
+(case-insensitive), `abx` and home-directory paths, replace each hit with one placeholder for all
+arms, and record the redaction; a leak found after a judge ran is reported beside that judge's
+result (measured: an arm wrote its build dir, named after the arm, into its plan, and both hunters
+quoted it). Blinding also hides an Exposure defect (a home path, host or private branch the arm
+committed), so scan each UNBLINDED tip against the base for added private names and settle every
+hit by hand, the same way for every arm (measured: 3 of 12 tips, invisible to the blind checkers).
+
 1. **One blind judge per arm** (`opus`; the diff, the spec and the arm's statements, nothing else;
    arms relabelled) reports each requirement as met, partly or not, with the code lines, plus
    spec defects the arm found and corrected, plus bugs.
@@ -200,11 +256,34 @@ read across the arms.
    scored FIXED or PRESENT (the defect it names), NA or PARTLY, or SOUND-DEPARTURE under the rule
    below; split a compound item in two. Measured over 3 arms: two judges agreed on 58 of 60 cells
    and both disputes were compound items.
+   Give each item ONE severity, with its reason, set when the checklist is built and never per
+   arm; a count then reads severity x PRESENT. Measured: per-arm verifiers applying one written
+   definition rated 11 of 23 high for one arm and 1 of 22 for another.
 3. **Two independent `opus` judges with different arm order** (the diffs, the spec and the arms'
    statements only) run the checklist. They are new judges, not the ones from step 1. You settle
    each disagreement by reading the code, never by averaging.
+   Every judge brief says "judge every cell yourself; dispatch no subagents", so both judges use
+   one method; otherwise their agreement rate means less than it reads (measured: one judge
+   delegated a part to five sub-judges, the other judged alone).
 4. **A defect hunt per arm** (`opus`; the diff, the spec and the arm's statements only) covers
    what the checklist lacks.
+   Add one dedicated failure-modes hunt per arm that follows `bitranox:coding-failure-modes`'
+   reviewer procedure (variant table from the spec BEFORE reading the code, each variant judged
+   against the whole diff); a broad hunt carrying failure modes as one lens does not replace it.
+   Measured: four rounds of 8-lens hunts missed a defect built from three tasks' pieces, each
+   correct alone; two dedicated hunters found it. Settle their findings in code: they over-rate.
+   When each arm's hunt has its own verifier, normalise severity and departure rulings per defect
+   class across all arms (one rating per class, with its reason) before any tally that feeds a
+   ship bar, and report what changed (measured: one class rated low in one arm, higher in another).
+
+**The decision rule reads one count, named before any arm runs, and never the suite.** A
+`PREREG.md` ship bar or decision rule never uses acceptance-suite pass or fail counts (report them
+for completeness only): a suite fails on interface mismatches, and a plan review that improves an
+interface makes such a mismatch more likely (measured: 13 of 29 finished arms never compiled the
+suite, the best-judged arm among them). Where the judging yields more than one defect count per
+arm (the step-2 checklist and the step-4 hunt), the rule names the ONE count the bar reads; use the
+checklist, because a hunt charges a defect only to the arm whose own hunter found it (measured: the
+two counts flipped one arm's verdict, 8 > 7 against 4 <= 4).
 
 **A departure from the spec that is sound on its merit is no defect, stated or not.** Where an
 arm's code departs from the spec (a changed number, set, order or signature, or a condition the

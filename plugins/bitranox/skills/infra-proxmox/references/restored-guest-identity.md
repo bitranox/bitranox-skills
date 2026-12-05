@@ -32,6 +32,12 @@ volume lives depends on the storage, so take it from `pct config <id>` if you ne
    `/etc/machine-id` there. Delete it only when it is a regular file. For the other identities a
    clone shares, see `bitranox:net-tailscale` (node key) and
    `bitranox:infra-chrome-remote-desktop` (CRD host id).
+   `pct clone` (pve-manager 9.3.1) already truncates the clone's `/etc/machine-id` to an empty
+   line for systemd guests (`clear_machine_id` in `PVE/LXC/Setup/Base.pm`), so a reset script must
+   accept an empty file as "already blank", not refuse it as malformed. The old id then survives
+   only as the name of the directory under `<rootfs>/var/log/journal/`: remove that directory. PVE
+   resets neither the SSH host keys nor the mail identity (steps 3 and 4 still apply). Measured
+   2026-11-27 on a CT cloned with `pct clone` under pve-manager 9.3.1.
 3. **SSH host keys.** Delete `<rootfs>/etc/ssh/ssh_host_*` and regenerate with
    `ssh-keygen -A -f <rootfs>`. On an unprivileged CT, chown the new files to the idmap base
    (`100000:100000` by default) afterwards, because they were created as host root. Inherited keys

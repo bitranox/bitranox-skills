@@ -389,6 +389,47 @@ from an outside member, not only parsing of an unknown name. Measured (pydantic 
 blanket pass-through built the model and the dump raised; with the subset check the validation
 refused it, at a dict-key loc ending in `'[key]'`.
 
+### A frozen stdlib dataclass through `pydantic.TypeAdapter`
+
+When a generic library is bound to pydantic records (`R: BaseModel`) and a producer's records
+are frozen stdlib dataclasses, do not mirror them into `*Row` BaseModels and do not convert the
+producer to pydantic: read records through a small facade - fields via `model_fields` |
+`dataclasses.fields`, validate via `model_validate` | `TypeAdapter(record_type).validate_python`,
+copy via `model_copy` | `dataclasses.replace`. `TypeAdapter` validates a frozen dataclass, runs
+its `__post_init__` (a `ValueError` becomes a `ValidationError` of type `value_error`) and parses
+a value string into a `StrEnum` member. Measured: a web app carried one mirror `*Row` model plus
+a mapping function per mask only because the mask library required `BaseModel`.
+
+This parse is LAX and cannot be made strict per field: the dataclass has no `model_config`, so it
+carries neither `strict` nor `extra="forbid"`; it accepts `"42"` for an `int` and ignores an
+extra key, and `validate_python(..., strict=True)` refuses every dict for a dataclass. For a
+stored record that must be exact, rebuild the stored object from the parsed record and require
+it to equal the input. Measured: a mutation battery over a stored-JSON reader found the lax
+parse; only the equality check killed those mutants.
+
+`TypeAdapter` needs every type the annotations name at RUN time. With `from __future__ import
+annotations` (or Python 3.14's deferred annotations) and `Decimal` or `datetime` imported under
+`if TYPE_CHECKING:`, which ruff's TC001-TC003 push you to, the first use of the adapter (a
+`validate_python` call, `json_schema()`) raises `PydanticUserError` ("not fully defined"). Fix it
+at the record's owner: import those types at run time, set
+`[tool.ruff.lint.flake8-type-checking] runtime-evaluated-decorators = ["dataclasses.dataclass"]`
+so ruff stops moving them back, and test that an adapter builds for every exported dataclass.
+Measured: 6 of 8 records of a record library failed, after a plan had been built on a record
+whose annotations happened to be runtime types.
+
+That test must USE the adapter (`adapter.json_schema()` or a `validate_python` call): a
+`TypeAdapter` builds lazily, and reading `adapter.core_schema` on an incomplete type returns a
+mock that does not raise. Measured: a probe over 37 records read `core_schema` and reported all
+fine while 10 were broken.
+
+Routing an existing dataclass INSTANCE through `TypeAdapter(D).validate_python` returns the same
+object, so it is no conversion; the number of conversions is decided by the mirror records an app
+builds, not by the model kind, so look for mirrors before proposing pydantic throughout.
+`dataclasses.replace` re-runs `__post_init__`, while `model_copy(update=...)` keeps an invalid
+value. Measured (pydantic 2.14.3, Python 3.14): construction 1.73 us for a BaseModel against
+0.56 us for a dataclass, model_copy 2.18 us against replace 1.24 us, 344 against 96 bytes per
+instance.
+
 ### Converting a `str` parameter to an Enum changes its contract: scope it with its tests
 
 A proper conversion of `release(part: str)` to `release(part: ReleasePart)` moves validation to

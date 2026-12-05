@@ -18,6 +18,9 @@ Subagent (general-purpose):
     not a merge review  -  a broad whole-branch review happens separately after
     all tasks are complete.
 
+    If you dispatch helper agents (an Explore search), wait for every one of
+    them to report before your verdict, or dispatch none.
+
     ## What Was Requested
 
     Read the task brief: [BRIEF_FILE]

@@ -56,6 +56,12 @@ modifications after the import finished.
 > is possible to use a vCenter as the import source, performance is dramatically degraded (5 to 10 times
 > slower).
 
+> **Warning:** do not judge an import by its exit code. A `qm import` from an esxi storage whose
+> preview showed `memory` as null copied the whole disk (50 GiB, 96 min), then failed
+> `unable to parse value of 'memory' - got undefined value`, deleted the copied disks and exited
+> 0 (PVE 9, 2026-11-30). Pass every value the preview shows as null (`--memory` here) before
+> starting, and check success by `qm config <id>` existing afterwards.
+
 
 For a step-by-step guide and tips for how to adapt the virtual guest to the new hyper-visor see our migrate to
 Proxmox VE wiki article.

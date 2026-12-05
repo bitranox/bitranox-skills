@@ -237,6 +237,17 @@ X, the "from" value, is where the mark stood before. `--to` only moves a mark ba
 offset past it).
 Never mark a listed transcript reviewed without reading it, and report how many the run left
 unread.
+When subagents help read them, the session running the dream keeps every state call: it writes each
+prose view itself, hands the reviewers only those files, and after their reports runs
+`session-reviewed "<cwd>" --prose --transcript <path>` for exactly the files that were read:
+
+```bash
+dream_state.py session-review "<cwd>" --prose --transcript <path> > <backup>/reviews/<id>.txt 2>&1
+```
+
+A reviewer never runs `session-review` or `session-reviewed`: the mark belongs to the session that
+ran the review, so a reviewer's call would advance the wrong record. Measured: 15 earlier
+transcripts read by 5 subagents this way, every mark set from the main session.
 
 ## Backup + manifest (before any edit)
 
@@ -271,6 +282,15 @@ cross-link, or a fact CITED across a subtree (its inbound-ref reach is evidence 
 common ancestor, not that it duplicates the citer). Only merge when both bodies teach the SAME lesson
 and one adds nothing the other lacks. (Measured: a deep fan-out's 3 merge suggestions were all
 complementary on inspection - evidence decides, not the agent's topic guess.)
+
+**Grouping distinct facts is not a merge.** To shrink an always-loaded index, facts that teach
+DIFFERENT lessons about one subject may be grouped into one fact. Keep each member's body verbatim
+as its own section, and size each group so its hook (every member's trigger plus a one-line fix)
+fits the engine's 500-character hook cap, about 3 to 4 facts; group command-shaped and task-shaped
+traps apart. Drop old-slug provenance lines from the grouped body (the archive guard refuses them),
+and run the trigger-coverage skeptic below on the drafted hook before the `add`. Expect about half
+of the naive "one line per group" saving. Measured: six git-trap facts became two grouped facts,
+385 -> 381 pointers, 1,495 bytes saved; the skeptic found 6 dropped triggers in the first draft.
 
 **A destructive duplicate verdict needs an adversarial second pass.** Before any merge, archive or
 drop resting on "this duplicates that" - step 3b's drop of a native entry judged already curated

@@ -34,6 +34,12 @@ input, quadratic work, N+1 calls, per-item I/O) and the measurement method live 
 skill's Python scanner for the unbounded-memory item; the Python remedies are generators, `iter`
 chunks, server-side cursors, line-by-line or `io` streaming, and pagination.
 
+**A bit walk over one big `int` is quadratic.** Turning a large byte buffer (a volume bitmap, a
+block map) into one Python `int` and testing bits with `bits >> i & 1` copies the whole int on
+every shift. Iterate the bytes instead, skip `0x00` and `0xFF` bytes whole and test single bits
+only in mixed bytes: that is linear. Measured: a 1.6 MB bitmap (12.9 M bits) ran past a 300 s
+timeout with the shift walk and finished in seconds with the byte walk.
+
 ## Purpose
 
 Systematically identify performance issues  -  caching opportunities, uncompiled regex, hot spots  -  and validate with real test suite profiling. Present findings one-by-one, implement accepted fixes directly, and save declined items as documented false positives in the project instructions file.
@@ -102,6 +108,11 @@ discovery steps and use the two checker tools directly:
   Rich `Console` that is `highlight` on and off, `color_system` none/standard/truecolor and
   several widths. Measured: a batched renderer hashed identical over six renders, all built with
   `Console(highlight=False)`, and dropped a line's style under a caller's `Console(highlight=True)`.
+- **Run the OLD arm against itself before trusting an output-equality check.** If old against
+  old already differs, the source does not guarantee order (a service listing, a directory scan)
+  and whole-list equality is the wrong instrument: compare records keyed by identity (name, id).
+  Measured: a systemd unit listing A/B read `records equal: False`, the old arm differed from
+  itself as well, and the per-name records were equal.
 
 Before trusting an AFTER figure, follow the method in `bitranox:coding-performance-review`:
 reproduce the recorded BEFORE figure with the same probe, interleave the arms and pin the core.
@@ -249,19 +260,33 @@ PY
 )"
 echo "Test directory: ${TESTDIR:-<pytest discovery>}"
 
+# Under pytest-xdist (addopts -n, bmk's parallel run) cProfile records only the controller,
+# never the workers that run the tests: force a serial run for every profile below. `-n0`
+# overrides an addopts `-n`; `-p no:xdist` does not (pytest then rejects the addopts `-n`).
+XDIST_OFF=""
+"$PYTHON_CMD" -c 'import xdist' 2>/dev/null && XDIST_OFF="-n0"
+
 # Profile unit tests
 if [ ! -f "$BX_PERF_TMPDIR/perf/test_profile.prof" ]; then
     echo "Profiling unit tests..."
-    "$PYTHON_CMD" -m cProfile -o "$BX_PERF_TMPDIR/perf/test_profile.prof" -m pytest ${TESTDIR:+"$TESTDIR"} -v 2>&1 | tee "$BX_PERF_TMPDIR/cache/pytest_profiling.txt" || true
+    "$PYTHON_CMD" -m cProfile -o "$BX_PERF_TMPDIR/perf/test_profile.prof" -m pytest ${TESTDIR:+"$TESTDIR"} ${XDIST_OFF:+"$XDIST_OFF"} -v 2>&1 | tee "$BX_PERF_TMPDIR/cache/pytest_profiling.txt" || true
 fi
 
 # Profile local-only tests (if marker exists)
 echo "Profiling local_only tests..."
-"$PYTHON_CMD" -m cProfile -o "$BX_PERF_TMPDIR/perf/test_local_only.prof" -m pytest ${TESTDIR:+"$TESTDIR"} -v -m local_only 2>&1 | tee "$BX_PERF_TMPDIR/cache/pytest_local_only_profiling.txt" || true
+"$PYTHON_CMD" -m cProfile -o "$BX_PERF_TMPDIR/perf/test_local_only.prof" -m pytest ${TESTDIR:+"$TESTDIR"} ${XDIST_OFF:+"$XDIST_OFF"} -v -m local_only 2>&1 | tee "$BX_PERF_TMPDIR/cache/pytest_local_only_profiling.txt" || true
 
 # Profile integration tests (if marker exists)
 echo "Profiling integrationtest tests..."
-"$PYTHON_CMD" -m cProfile -o "$BX_PERF_TMPDIR/perf/test_integration.prof" -m pytest ${TESTDIR:+"$TESTDIR"} -v -m integrationtest 2>&1 | tee "$BX_PERF_TMPDIR/cache/pytest_integration_profiling.txt" || true
+"$PYTHON_CMD" -m cProfile -o "$BX_PERF_TMPDIR/perf/test_integration.prof" -m pytest ${TESTDIR:+"$TESTDIR"} ${XDIST_OFF:+"$XDIST_OFF"} -v -m integrationtest 2>&1 | tee "$BX_PERF_TMPDIR/cache/pytest_integration_profiling.txt" || true
+
+# cProfile and tee hand back 0 even when the run under them failed, so a stale venv's collection
+# errors profile as a clean run. Read the summary; sync the venv (uv sync) and rerun on a failure.
+if grep -qE '^=+ .*[0-9]+ errors? ' "$BX_PERF_TMPDIR/cache/pytest_profiling.txt" \
+    || ! grep -qE '^=+ .*[0-9]+ passed' "$BX_PERF_TMPDIR/cache/pytest_profiling.txt"; then
+    echo "unit-test profile run did not pass collection: fix it before analysing the profile" >&2
+    exit 2
+fi
 
 echo "Prerequisites validated"
 ```
@@ -530,6 +555,14 @@ Verdicts:
 #### 4f: Detect Unbounded Memory Patterns
 
 Run `find_unbounded_memory.py` to flag code that reads big files, huge database result sets, or huge log files fully into memory (whole-file `read()`/`readlines()`/`read_text()`, `fetchall()`, pandas readers without `chunksize=`) instead of streaming. Each hit is a CANDIDATE - confirm the source can actually grow unbounded before flagging it (a provably small, fixed dataset is fine), then classify it SEVERE.
+
+The finder does not see a cache that grows with every item a walk visits (a dict of opened
+handles, parsed nodes or connections filled inside a recursive or per-item path and freed only at
+close). For each such cache, run a production-shaped walk at N and 8N and read the cache's size
+after it: growth with N is unbounded, and an OS resource held in it (file or registry handles,
+sockets, descriptors) is SEVERE. Measured: a registry library kept every key handle it opened
+until close_all, so a recursive list over 201 and 1601 keys left 201 and 1601 handles open, while
+the suite profile and this finder both reported nothing.
 
 ```bash
 # Re-load paths from session.json (see Step 2 for read_field / BX_PERF_SESSION).

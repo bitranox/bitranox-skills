@@ -254,6 +254,16 @@ skip or meet one, check that the mechanism its reason names (a subprocess, a bin
 behaviour) occurs in THAT test at all. If it does not, find what really fails, then fix it or
 rewrite the reason to name it - do not just delete the skip, which may be load-bearing.
 
+### A skip on a missing tool is a silent pass in CI
+
+A test that skips itself when an external tool is absent (`plan skip_all`, `pytest.importorskip`,
+`skipif(shutil.which(...) is None)`) passes on any CI runner that lacks the tool: the run
+concludes success with the check never run. Make the skip fail under CI (GitHub sets `CI=true`:
+`BAIL_OUT`, or `pytest.fail` when `os.environ.get("CI")`), install the tool in the workflow, and
+after the first push read that test's line in the CI log (skipped or ok), never only the run's
+conclusion. Measured: a new Perl test skipped on a missing `apt-ftparchive` while CI reported
+success.
+
 ### Make an exclusion assert its own premise
 
 An exclusion in a guard ("nothing in this cell can change", "this code is never raised here") is
@@ -270,6 +280,15 @@ If every fixture that triggers the mutated condition also triggers another condi
 the same result, the mutation changes nothing and the test looks protective while it cannot tell
 the code with and without the check apart. Add a case where only the mutated condition varies,
 re-run the mutation, and require RED.
+
+### Prove laziness by changing the source between build and consume
+
+To prove an output is produced lazily (a generator, a streaming writer, a lazily built document),
+change the source AFTER building the object and BEFORE consuming it, and assert the change shows
+up in the output. A resource-count test (handles open, peak memory) cannot tell an eager build
+from a lazy one when both release their resources correctly. Measured: mutants that built
+registry list and tree documents eagerly survived the handle-release test; only a key created
+after the document was built, and required in the output, killed them.
 
 ### A test input computed from the mutated constant follows the mutation
 

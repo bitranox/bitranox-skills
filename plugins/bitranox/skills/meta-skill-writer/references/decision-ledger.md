@@ -32,6 +32,12 @@ The `kind` field is one of:
   target a void (`add` refuses it). To restore a voided entry, add it again with its `why` saying
   it restores that entry: the id is a hash of the entry, so an unchanged copy with the same date
   is refused as identical, while the changed `why` gives it a new id.
+- **Correcting an entry already written:** never edit its line. The id is a hash of the whole entry,
+  so any edit, even a path inside `evidence.text`, makes every gate refuse the ledger ("id: does not
+  match the entry (edited after it was written?)"). An entry not yet on origin's default branch:
+  delete its line, run `add` again with the corrected entry, and replace the old id in the
+  checklist's `Decisions:` line and in any commit message that cites it. An entry already pushed:
+  leave it and add a `void` naming it, plus the corrected entry.
 
 Each entry also has `topic` (lowercase letters, digits and dashes, at most 40 characters,
 starting with a letter or digit; reuse the topic of an entry it supersedes), `decision`, `why`,
@@ -61,6 +67,8 @@ new text reads found 0. Entry text is public, so it names no private host, path 
   in the skill's Markdown (`add` refuses a phrase it finds zero times or twice), not a heading,
   not inside a table row, preferably the clause that would have to change if the rule changed.
   Line wraps, blockquote and list markers and table padding do not break a match; rewording does.
+  An anchor is one line: a newline or other control character in it is refused, so write a
+  phrase that wraps in the skill with a space where the line breaks.
   In a mirrored skill avoid the three by-convention divergences: the `name:` field, a trailing
   `(<name>)` on the H1, the self-install blockquote.
 - **Baseline pass:** when a skill has no `rule` entries yet and the edit is a rewrite or an A/B

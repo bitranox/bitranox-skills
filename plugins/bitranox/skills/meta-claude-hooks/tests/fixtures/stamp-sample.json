@@ -18,10 +18,10 @@
       "name": "hooks-sample",
       "url": "https://example.com/docs/en/hooks.md",
       "tier": "api",
-      "raw_bytes": 3458,
-      "normalised_lines": 187,
-      "content_sha256": "3462d0598b686f6a1fca8195aa03716a7ed3e0011bdd366ebc3003b3a317066c",
-      "structure_sha256": "b8810b3572d30fb2464b124395d6e238b05a244df3a04ce4a16920b66f0693b9",
+      "raw_bytes": 3538,
+      "normalised_lines": 191,
+      "content_sha256": "27890196df56dc54fbeeb318fff830d82415fe217a90eb459e4e578f1390e441",
+      "structure_sha256": "103a982feb4f443da20188d1df650715d05d8feb46557af323360e7f7edb5fe1",
       "max_cli_version_mentioned": null,
       "control": {
         "min_raw_bytes": 1660,
@@ -34,8 +34,8 @@
         "min_events": 18
       },
       "counts": {
-        "headings": 38,
-        "events": 33,
+        "headings": 39,
+        "events": 34,
         "json_fields": 14,
         "output_fields": 9,
         "handler_types": 5,
@@ -67,6 +67,7 @@
           "H3:PostToolUseFailure",
           "H3:PreCompact",
           "H3:PreModelSwitch",
+          "H3:PreSkillShellCommand",
           "H3:PreToolUse",
           "H3:SessionEnd",
           "H3:SessionStart",
@@ -102,6 +103,7 @@
           "PostToolUseFailure",
           "PreCompact",
           "PreModelSwitch",
+          "PreSkillShellCommand",
           "PreToolUse",
           "SessionEnd",
           "SessionStart",
@@ -331,6 +333,11 @@
           "path": "## Hook events > ### PostModelSwitch",
           "lines": 3,
           "sha256": "f078ed7288587b500492f9d44fce1ae23f5774bd5e2790e6fe338b648c261d43"
+        },
+        {
+          "path": "## Hook events > ### PreSkillShellCommand",
+          "lines": 3,
+          "sha256": "47a8a72ea7bbbbb4f9e05fe871f960011f8161ac0d7d91dad576f1dec09d8d9f"
         },
         {
           "path": "## Hook events > ### SessionEnd",

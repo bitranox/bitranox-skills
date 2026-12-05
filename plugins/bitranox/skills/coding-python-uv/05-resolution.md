@@ -205,6 +205,15 @@ report, but it misses a move in a fork that does not hold the newest version.
 Check the count once: the number of `[[package]]` entries exceeds the number of distinct names on
 a forked lock, and the diff must report a package you know the change moved.
 
+**A forked lock can flip one line between the two ways of locking.** A from-scratch resolve (no
+`uv.lock`, or `uv lock --upgrade`) can write a dependency edge whose marker can never hold
+(`marker = "python_version < '0'"`) in one fork, while a plain `uv lock` guided by the existing
+lock (after a version bump or another manifest change) omits it. Each form accepts the other's
+lock, so tooling that runs both rewrites that line back and forth. Make every automated lock in
+a workflow use the same form; `uv lock --dry-run` and `uv lock --upgrade --dry-run` show what each
+would write without touching the file. Measured (uv 0.13.0 and 0.13.10): one edge of a build
+backend in the `>=3.11` fork cost a relock commit and a second gate on three releases.
+
 The `--fork-strategy` setting can be used to control how uv trades off between (1) minimizing the number of selected versions and (2) selecting the latest-possible version for each platform. The former leads to greater consistency across platforms, while the latter leads to use of newer package versions where possible.
 
 By default (`--fork-strategy requires-python`), uv will optimize for selecting the latest version of each package for each supported Python version, while minimizing the number of selected versions across platforms.
