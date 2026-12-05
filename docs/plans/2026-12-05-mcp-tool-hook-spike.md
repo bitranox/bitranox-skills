@@ -69,6 +69,40 @@ All 40 sessions denied the `find /` and let the 10 echoes through.
 On Windows, the 61-script list costs about 125 ms per event once it runs in a warm process (D
 minus B). The process starts cost the rest of C's 834 ms.
 
+## Where the warm dispatch still spends its time, and one fix
+
+Run in-process on the Windows VM (45 scripts run on a Bash call), split: reading each script's
+code from disk on every event 70 ms, the per-script isolation 6 ms, executing the cached code
+31 ms. hook_dispatch re-reads the source stat and the `.pyc` per script per event, which a
+short-lived process has to do and a resident one does not.
+
+Arm E is arm D plus two server switches: keep each code object, re-read only when the file's mtime
+changes (the stat check costs almost nothing, so edited scripts are still picked up), and load
+every listed script's code and the shared helpers at server start, without executing any script.
+Interleaved with D on the Windows VM, 5 runs each:
+
+```
+Arm                        run medians (ms)        median   first event
+D mcp dispatch             155 157 159 177 185       159        511
+E D + code cache, preload   84  86 105 108 129       105        359
+```
+
+Separated; that is 834 -> 105 ms against today's dispatcher (-87%). In-process, the cache alone
+took the warm dispatch from 125 to 47 ms on Windows and from 11.5 to 8.1 ms on Linux. What is left
+is the executed code (each script's top level runs again per event) and the `mcp_tool` round trip
+itself (arm B, 35 ms on Windows, the floor for any `mcp_tool` hook).
+
+## Several sessions, parallel calls, memory
+
+- Three sessions started at once each got their own server process (three PIDs), and each server
+  saw only its own session's events. A stdio MCP server belongs to one session.
+- Five Bash calls issued in one assistant message reached the server one after another, about
+  190 ms apart, as each `tool_use` block finished streaming; the server never had two requests at
+  once. The server reads its requests one at a time anyway, and hook_dispatch's isolation swaps
+  process-wide state (std streams, cwd, environment), so it must stay serial.
+- Memory on Linux: 18 MB after start and preload, 32 MB after 50 events, 33.7 MB after 500 events.
+  It levels off, so it does not grow per event; each open session pays it once.
+
 ## Failure behaviour (question 4, Linux, one session per case)
 
 | Case                                   | without `onFailure`                                                     | with `onFailure: "block"`                |
