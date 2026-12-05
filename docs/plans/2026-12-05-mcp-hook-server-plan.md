@@ -55,26 +55,64 @@ no per-task review; lens review before Task 1; final 11-lens review + failure-mo
   dir (name + mtime_ns of every *.py, one `os.scandir`) is checked per event; any change evicts
   every cached hook module AND every helper module whose `__file__` lies in the hooks dir from
   `sys.modules`, so edited helpers (shell_text, repo-gate.py, commit-tell-sweep.py) reload too.
+  Never evicted: `__main__`, hook_server, hook_dispatch and the server's own helpers; a change to
+  one of those makes the server exit after answering, so Claude Code restarts it on the next
+  call. Each hook module is registered in `sys.modules` under its name BEFORE its top level runs
+  (five scripts define dataclasses). A top level that raises is stored and replayed as that
+  script's HookRun (rc 1, traceback) on every event until the fingerprint changes, so only the
+  scripts that import a broken helper fail, each named. Preload runs inside
+  `_isolated(script, b"")`. A scandir OSError keeps the cached modules and reports the error.
   The process path (`run_script`) stays for the command-hook events and as the parity oracle.
 - `hooks/hook_server.py`: stdlib JSON-RPC 2.0 stdio MCP server (initialize, tools/list,
   tools/call, ping), one tool `pretooluse`. Started by the plugin's `.mcp.json` (server name
   `hooks`, i.e. `plugin:bitranox:hooks`) as `bash run-python.sh <hooks>/hook_server.py` (CLI mode,
-  not `--hook`). At start: move fd 1 aside (JSON-RPC writes go to a private dup of the original
-  fd 1; fd 1 and sys.stdout point to stderr), preload every PreToolUse script. Per call: rebuild
-  the event from the substituted fields (`${tool_input}` arrives as a JSON string), chdir to the
-  event's `cwd` (restored by `_isolated`), honour `BITRANOX_HOOKS_OFF`, run the resident dispatch,
-  write the heartbeat, answer the merged stdout or "{}". Any exception -> log to stderr, answer
-  "{}". Serial by design (hook_dispatch swaps process-wide state; parallel calls arrive serially,
-  measured).
-- Heartbeat: `<claude config dir>/bitranox/hook-server/<session_id>.json` (via `claude_paths.py`),
-  holding the last call's time and pid. New UserPromptSubmit script `hook-server-heartbeat.py`
-  (dispatch.json entry): reads the transcript since the previous user prompt; if any tool_use of
-  a PreToolUse-matched tool ran and the heartbeat is missing or older than that tool_use, it adds
-  a systemMessage "bitranox guards inactive: the hook server did not answer ..." naming the
-  debug-log check. Silent otherwise.
+  not `--hook`). At start: move fd 0 AND fd 1 aside (requests are read only from a private dup
+  of the original fd 0, JSON-RPC writes go only to a private dup of the original fd 1; fd 0 then
+  points at os.devnull, fd 1 and sys.stdout at stderr, so no hook child can read or corrupt the
+  protocol), read and write those private fds as BYTES with explicit UTF-8 and LF, sit in a
+  neutral directory between events (the plugin data dir or home, never the session cwd: a
+  process cwd locks the directory on Windows), preload every PreToolUse script. Per call:
+  rebuild the event from the substituted fields into a typed `HookCallInput` record
+  (`${tool_input}` arrives as a JSON string; a field that is absent or substituted as "" is
+  DROPPED, so the rebuilt event has the same key set as the stdin event), chdir to the event's
+  `cwd` (a missing cwd: its nearest existing ancestor; restored by `_isolated`), honour
+  `BITRANOX_HOOKS_OFF`, run the resident dispatch, write the heartbeat, answer the merged stdout
+  or "{}". "{}" means only "no opinion" or hooks off: an internal server exception answers
+  `isError: true` with one line "bitranox hook server: <ExceptionType> in <stage>" (still
+  fail-open, but the transcript records a hook error). Stderr carries exception type, script
+  name and stage only; payload text, Answer.stderr and tracebacks only under an explicit debug
+  variable (stderr may persist in Claude Code's MCP logs). Request lines are capped at 64 MB
+  (past it: isError "event too large to check"). The server exits on stdin EOF and on SIGTERM
+  or KeyboardInterrupt, abandoning the current answer cleanly.
+  Concurrency: one session's subagents send PreToolUse events concurrently to the one server,
+  so the reader thread never runs a dispatch itself. Each request is served on a worker
+  thread; the resident dispatch holds one lock (hook_dispatch swaps process-wide state).
+  An event for which `repo_gate_hook.is_gated_event` is true (minutes-long gate) and any event
+  that cannot take the lock within a bounded wait run instead as today's command path in a
+  child process (`hook_dispatch.py --event=PreToolUse` with the event on its stdin, parity by
+  construction), without the lock. So a slow gate never queues other calls toward the 600 s
+  hook timeout.
+  Tool description: "Internal: called by the bitranox PreToolUse hook. Never call it directly."
+- Heartbeat: `<claude config dir>/bitranox/hook-server/<session_id>.json` (via `claude_paths.py`;
+  session_id validated against sibling_ledger's plain-name pattern), a versioned record
+  {version, pid, at_epoch, status ok|error, answered_ids}, written atomically (temp + replace)
+  and read through one parser in server and checker; written only for a request whose
+  hook_event_name is PreToolUse and that carries a tool_use_id. New UserPromptSubmit script
+  `hook-server-heartbeat.py` (dispatch.json entry), keyed on per-tool_use evidence first: a
+  PreToolUse `hook_non_blocking_error` or `hook_cancelled` attachment that names
+  `plugin:bitranox:hooks` (exact text per Task 0), in the main transcript AND in this turn's
+  subagent transcripts; second signal, a matched tool_use whose id is not in answered_ids or a
+  heartbeat with status error. Either adds a systemMessage "bitranox guards inactive: the hook
+  server did not answer ..." naming the debug-log check. Silent otherwise. Reads backwards
+  from EOF in fixed blocks to the last typed prompt, with a byte cap (cap reached = not known
+  = silent). The matched-tool set comes from hooks.json via hook_registrations, never a second
+  hand-written list. Prunes heartbeat files older than 7 days.
 - hooks.json PreToolUse group: one `type: "mcp_tool"` handler, `server: "plugin:bitranox:hooks"`,
   `tool: "pretooluse"`, `input` = hook_event_name, tool_name, tool_input, cwd, session_id,
-  transcript_path, permission_mode (all `"${...}"`), no onFailure. Same matcher as today.
+  transcript_path, permission_mode, tool_use_id, agent_id, agent_type (all `"${...}"`), no
+  onFailure. Same matcher as today. The dispatch core gets a stream-free entry
+  `dispatch_event(payload: bytes, *, runner) -> Answer` (exported in `__all__`; `main()` calls
+  it), which Task 2 uses by that name.
 
 ## Tasks
 
@@ -90,7 +128,29 @@ dev VM, and record each answer with its instrument:
    the server process sees, and its cwd, versus a command hook in the same session.
 4. With the server killed before the first call, whether the debug log shows a WARN and the
    tool call proceeds (already measured on Linux in the spike; repeat on Windows).
-STOP (BLOCKED) if 1 or 2 fails: the launch design changes and is the user's decision.
+5. Which bash ran the server (log $BASH, `uname -s`, sys.platform at start), on a Windows host
+   WITH WSL installed (System32\bash.exe present; install or find one if the dev VM lacks it).
+6. Whether user variables reach the server: one arbitrary variable (BITRANOX_PROBE=1),
+   VIRTUAL_ENV, BITRANOX_HOOKS_OFF and the skill-edit bypass variable, set in the launching
+   shell, compared with a command hook in the same session.
+7. What `${tool_use_id}`, `${agent_id}`, `${agent_type}` substitute to in the main session
+   (absent field: "" or literal text?) and inside a subagent; whether a command containing the
+   literal text `${cwd}` reaches the server byte-identical to the transcript's tool_use input.
+8. Whether a subagent's Bash call reaches the server (same pid) and is denied for `find /`; the
+   same for a Workflow agent; after /clear (new session_id) the guards still deny; one
+   interactive (not -p) session.
+9. Concurrency: two or more background subagents issue Bash calls at the same moment; record
+   whether two tools/call requests are ever in flight together (server-side timestamps).
+10. The exact transcript attachment an mcp_tool failure leaves on this version (server cannot
+    start; server killed mid-call): attachment type, toolUseID, the stderr text naming the
+    server.
+11. Where the server's stderr lands and whether it persists without --debug; whether
+    `pretooluse` shows in the model's tool list; whether `--strict-mcp-config` keeps the server
+    from starting.
+12. On Windows, after the session ends, whether any server python process remains.
+STOP (BLOCKED) if 1 or 2 fails, if the Windows server runs under WSL's bash (5), if a user
+variable does not arrive (6), or if a subagent's call does not reach the server (8): each changes
+the launch design and is the user's decision. 9-12 only inform Tasks 2-3.
 Commit: "docs: record the hook-server launch premises for [87]".
 
 ### Task 1: Resident runner in hook_dispatch.py
@@ -107,23 +167,56 @@ execution, fingerprint reload, serial execution. Tests (TDD, each proven RED fir
 - `sibling-ledger.py` and the helper `sibling_ledger` both importable afterwards;
 - editing a helper (tmp copy of the hooks dir) changes the next answer (reload works);
 - module state: two events in a row with different commands give the answers a fresh process
-  gives (run the parity set twice in one runner, in a different order the second time).
+  gives (run the parity set twice in one runner, in a different order the second time);
+- the parity loop takes the PreToolUse script list from dispatch.json directly, not from the
+  hooks.json command group (Task 4 removes that group);
+- a hook module holding a `from __future__ import annotations` dataclass runs (registration
+  before exec);
+- a helper with a syntax error: only the scripts importing it answer rc 1, each named, and the
+  others still answer; after the fix (mtime change) they recover;
+- an mtime change of hook_dispatch.py leaves `sys.modules["__main__"]` intact;
+- `dispatch_event(payload, runner=...)` exists, is in `__all__`, and `main()` uses it;
+- memory after 50 fingerprint changes levels off (peak RSS at 25 and 50 within 10%).
 
 ### Task 2: The MCP server
 Files: plugins/bitranox/hooks/hook_server.py, hooks/tests/test_hook_server.py.
 Build the server per the design summary (the spike's scratch server.py is a model, not code to
 copy blindly). Tests over a real stdio pipe: initialize/tools/list/tools/call/ping; a deny for
-`find / -name x`; "{}" for `echo hi`; "{}" plus a stderr line when the dispatch raises;
-`BITRANOX_HOOKS_OFF=1` -> "{}"; a script printing to fd 1 does not corrupt the JSON-RPC stream;
-cwd of the event is applied and restored; heartbeat file written with session_id; malformed JSON
-line ignored; notification (no id) gets no reply.
+`find / -name x`; "{}" for `echo hi`; `isError: true` plus one stderr line when the dispatch
+raises; `BITRANOX_HOOKS_OFF=1` -> "{}"; a script printing to fd 1, and a child process writing to
+stdout, do not corrupt the JSON-RPC stream; a script spawning `cat` (reads stdin to EOF) is
+followed by a second request answered within 2 s; a non-ASCII command (`git commit -m "Größe"`
+plus a command with an em dash, built with chr(0x2014) in the test) gives the same answer as the
+process path; cwd of the event is applied and restored, a removed cwd falls back to its nearest
+existing ancestor, and between events the server's cwd is the neutral dir; heartbeat record
+written (version, status, answered_ids) only for PreToolUse requests with a tool_use_id; a planted
+secret-looking command never reaches server stderr by default; malformed JSON line ignored;
+notification (no id) gets no reply; closing stdin ends the process within 2 s; a 65 MB request
+line answers isError without growing past the cap; a gated event (repo-gate) runs in a child
+process while a second request is answered meanwhile; an absent field (tool_use_id missing) gives
+a rebuilt event with the same key set as the original.
+Key-coverage test, derived by AST: every event key any PreToolUse script or helper reads
+(`event.get("...")`, `event["..."]`) is in the hooks.json mcp_tool input list (fails when a
+future script reads a key the list does not carry).
+End-to-end parity test: full stdin event -> projected through the input template the way
+Claude Code substitutes it -> server rebuild -> resident dispatch, compared with the process
+dispatch of the original event, over the Task 1 sample set.
+The fd tests and the non-ASCII test also run on the Windows dev VM (the gate runs on Linux only).
 
 ### Task 3: Heartbeat check on UserPromptSubmit
 Files: plugins/bitranox/hooks/hook-server-heartbeat.py, hooks/dispatch.json,
 hooks/tests/test_hook_server_heartbeat.py, conftest `_HOOK_MODULES` entry.
-Per the design summary. Tests: matched tool ran + no heartbeat -> systemMessage; heartbeat newer
-than the tool_use -> silent; no matched tool since last prompt -> silent; unreadable transcript
--> silent (never wedge); a subagent (sidechain) tool_use is ignored.
+Per the design summary. Tests: a PreToolUse `hook_non_blocking_error` / `hook_cancelled`
+attachment naming the server (text per Task 0) -> systemMessage; matched tool_use id missing from
+answered_ids -> systemMessage; heartbeat status error -> systemMessage; every matched id
+answered -> silent; a plain server kill BETWEEN calls (restarted, nothing unchecked) -> silent;
+no matched tool since last prompt -> silent; unreadable transcript -> silent (never wedge); a
+subagent's unanswered Bash call in this turn's subagent transcript -> systemMessage; a 50 MB
+transcript stays within bounded time and memory (byte cap); a session_id that is not a plain
+name builds no path; heartbeat files older than 7 days are pruned.
+Open for the user (asked when this task starts, not before): whether the same check also runs
+from the Stop dispatch, so a long autonomous turn or a `-p` run shows the warning at turn end
+(one warning per turn, not repeated on the next prompt). Lens finding L6-1.
 
 ### Task 4: Wire it up
 Files: plugins/bitranox/.mcp.json (new), plugins/bitranox/hooks/hooks.json,
@@ -135,22 +228,47 @@ every registration launches the shim.
 Replace the PreToolUse command group with the mcp_tool handler; teach `hook_registrations.py` an
 mcp_tool handler (server/tool instead of command) and update every test that assumed a command;
 the one-registration-per-event rule still holds. `.mcp.json` per Task 0's answers.
+`hook_registrations` yields the mcp_tool PreToolUse group with its dispatch.json scripts in the
+same row shape; test_hook_registrations asserts the PreToolUse row count is unchanged before and
+after. Also update every other consumer of `registrations()` / `dispatch_groups()` or of
+hooks.json's command shape: test_refusal_footer.py, test_toolbox_nudge.py (:301, :1348),
+test_reformat_md_tables.py, test_block_cmd_if_chain.py, test_missing_mechanism_nudge.py,
+test_enter_worktree_first_refusal.py, test_withheld_report_nudge.py, test_user_decision_log.py,
+test_grep_ignored_empty_nudge.py, test_harness_checks.py, test_hook_event_entries.py,
+test_config_edit_guard.py, test_arbitrary_sleep_nudge.py (re-grep `registrations()\|
+dispatch_groups()\|hooks.json` uncapped before starting). Non-test code: harness_checks.py
+(:369, :547) verifies .mcp.json's command and args resolve instead of skipping a handler with
+no command; skills/compuse-toolbox/scripts/hookbench.py refuses (exit 2) an arm with an mcp_tool
+handler it cannot run, rather than measuring zero handlers; skills/meta-skill-audit/scripts/
+audit_skills.py (:611) reads mcp_tool handlers too; repo-gate.py's JSON-valid list (:302) gains
+.mcp.json.
 
 ### Task 5: Live verification on both OSes
 Files: docs/plans/2026-12-05-mcp-tool-hook-spike.md (section "[87] as built").
 With the branch's plugin dir: interleaved 5 rounds of old (origin/master plugin) vs new on Linux
 and the Windows dev VM, 10 echoes + the `find /` per session (the spike's runner.py /
 analyze_gap.py method, per-event gap measure); every session must deny the `find /`; report run
-medians, separation, first event. Kill the server mid-session once and confirm the heartbeat
-warning appears on the next prompt. STOP if the new arm is not separated faster on Windows.
+medians, separation, first event. Fault checks, each with its expected outcome: (a) server
+unable to start (hook_server.py renamed in the --plugin-dir copy), then a Bash call -> warning
+on the next prompt; (b) server killed while a call is in flight (a test script that sleeps) ->
+warning; (c) plain kill BETWEEN calls -> restarted, NO warning. Also measure the fingerprint
+cost per event on the Windows dev VM with the plugin loaded from the SMB share. STOP if the new
+arm is not separated faster on Windows.
 
 ### Task 6: Release prep (no push)
 Files: CHANGELOG.md, plugin.json + pyproject.toml via bump_version.py, OPEN-WORK.md.
 `bump_version.py --part minor --changelog <notes>`; close [87] in OPEN-WORK.md (delete its line,
 reason in the commit message); full gate green. Push only after the user's go.
+CHANGELOG and docs/installation.md, docs/reference.md, docs/architecture.md state what an
+operator now has to know: the server shows in /mcp as plugin:bitranox:hooks; a managed
+allowedMcpServers / deniedMcpServers policy or --strict-mcp-config can keep it from starting
+(guards then off, warning shown); after a plugin update a running session keeps the old server
+until it restarts; heartbeat files live under <config>/bitranox/hook-server/ and are pruned
+after 7 days.
 
 ## Verification (end to end)
 - Full hooks test suite green (gate command above) and `repo-gate.py --pre-push` green.
 - Task 5 numbers: new arm separated faster than old on Windows; all sessions deny `find /`.
-- Heartbeat warning observed live after killing the server.
+- Warning observed live for a server that cannot start and for a kill mid-call; no warning
+  for a kill between calls.
 - Parity tests (Task 1) pass with >= 100 comparisons and no difference.
