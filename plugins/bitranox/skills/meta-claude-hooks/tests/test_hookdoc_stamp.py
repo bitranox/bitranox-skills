@@ -71,7 +71,7 @@ def test_normalise_collapses_long_blank_runs_to_at_most_two():
 
 def test_fingerprint_lists_every_event_heading():
     fp = H.fingerprint(H.normalise(fixture("hooks-sample.md")))
-    assert len(fp["events"]) == 33, "the fixture carries all 33 event headings"
+    assert len(fp["events"]) == 34, "the fixture carries all 34 event headings"
     assert "PreToolUse" in fp["events"]
 
 
@@ -85,7 +85,7 @@ def test_fingerprint_reads_fences_whose_info_string_carries_an_attribute():
     body = H.normalise(fixture("hooks-sample.md"))
     assert "theme={null}" in body, "the fixture must keep the attribute-bearing fence"
     fp = H.fingerprint(body)
-    assert len(fp["events"]) == 33
+    assert len(fp["events"]) == 34
     assert fp["handler_types"], "json fences must be recognised so handler types are extracted"
 
 
@@ -261,12 +261,12 @@ def test_shipped_stamp_counts_match_its_own_fingerprint():
             assert len(src["fingerprint"][key]) == count, "%s/%s" % (src["name"], key)
 
 
-def test_shipped_stamp_lists_all_thirty_three_events():
+def test_shipped_stamp_lists_all_thirty_four_events():
     api = [s for s in json.loads(SHIPPED_STAMP.read_text(encoding="utf-8"))["sources"] if s["tier"] == "api"]
     assert len(api) == 1
     events = api[0]["fingerprint"]["events"]
-    assert len(events) == 33
-    assert {"PreModelSwitch", "PostModelSwitch"} <= set(events)
+    assert len(events) == 34
+    assert {"PreModelSwitch", "PostModelSwitch", "PreSkillShellCommand"} <= set(events)
 
 
 def test_shipped_stamp_has_no_recorded_coverage_gaps():

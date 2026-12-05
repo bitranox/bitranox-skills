@@ -27,6 +27,8 @@ HISTORY = [
     "Strict mode, 2.3 onwards, refuses unknown keys.",
     "The flag was previously required.",
     "It no longer prints a banner.",
+    "**File or directory (`is_dir`, 2.7.0+).** - the flag reads either.",
+    "Profiles (v5.7+) select a config.d subtree.",
 ]
 
 # Text the finder must stay quiet on: no version number, or a floor in an install line.
@@ -35,6 +37,7 @@ NOT_HISTORY = [
     "Sooner or later every cache goes stale.",
     "Pick option 3 and later ones in the menu.",
     "The newer and later releases share one config.",
+    "Use C++ or Rust for the extension.",
 ]
 
 
@@ -58,6 +61,11 @@ def test_the_finder_lists_a_history_line(line: str) -> None:
 @pytest.mark.parametrize("line", NOT_HISTORY)
 def test_the_finder_skips_a_line_with_no_version_history(line: str) -> None:
     assert not re.search(finder_pattern(), line, re.IGNORECASE), line
+
+
+def test_a_requirement_floor_is_listed_for_the_review_to_keep() -> None:
+    # The pattern cannot tell a floor from history; the review step after the finder keeps it.
+    assert re.search(finder_pattern(), "needs Python 3.10+", re.IGNORECASE)
 
 
 def test_the_whole_text_pass_finds_a_trailing_marker_broken_across_a_line_end() -> None:

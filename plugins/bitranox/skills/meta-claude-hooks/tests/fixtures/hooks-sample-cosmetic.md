@@ -173,6 +173,10 @@ This event fires for PreModelSwitch; refer to the table above.
 
 This event fires for PostModelSwitch; refer to the table above.
 
+### PreSkillShellCommand
+
+This event fires for PreSkillShellCommand; refer to the table above.
+
 ### SessionEnd
 
 This event fires for SessionEnd; refer to the table above.

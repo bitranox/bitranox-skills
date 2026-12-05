@@ -82,6 +82,10 @@ Subagent (general-purpose):
     minute or two, then read its last lines), until that closing line appears.
     Never end your turn to wait for it: nothing wakes you.
 
+    If you dispatch helper agents of your own (an Explore search, a probe), wait
+    for every one of them to report before you write your final report, or
+    dispatch none: a helper still running when your turn ends cannot deliver.
+
     Write every scratch output (probe trees, `.out` files, logs, copies) into a
     directory you created with `mktemp -d` outside this worktree, never into the
     worktree itself: other agents commit from it, and a stray file there can ride

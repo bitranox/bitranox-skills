@@ -303,6 +303,10 @@ INITIALIZATION:
        analysis judges code already written, a review dispatch - see "Concrete tiers" and
        "Review dispatches" in bitranox:process-agents-subagent-driven-development). A `clean`
        file is skipped, which is safe only because STEP B re-opens every file a fixer changed.
+       For a large target set (dozens of files), give each analyser a GROUP of about 10-15 files
+       from one package and layer instead of one file, with the same brief and the same JSON
+       reply per file. Measured: 8 batched analysers covered 93 files in about 5 minutes each,
+       where one analyser per file would have cost about 93 x 60k tokens.
      - Each subagent prompt MUST include:
        * The file path to analyze
        * The violation patterns to search for (from Architecture Rules above, plus the language
@@ -395,6 +399,13 @@ INITIALIZATION:
        import it. Per-file analysers report the shape once per file, so parallel fixers left alone
        invent a different record type each. Measured: four modules reported the same tuple shape,
        and only a coordinator merging them by hand kept three fixers from three record types.
+     - When fixes change a domain type (a new enum, a record replacing a tuple), run the fixer
+       rounds by LAYER: domain and application first, adapters next, presentation last, each
+       round branched from main after the previous round merged, and allow a fixer only the
+       minimal outside call-site edits the type checker demands, named in its report. Parallel
+       fixers on different layers collide on those call sites. Measured: a first domain round
+       needed call-site edits in five outer-layer files; layer by layer, the rounds rebased with
+       no conflicts.
      - Launch subagents (Task tool, subagent_type="general-purpose", model="opus") in PARALLEL,
        one per file SET (per-file refactor is bounded judgment, an `opus` job; pin the tier)
      - Each subagent prompt MUST include:
@@ -422,6 +433,12 @@ INITIALIZATION:
          already gives something else. A record every consumer still unpacks by position has
          changed nothing a reader sees.
        * Instruction to fix ALL violations
+       * When a fix creates the one owner of a rule (a helper that holds a default, a codec
+         lookup, a shared pattern), instruction to grep the WHOLE source tree for every older
+         copy of that rule (the literal default, the table lookup, the inline pattern), not only
+         the copies the finding named, and route each through the new owner in the same pass.
+         Measured: two later passes each found one more older twin (a default written inline, a
+         pattern copied into a decoder) that a fix-time grep would have found at once.
        * Instruction NOT to read or write `.data_arch_violations.json`: the coordinator owns it
          and writes it from the returned JSON (below)
        * **Instruction to run the TYPE CHECKER as well as the tests, and to report the error

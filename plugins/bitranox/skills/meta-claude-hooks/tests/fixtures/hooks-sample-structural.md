@@ -175,6 +175,10 @@ Fires for PreModelSwitch. See the table above.
 
 Fires for PostModelSwitch. See the table above.
 
+### PreSkillShellCommand
+
+Fires for PreSkillShellCommand. See the table above.
+
 ### SessionEnd
 
 Fires for SessionEnd. See the table above.

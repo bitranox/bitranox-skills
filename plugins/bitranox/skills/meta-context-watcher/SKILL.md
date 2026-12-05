@@ -146,6 +146,10 @@ line's original first-raised date: deleting a line as one item silently closes t
 reverse holds when you close only PART of a multi-part item: re-test the premise of each part you
 keep open (grep the code, the docs, the deployed config it names), because the fix just made can
 dissolve a remaining part, and a part kept open on a dead premise is relayed as a live blocker.
+Re-test the premise of every follow-up you re-home as its own line, too, before writing it; for
+an upstream-PR candidate, search the upstream's merged PRs and default branch for the symbol
+first (measured: a re-homed "upstream has no such guard, PR candidate" line was false on
+arrival, the upstream had merged it five days earlier).
 
 **Select a line by the rank in its own prefix, never by a bare `[N]` anywhere in the line.** Items
 cite each other by rank in their text ("same blocker as [60]"), so a script that deletes or
@@ -182,6 +186,14 @@ first-raised date before the source file goes: once it is deleted, nothing point
 **Rank in TENS** - 10, 20, 30. An insertion is then a new number instead of a renumbering of
 every line below it, which keeps a reorder out of the diff of an unrelated change.
 
+**A rank is also an identifier.** Commits, plan docs, code comments and branch names cite it,
+so a re-sort or renumber keeps each item's old rank on its line as a `| was: [N] |` field, and
+no new rank reuses a number anything still cites (measured: one re-sort found 35 items cited
+outside the backlog, in plan docs, a test file and a branch name).
+When you move an item to a new rank, grep the whole file for its OLD rank, a bare `[N]` in other
+items' text and any range such as `[2100]-[2260]` spanning it, and repoint each in the same
+commit (measured: moving 18 items left five lines citing the old ranks).
+
 **A free rank is free over EVERY line of the file, closed `[x]` lines included.** In a file that
 keeps closed lines, a closed item keeps its number and the SessionStart listing shows open items
 only, so a number a closed line holds looks free; take it and "rank 40" names two items in every
@@ -190,8 +202,16 @@ freed: old handovers and commit messages still name the deleted item by its rank
 whole file before picking, and by hand grep it for the number you chose (`grep -n '\[170\]'
 OPEN-WORK.md`): a number another line's text cites ("see [170]") is not free either, because
 that citation would then point at your new item.
+Grep the history too, `git log --all --oneline --grep '\[170\]'`: a rank a closed item held is
+still cited by its commits, and reusing it makes that grep name two items (measured: two new
+items took ranks a release commit had just closed).
 The SessionStart block names any rank an open item shares with another line - give the open item
 a free number before citing it.
+
+Keep `OPEN-WORK.md` one ranked list, with any notes after it: topical `##` headings collect
+every item added after them, since `backlog_add` places an item after the one ranked just below
+it and a hand edit appends. Add a hand-written item at its rank position (measured: about 24
+unrelated items sat under a "VMware compatibility" heading until a sort found them).
 
 **How rank is decided, in this order:**
 
@@ -204,6 +224,10 @@ a free number before citing it.
    deferred it, when, and the user's own reason in the `open:` field - quoted, or the words
    `reason not given`. A deferral with no owner reads as your judgement a week later, and one with
    only your rationale beside it cannot answer the user when they ask why they deferred it.
+   A deferred item is never the next action and never a question for the user: the next action
+   is the highest-ranked item that is neither deferred nor blocked, and the item waits until the
+   user raises it again (measured: a handover's next action asked the user about four items each
+   recorded as deferred until the user raises them).
 3. Among items of the same origin, the bigger `size` goes first. A big item is the one that never
    fits into a spare moment, so it is the one that starves. An item whose size is unknown sorts
    after the sized ones of its origin, and sizing it is then its own next action.
@@ -353,6 +377,9 @@ after it; a handover the user asked for takes steps 7 and 8 instead.
    step, whether it succeeded or not. Committed now or later, check that
    neither carries a secret, an internal hostname or a private address, because a tracked file
    in a public repo publishes all three permanently.
+   Check the names of private repos, projects and orgs as well: a checkpoint of cross-repo
+   work names them by default, and a push of a public repo publishes them (measured: a
+   watcher checkpoint in a public worktree named two private repos and their GitHub org).
    **A live peer's `handover.md` is not yours to replace.** In a checkout other sessions share,
    read the first lines of an existing `handover.md` before step 2. When it holds the state of
    another session that is still working (not an earlier session that ended, whose file this step

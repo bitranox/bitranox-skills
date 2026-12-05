@@ -181,6 +181,15 @@ result (measured: 26 of 43 raw findings were this class, and every path-qualifie
 What survives is real even when the file exists: a script named bare, with no home path, cannot
 be resolved by its reader.
 
+**For a skill that teaches its own repo's tool, the sweep is the weak half.** Reviewers get the
+skill text and `REPO_FILES.txt`, never the source or an installed tool, so every command, flag, exit
+code and API claim comes back unverified and only text-against-text findings surface. Pair the
+sweep with an introspection pass over every API name, signature, default and exception the skill
+cites (import the package and compare), and run every recipe against real data. Never pass a repo
+root as `--plugin`: the room copy takes `.env`, `.venv` and private dirs with it. Measured: a
+tool-repo sweep returned 6 findings, all from reading; the API and recipe defects came from the
+introspection script and the recipe runs.
+
 **A doc claim about an external service integration is not WRONG because the tree is silent.** A
 claim that a repo is watched by a hosted service or GitHub App (a dependency scanner, a coverage
 app, a dependency-update bot) leaves no footprint in the workflows or the project config, so a

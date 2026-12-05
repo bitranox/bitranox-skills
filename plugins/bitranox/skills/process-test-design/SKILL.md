@@ -245,6 +245,12 @@ wiring a new call through a seam:
   code. A fake more lenient than the tool keeps the suite green on calls production fails with.
   When the tool is yours, have the fake call the tool's own argument validator, or run the real
   tool on a scratch tree in at least one test.
+- a stub that only exits 0 or 1 pins nothing about HOW the code calls it (a flag, an argument,
+  the call order): make every command stub append its argv to a calls file and assert on those
+  lines, and make a failing stub print to stderr what the real tool prints, so the test also pins
+  that the caller passes the error on. Measured: a stub `perl` that was only `exit $rc` let a
+  postinst pre-flight drop or gain `-T` with the suite green; recording argv let both requirements
+  go RED first.
 - a hand-written copy of a dependency's TYPES has two axes: its CONSTANTS (the limits and
   thresholds it reports) and its SHAPE (the field and attribute names your code reads). A fidelity
   check that pins only the constants passes while the double still carries a field the real class

@@ -1,6 +1,6 @@
 ---
 name: net-tailscale
-description: Use when installing or running Tailscale on Linux or in a container/LXC - joining a tailnet with tailscale up, setting a node hostname - and especially when a machine or container was CLONED from one that already had Tailscale (the clone inherits the node identity and collides with or de-authenticates the original), when tailscaled cannot create its tun device in an unprivileged container, when tailscaled drops the tailnet after a reboot, or when a resolver forwarding DNS queries to 100.100.100.100 (MagicDNS/quad-100) SERVFAILs or times out on a FreeBSD/pfSense tailnet node.
+description: Use when installing or running Tailscale on Linux, in a container/LXC or on a Windows client - joining a tailnet with tailscale up, setting a node hostname, tailscale up over SSH refused with "401 Unauthorized - Tailscale already in use by" - when editing the tailnet ACL policy (a tag that may be reached but reach nothing, node shares that stop working after a policy change), when auditing devices by lastSeen, and especially when a machine or container was CLONED from one that already had Tailscale (the clone inherits the node identity and collides with or de-authenticates the original), when tailscaled cannot create its tun device in an unprivileged container, when tailscaled drops the tailnet after a reboot, or when a resolver forwarding DNS queries to 100.100.100.100 (MagicDNS/quad-100) SERVFAILs or times out on a FreeBSD/pfSense tailnet node.
 ---
 
 # net-tailscale
@@ -20,7 +20,9 @@ or template you clone from. Install it fresh per machine, after cloning.
 Use when: bringing a host or container onto a tailnet; cloning a VM/container that already
 had Tailscale; `tailscaled` fails with a tun/`TUNSETIFF`/permission error in an unprivileged
 LXC; Tailscale drops after reboot or loses its long-poll to the control plane; a resolver
-forwarding to `100.100.100.100` (MagicDNS/quad-100) SERVFAILs or times out on FreeBSD/pfSense.
+forwarding to `100.100.100.100` (MagicDNS/quad-100) SERVFAILs or times out on FreeBSD/pfSense;
+`tailscale up` on a Windows client is refused for another account; you edit the tailnet ACL
+policy; you audit the device list.
 
 For SSH auth/key mechanics see `bitranox:compuse-ssh`; for Proxmox container operations see
 `bitranox:infra-proxmox`; for the pfSense-side detection and fix of the DNS trap below see
@@ -88,6 +90,17 @@ credential.
 Verify from three angles: on the clone `tailscale status` shows the new hostname with a NEW
 tailnet IP; the admin console shows TWO devices (source unchanged, plus the new one); and on
 the source `tailscale status` still shows it online - proof it was not disturbed.
+
+## On Windows
+
+The MSI starts the tray app in the logged-on desktop session and binds `tailscaled` to that
+user, so `tailscale up` from another admin account (an SSH session) fails with
+`401 Unauthorized: Tailscale already in use by <host>\<user>`. That is an OWNERSHIP refusal, not
+an identity collision: run the CLI as that user, and do not apply the de-clone wipe above, which
+would take a working node off the tailnet. Add `--unattended` to stay connected with nobody logged
+on. `--accept-routes` defaults to true on Windows, and auto-update is on by default:
+`tailscale set --auto-update=false` when winget or another updater owns updates (measured on
+Windows 11 with Tailscale 1.104.7).
 
 ## Unprivileged LXC / container
 
@@ -220,6 +233,21 @@ deploy a managed `/etc/resolv.conf`:
 3. Verify: `grep -v '^#' /etc/resolv.conf` shows the managed resolvers, `getent hosts <name>`
    resolves on the node and inside a guest, and `/etc/resolv.pre-tailscale-backup.conf` is gone.
 
+## Tailnet policy and device audit
+
+**Replacing `"src": ["*"]` in the policy: list `autogroup:shared` too.** `"*"` includes the users
+of OTHER tailnets who accepted a share of one of your devices, and `autogroup:member` does not, so
+a policy that swaps `"*"` for members plus tags silently cuts off every node share. The policy
+`tests` cannot catch it. It does nothing for devices shared INTO your tailnet: their owner's
+policy governs those.
+Before any policy edit, read `references/acl-policy.md`: it holds the inbound-only recipe and
+how to verify a share live.
+
+**An old `lastSeen` is not a dead device.** `lastSeen` is the last time the device reached the
+coordination server, so months-old means switched off or offline since, never gone. Do not call
+such devices stale or offer to remove them: list them with their dates and ask the owner whether
+each still exists (with key expiry disabled, one that is powered on rejoins at once).
+
 ## Common mistakes
 
 | Mistake                                                              | Consequence                                                             |
@@ -235,3 +263,6 @@ deploy a managed `/etc/resolv.conf`:
 | Forwarding a resolver's zone to `100.100.100.100` on FreeBSD/pfSense | `tailscaled` does not serve quad-100 there; SERVFAIL, not a broken zone |
 | Setting `accept-dns=true` on FreeBSD/pfSense to "fix" DNS            | Rewrites `resolv.conf`; breaks `pkg` and system upgrades there          |
 | Deploying a managed `resolv.conf` before `accept-dns=false`          | The switch writes Tailscale's backup over it                            |
+| Wiping `tailscaled.state` on a Windows node refusing another account | Removes a working node; the 401 was ownership, not a clone              |
+| Swapping `"src": ["*"]` for members plus tags, no `autogroup:shared` | Every node share stops working; the policy `tests` still pass           |
+| Removing devices because their `lastSeen` is months old              | Deletes devices that were only switched off                             |

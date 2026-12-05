@@ -52,6 +52,13 @@ You can find the formula and the PG calculator 7 online. From Ceph Nautilus onwa
 number of PGs 8 after the setup.
 The PG autoscaler 9 can automatically scale the PG count for a pool in the background. Setting the Target
 Size or Target Ratio advanced parameters helps the PG-Autoscaler to make better decisions.
+
+On a small cluster the defaults (128 PGs, autoscale mode `warn`) raise HEALTH_WARN
+POOL_TOO_MANY_PGS at once (measured 2026-12-01: 3 OSDs). Create the pool with
+`--pg_autoscale_mode on`, or set it afterwards with
+`pveceph pool set <pool> --pg_autoscale_mode on`; the PGs then merge down over some minutes, and
+HEALTH_OK comes only after the merge.
+
 Example for creating a pool over the CLI
 
 

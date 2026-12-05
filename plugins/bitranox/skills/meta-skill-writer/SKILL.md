@@ -312,10 +312,13 @@ into a router skill plus companion skills when its bulk divides by language or d
 pages with the recipe under "Trimming or splitting a SKILL.md into reference pages". This token
 figure decides when to split; the word targets below are a writing aim for short process skills.
 
-**Put the must-hold rules in the first 5,000 tokens.** After a compaction Claude Code re-attaches
-only the first 5,000 tokens of each invoked skill (25,000 for all skills together, newest first),
-so a rule further down is gone for the rest of the session. A split serves this too: what stays
-in SKILL.md is what must survive.
+**Put the must-hold rules in the first 20,000 characters of the body.** After a compaction Claude
+Code re-attaches only the first 20,000 characters of each invoked skill (the
+`Base directory for this skill:` line, a blank line, then the body without front matter; allow
+about 200 characters for the directory line), so a rule further down is gone for the rest of the
+session. Pin the size in a test when the rules must hold all task long. Measured: five skills cut
+by one compaction at body characters 19,771 to 19,777, the spread equal to their path-length
+difference. A split serves this too: what stays in SKILL.md is what must survive.
 
 **Target word counts (tiered by skill type):**
 - getting-started workflows: <150 words each
@@ -482,6 +485,14 @@ Choose most relevant language:
 
 You're good at porting - one great example is enough.
 
+**When examples help define a class, vary every dimension a reader could take as fixed.** Readers
+bound a class by the shape of its examples, so give at least one example that differs in each
+dimension (a multi-segment prefix beside a one-segment one, a multi-dot suffix beside a single-dot
+one), and ask a retrieval probe about the varied case. Measured: with "after a fixed directory and
+`**/` (`**/foo`, `a/**/*.log`)", a haiku probe misclassified `a/b/**/*.log`; "a fixed path of one
+or more directories" plus that example fixed it, while two earlier rounds passed because no
+question varied the depth.
+
 **Executing an example proves it on one platform only.** Running every code block against the
 real library checks the platform it ran on. An example that filters or branches on a value a
 per-platform backend produces (a state, an address family, an interface name) can return the right
@@ -554,8 +565,8 @@ subagent on the old text wrote the call the library refuses" is the test result.
 **Describe the latest release only.** A skill for a tool or library its readers install at the
 latest release (`uvx`, a fresh install) states current behaviour in the present tense. Do not write
 version-history lines: "From / Before / Since / Until / Starting with / As of / New in X.Y.Z ...",
-a trailing "(X.Y.Z and later)" on a rule or bold lead, "Available from ...", "previously", "no
-longer", "as before" or "used to". When a release adds
+a trailing "(X.Y.Z and later)" on a rule or bold lead or its short form "(X.Y.Z+)",
+"Available from ...", "previously", "no longer", "as before" or "used to". When a release adds
 behaviour, write the new rule as plain current behaviour, and rewrite every history line you meet
 while editing (the finder below lists candidates; the review after it decides which are history), in
 both copies of a mirrored skill. Version history belongs in the tool's CHANGELOG. The reader runs
@@ -568,7 +579,7 @@ phrase broken across a line end ("no" ending one line, "longer" starting the nex
 grep:
 
 ```bash
-P='(from|before|since|until|starting with|as of|new in) ([A-Za-z_-]+ )?v?[0-9]+\.[0-9]|v?[0-9]+\.[0-9]+(\.[0-9]+)? ((and|or) (later|newer)|onwards)|available from|previously|no longer|used to|as before'
+P='(from|before|since|until|starting with|as of|new in) ([A-Za-z_-]+ )?v?[0-9]+\.[0-9]|v?[0-9]+\.[0-9]+(\.[0-9]+)? ((and|or) (later|newer)|onwards)|v?[0-9]+\.[0-9]+(\.[0-9]+)?\+|available from|previously|no longer|used to|as before'
 grep -rniE "$P" <skill-dir> --include='*.md' | grep -v '/.skillwriter/'
 find <skill-dir> -name '*.md' -not -path '*/.skillwriter/*' -exec sh -c '
   tr -s "[:space:]" " " < "$2" | grep -oiE ".{0,40}($1).{0,40}" |
@@ -638,7 +649,7 @@ invoke, pays for the shared method plus the Python part, never the Rust part. Th
   opens by telling them to invoke it too for the shared rules, and holds only that language's
   part;
 - each skill of the family is invoked on its own, so each is held to the size limit and keeps
-  its own must-hold rules in its own first 5,000 tokens; a companion past the limit may keep
+  its own must-hold rules in its own first 20,000 characters; a companion past the limit may keep
   reference pages of its own;
 - move the language-specific text verbatim and prove it with the loss check from the recipe
   below; a rule the move takes out of the router's ledger is a `removed` entry there and a new
@@ -1171,6 +1182,17 @@ Agent should now comply. If agent still fails: skill is unclear or incomplete - 
 **Run a headless `claude -p` subject with `--output-format stream-json --verbose`.** A Stop hook in
 the probe session can block the end of the turn, and plain `-p` then prints the model's reply to
 the hook instead of its answer. Read the first assistant text block in the stream.
+For a large text under test, prefer that headless run to pasting the text into an Agent prompt:
+pipe the questions and the text in, so the text never enters your own context:
+
+```bash
+cat questions.txt SKILL.md | claude -p --model <tier> --output-format stream-json --verbose \
+  --disallowedTools "Bash Read Edit Write Glob Grep Skill Agent WebFetch WebSearch"
+```
+
+It still inherits the user-level cascade and memory (see "Watch for baseline contamination" in
+testing-skills-with-subagents.md). Measured: a 15 KB skill probed on two tiers over three rounds
+would have cost about 25k parent tokens as Agent prompts, and nothing run headless.
 
 **Require a `Skill gaps` section from every test subagent, RED and GREEN.** End each dispatch
 prompt with:
@@ -1464,7 +1486,7 @@ Deploying untested skills = deploying untested code. It's a violation of quality
 - [ ] Token budget (tiered): `wc -w SKILL.md` body under 500 words for process/technique skills; reference/hub skills may exceed but keep the body a lean index and push detail to reference files
 - [ ] Size in tokens: `claude --plugin-dir <plugin dir> plugin details <plugin>` shows the skill's
       on-invoke cost under about 10,000 tokens, or it was split; the must-hold rules sit in its
-      first 5,000 tokens
+      first 20,000 characters
 - [ ] External doc references are INSTALL-REACHABLE (see "Referencing external DOCS"): every `README`/`docs/`/`see ...md` the reader is sent to either ships in the skill dir, is a version-pinned URL, or is install-local `--help`/`help()` - no bare package-local path. Verify: `grep -nE '(docs/|README|see [^ ]*\.md)' SKILL.md | grep -v http` shows only bundled-or-discoverable hits
 
 **Deployment:**

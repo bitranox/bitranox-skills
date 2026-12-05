@@ -296,41 +296,42 @@ ended the turn with an execution error).
 
 ### What exit 2 does, per event
 
-| Event                 | Can block? | Effect of exit 2                                          |
-|-----------------------|------------|-----------------------------------------------------------|
-| `PreToolUse`          | yes        | blocks the tool call                                      |
-| `UserPromptSubmit`    | yes        | blocks the prompt; its text stays in the block message    |
-| `UserPromptExpansion` | yes        | blocks the expansion                                      |
-| `Stop`                | yes        | prevents stopping, continues the conversation             |
-| `SubagentStop`        | yes        | prevents the subagent stopping                            |
-| `TeammateIdle`        | yes        | prevents the teammate going idle                          |
-| `TaskCreated`         | yes        | rolls back the task creation                              |
-| `TaskCompleted`       | yes        | prevents completion being marked                          |
-| `ConfigChange`        | yes        | blocks the change (except `policy_settings`)              |
-| `PostToolBatch`       | yes        | stops the agentic loop before the next model call         |
-| `PreCompact`          | yes        | blocks compaction                                         |
-| `PreModelSwitch`      | yes        | blocks the model switch, stderr shown to the user         |
-| `Elicitation`         | yes        | denies the elicitation                                    |
-| `ElicitationResult`   | yes        | blocks the response, which becomes a decline              |
-| `WorktreeCreate`      | yes        | **any** non-zero exit fails creation                      |
-| `WorktreeRemove`      | yes        | **any** non-zero exit fails removal if the dir remains    |
-| `PermissionRequest`   | no         | not honoured; deny through the `decision` object instead  |
-| `PermissionDenied`    | no         | ignored, the denial already happened; use `retry: true`   |
-| `PostToolUse`         | no         | shows stderr **to Claude**; the tool already ran          |
-| `PostToolUseFailure`  | no         | shows stderr **to Claude**; the tool already failed       |
-| `StopFailure`         | no         | output and exit ignored, except `terminalSequence`        |
-| `Notification`        | no         | exit code and stderr ignored                              |
-| `SessionStart`        | no         | stderr to the user only                                   |
-| `Setup`               | no         | exit code and stderr ignored                              |
-| `SubagentStart`       | no         | stderr to the user only, in the subagent's own transcript |
-| `SessionEnd`          | no         | stderr to the user only                                   |
-| `CwdChanged`          | no         | stderr to the user only                                   |
-| `FileChanged`         | no         | stderr to the user only                                   |
-| `PostCompact`         | no         | stderr to the user only                                   |
-| `PostModelSwitch`     | no         | stderr to the user only; the model already switched       |
-| `DirectoryAdded`      | no         | stderr to the debug log; the directory is already added   |
-| `InstructionsLoaded`  | no         | exit code ignored                                         |
-| `MessageDisplay`      | no         | the original text is displayed                            |
+| Event                  | Can block? | Effect of exit 2                                          |
+|------------------------|------------|-----------------------------------------------------------|
+| `PreToolUse`           | yes        | blocks the tool call                                      |
+| `UserPromptSubmit`     | yes        | blocks the prompt; its text stays in the block message    |
+| `UserPromptExpansion`  | yes        | blocks the expansion                                      |
+| `Stop`                 | yes        | prevents stopping, continues the conversation             |
+| `SubagentStop`         | yes        | prevents the subagent stopping                            |
+| `TeammateIdle`         | yes        | prevents the teammate going idle                          |
+| `TaskCreated`          | yes        | rolls back the task creation                              |
+| `TaskCompleted`        | yes        | prevents completion being marked                          |
+| `ConfigChange`         | yes        | blocks the change (except `policy_settings`)              |
+| `PostToolBatch`        | yes        | stops the agentic loop before the next model call         |
+| `PreCompact`           | yes        | blocks compaction                                         |
+| `PreModelSwitch`       | yes        | blocks the model switch, stderr shown to the user         |
+| `PreSkillShellCommand` | yes        | skips the injected command; the skill still loads         |
+| `Elicitation`          | yes        | denies the elicitation                                    |
+| `ElicitationResult`    | yes        | blocks the response, which becomes a decline              |
+| `WorktreeCreate`       | yes        | **any** non-zero exit fails creation                      |
+| `WorktreeRemove`       | yes        | **any** non-zero exit fails removal if the dir remains    |
+| `PermissionRequest`    | no         | not honoured; deny through the `decision` object instead  |
+| `PermissionDenied`     | no         | ignored, the denial already happened; use `retry: true`   |
+| `PostToolUse`          | no         | shows stderr **to Claude**; the tool already ran          |
+| `PostToolUseFailure`   | no         | shows stderr **to Claude**; the tool already failed       |
+| `StopFailure`          | no         | output and exit ignored, except `terminalSequence`        |
+| `Notification`         | no         | exit code and stderr ignored                              |
+| `SessionStart`         | no         | stderr to the user only                                   |
+| `Setup`                | no         | exit code and stderr ignored                              |
+| `SubagentStart`        | no         | stderr to the user only, in the subagent's own transcript |
+| `SessionEnd`           | no         | stderr to the user only                                   |
+| `CwdChanged`           | no         | stderr to the user only                                   |
+| `FileChanged`          | no         | stderr to the user only                                   |
+| `PostCompact`          | no         | stderr to the user only                                   |
+| `PostModelSwitch`      | no         | stderr to the user only; the model already switched       |
+| `DirectoryAdded`       | no         | stderr to the debug log; the directory is already added   |
+| `InstructionsLoaded`   | no         | exit code ignored                                         |
+| `MessageDisplay`       | no         | the original text is displayed                            |
 
 For `SessionStart`, `SubagentStart` and `PostModelSwitch`, exit-2 stderr renders as a `<hook name> hook error`
 notice. **Claude does not see it** and the session or subagent proceeds.
@@ -455,6 +456,7 @@ application, not from the tool.
 | `TaskCreated` | exit code or top-level `decision` | exit 2 or `decision: "block"` cancels the task. **`continue: false` is ignored** |
 | `PreToolUse` | `hookSpecificOutput` | `permissionDecision`: **`allow` / `deny` / `ask` / `defer`**, plus `permissionDecisionReason` |
 | `PreModelSwitch` | `hookSpecificOutput` or `decision` | `permissionDecision`: `allow` / `deny` / `ask` (no `defer`), plus `permissionDecisionReason`; `decision: "block"` also cancels |
+| `PreSkillShellCommand` | `hookSpecificOutput` or top-level `decision` | the PreToolUse format, block only: `permissionDecision: "deny"` (and `ask`, `defer` or any `updatedInput`, read as deny) or `decision: "block"` skips the command; it cannot approve or change one |
 | `PermissionRequest` | `hookSpecificOutput` | `decision.behavior`: `allow` / `deny` (an **object**, not a string) |
 | `PermissionDenied` | `hookSpecificOutput` | `retry: true`; ignored for no-verdict denials |
 | `WorktreeCreate` | path return | command hook prints the path on **stdout**; HTTP hook returns `hookSpecificOutput.worktreePath` |

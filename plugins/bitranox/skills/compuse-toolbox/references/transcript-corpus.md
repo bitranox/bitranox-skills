@@ -38,3 +38,9 @@ trap below fails as a plausible NEGATIVE or a slightly-off count, never as an er
   `Agent "..."`, `Monitor ...`, `Dynamic workflow ...`, `MCP task ...` - match with
   `summary.startswith(...)`, never a substring anywhere in it. The envelope has no kind field, and a
   command whose summary merely mentions "agents" is otherwise filed as an agent failure.
+- **A subagent's final report sent through `SubagentHandback` is a tool_use INPUT, not a text
+  block.** It is the `message` of that call in an assistant record, so an extractor that reads
+  only `type == "text"` blocks finds no report for an agent that delivered one (measured: none
+  found for 11 of 11 finished agents). Use
+  `transcript_tail.py --tool SubagentHandback --include-sidechain FILE`: every record of a subagent
+  transcript is a sidechain record, and without the flag it prints nothing.

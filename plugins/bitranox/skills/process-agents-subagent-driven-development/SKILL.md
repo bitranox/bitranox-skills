@@ -261,6 +261,12 @@ exception: it stays spec compliance plus code quality and loads none of them. Th
 reviewer loads `coding-data-architecture` and `coding-performance-review` for its lenses 10 and
 11.
 
+Before dispatch, check that every skill named here exists in the INSTALLED plugin version: a
+skill the repo ships but the installed cache predates does not load with the Skill tool. For
+each one missing, name the repo copy's SKILL.md path in the brief for the writer to Read
+instead. Measured: with the cache two minor versions behind the repo, an implementer could not
+load `bitranox:coding-refactoring` and found the repo copy only on its own initiative.
+
 ## Lens Review
 
 Before Task 1 and after the pre-flight scan, in both modes, dispatch one fresh reviewer (`opus`,

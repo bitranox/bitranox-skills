@@ -32,6 +32,13 @@ When the work spans more than a day, do not write one detailed plan: a plan writ
 3. **Write three plans top-down:** HIGH (milestones, MVP slice, what is cut, risks), then MID (components, interfaces, verification per milestone), then DETAILED (tasks, files, tests, in the format below). Check each lower plan against the one above it, never the reverse.
 4. **Detail only to the next decision checkpoint** in the high plan, and say in the file that later milestones get their tasks once that checkpoint is decided: task-level code written for a choice not yet made is a stale brief waiting to be dispatched.
 
+**Explore the code at its upstream, not at whatever the checkout holds.** Before reading code to
+plan, run `git fetch` and `git status -sb`; when the checkout is behind, explore
+`origin/<default>` (or a fresh worktree of it), or prove that no commit in between touches the
+planned area. Measured: a whole plan was explored from a main checkout 27 commits behind origin,
+found only when the execution worktree was created; every measured fact in it rested on code not
+checked to be current.
+
 **Decide what is yours; ask only what is not.** When the plan is for a library or another
 component with outside consumers, settle its internal design yourself and log each choice as an
 autonomous decision. Put to the user only choices that cross repos or that the user owns, and
@@ -229,6 +236,14 @@ type only one of them defines, or one they define differently) needs a mapping, 
 spells that mapping out. Measured: such a list found types only the target repo had and a flaw in
 the plan's mapping before the implementer met either.
 
+Where the repo's commit gate refuses a change unless other files change with it (a review
+checklist, a decision-ledger entry, a version bump), put those files in the SAME task as the
+change they cover, one per touched unit, and put a bump the gate wants before any later commit
+in its own first task; evidence produced later (a GREEN probe) is appended in a later task.
+Read the gate's rules before ordering the tasks. Measured: a skill-edit plan put a SKILL.md
+change two tasks before its checklist and ledger entry, so that task's commit would have been
+refused, and its bump had to move ahead of Task 1, both as amendments mid-run.
+
 **9. Run the plan's code:** When the plan carries complete code and tests, extract each task's blocks into a scratch copy of the repo in task order and run that task's prescribed tests and lint, instead of only reading them. Where a task prescribes a mutation battery, run it against the extracted code too (bitranox:compuse-toolbox `mutation_arm.py --battery`): every arm must turn a test RED, and a surviving arm is either an equivalent mutant (drop the arm and the redundant line it mutated) or a test whose input passes under both the right and the wrong code (fix the input). Green tests on the extracted code tell neither apart. A test that asserts a substring of the output (a flag name, a word) must fail with the code it guards deleted: check that no other path in the same scenario prints that substring, and prescribe the exact message where one does. Measured: running extracted code found a wrong assertion that reading had missed; a plan whose battery was never run shipped an equivalent mutant and a length test that could not fail, two extra fix rounds; two substring tests passed with their guarded code deleted because another path always warned with the same flag name.
 
 Three ways the run can check the wrong thing:
@@ -245,6 +260,12 @@ Three ways the run can check the wrong thing:
   the formatter check over the plan FILE too. Extracting the code leaves the plan's own fenced
   blocks unchecked, and the formatter rewrites a fragment block (methods meant for a class body,
   indented) the first time the real gate runs on the committed plan.
+  When the blocks target SEVERAL repos, they must satisfy the formatter of the repo that holds the
+  plan and of each target at once: write every block to the NARROWEST line length among them
+  (extract a local rather than wrap a long call), and fence a fragment that is not a statement (a
+  keyword-argument line from inside a call) as `diff`, not `python`. Measured: a plan held in a
+  120-column repo joined a 110-column target's wrapped return onto one 113-character line, and
+  rewrote a bare `placements=...,` line into the tuple assignment `placements = (...,)`.
 
 This item stays owed when a subagent drafted the tasks: a drafter reads its own code back, and
 its report is no evidence that anything ran. The run is also the one part of this review you may

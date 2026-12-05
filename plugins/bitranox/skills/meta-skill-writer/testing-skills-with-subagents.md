@@ -167,6 +167,12 @@ Two honest routes when it IS already inherited. The review artifact must say whi
    file): it reads the file as given, so after your edit it answers PRESENT by construction. A
    PRESENT verdict on the pre-edit text ends the job: the guidance already ships, so there is
    nothing to add.
+   A quote-back probe runs this route when the question is whether a reader can FIND the rule in
+   a given text: the probe reads only a file holding exactly that text, answers each question by a
+   verbatim quote or NONE, uses no other tool, and ends with a `Skill gaps` section; check every
+   quote against the file (`quotecheck.py` from `bitranox:compuse-toolbox`). Inherited context
+   cannot forge a quote the file does not hold. Measured: for a rule already in the memory index,
+   the text cut at the compaction budget answered NONE before the edit and quoted it after.
 2. **De-telegraph a behavioural arm into a domain the cascade does NOT teach.** Choose that domain
    with `redcheck --corpus-cascade` above, which scores a candidate scenario against the assembled
    cascade and store rather than against the skill file. Restate the trap in a subject they are

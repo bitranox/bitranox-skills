@@ -293,6 +293,12 @@ Once the ISO is prepared, its initial boot menu will show a new boot entry named
 which gets automatically selected after a 10-second timeout.
 Visit our wiki for more details and information on the unattended installation.
 
+> **Note:** an answer file pins NIC names only when it says so. Without
+> `[network.interface-name-pinning]` `enabled = true` the unattended install keeps the kernel
+> names (`ens18`/`ens19`) and writes no `/usr/local/lib/systemd/network/50-pmx-nic*.link` files,
+> while the GUI installer writes them when its "Pin network interface names" box is ticked
+> (measured 2026-11-26, proxmox-ve_9.3-1.iso with proxmox-auto-install-assistant 9.2.13).
+
 
 ## 2.5 Install Proxmox VE on Debian
 

@@ -98,6 +98,15 @@ A module kept solely because it happened to be loaded is covered by accident. Re
 cold boot, or with the service stopped, and it moves to BLOCK - on a node nobody changed, failing
 silently the next time something asks for it.
 
+Before installing a REGENERATED jail, diff the candidate's blocked names against the INSTALLED
+blacklist (`/etc/modprobe.d/modulejail-blacklist.conf`), never against a dry run of the old
+generator, and list each newly blocked module and whether it is loaded now; one that was allowed
+only because it was loaded at the last generation goes into the whitelist first (measured
+2026-11-26: an old-vs-new dry run said "nothing newly blocked" while the regeneration would have
+blocked `nvidia_uvm`, loaded at the last run). A generator without dependency closure (ModuleJail,
+jnuyens/modulejail 1.3.6 through 1.6.3) keeps only what you list, softdeps included: `r8169`
+refuses its NIC without its `softdep pre: realtek`.
+
 So "is this module covered?" is answered by the whitelist and the baseline, never by `lsmod` and
 never by the feature working. Read the baseline rather than guessing at it - if you drive this with a generator script,
 it is usually a plain variable in that script:
@@ -380,6 +389,13 @@ journalctl -t modulejail --since "-1h" \
 Start the service, mount the filesystem, select the algorithm - then read that list. Anything on
 it is a runtime request the closure did not predict. Add it to KEEP, regenerate, repeat until the
 list is empty while the feature works.
+
+**Not every refusal is a module to keep.** Before whitelisting, match each refusal's timestamp to
+the unit that started that second (`journalctl -b -o short-precise` around it) and to
+`/var/log/apt/history.log`: a package upgrade can auto-install services the host has no use for,
+and their refusals ask for modules the host does not need. The fix then is disabling that
+service, not widening the jail (measured 2026-11-26: pve-manager 9.2.41 pulled in multipath-tools
+and nvme-cli, whose multipathd and nvmf-autoconnect were refused on a host with no SAN or NVMe).
 
 Worked example - a zram swap device configured for `zstd`:
 

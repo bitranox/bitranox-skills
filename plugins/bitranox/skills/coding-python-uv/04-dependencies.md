@@ -58,6 +58,11 @@ dependencies = [
 httpx = { git = "https://github.com/encode/httpx" }
 ```
 
+**A repo whose convention is direct references in `[project].dependencies` (installable with
+pip, no uv needed) passes `--raw`:** `uv add --raw "pkg @ git+https://...@<tag>"` writes the line
+as given and adds no `[tool.uv.sources]` entry (measured uv 0.13.0). Without `--raw`, `uv add`
+moves the pin into `[tool.uv.sources]` and breaks that convention silently.
+
 If a dependency cannot be used, uv will display an error:
 
 ```console

@@ -105,7 +105,35 @@ in code. The language skills add their own tools on top of this one; the method 
     just after the reset. Interleave at least two input sizes, three runs each as in step 4, and
     report growth as a multiple of the input size: about 1x for a 64 MiB and a 128 MiB input
     means the whole input is held; flat growth across sizes means it streams.
-14. **Check every speed claim in a diff.** `validate_perf_claims.py` (in this skill's directory)
+14. **A change that buys cheaper queries with setup cost is measured on small instances too.**
+    An index, a compiled table or a per-object cache pays off on the large workload it targets
+    and can slow many short-lived objects with few queries each. Time the setup alone per item,
+    run the small-instance shape a real user runs as well, and report the break-even query count.
+    Setup that is a pure function of the item (classifying a pattern string) can be shared across
+    instances through a bounded cache. Measured: a rule index made a 417-rule walk 11x faster and
+    a workload of 2,400 parsers of 1-12 rules about 6 percent slower (3.3 us of build per rule); a
+    cached classification cut the build from 52 ms to 9.8 ms.
+15. **Measure a competing library at its best configuration.** Before a claim that your code is
+    faster or lighter than another library, read that library's current API for optional
+    backends or extras (a regex engine, a C extension, an alternative parser), time it with them
+    installed and selected as well as by default, and state which configuration each figure is
+    for. Measured: a gitignore matcher's default pure-Python backend was 4.6-4.9x slower than
+    ours, and its optional re2 or hyperscan backend 12-14x FASTER on the same file lists, with
+    identical results.
+16. **Measure the ceiling before replacing one component.** Before building or integrating a
+    faster engine, extension or cache for one component, record that component's answers in an
+    untimed pass, replay them from a dict in a timed pass of the whole operation, and take the
+    difference: no replacement can save more. Add the candidate's own measured cost on the same
+    inputs, and first check it accepts the existing inputs. Measured: a component 12-14x faster
+    elsewhere had a ceiling of 1.67x here, because the part it replaces took 0.51 of 1.28 s, and
+    it refused 373 of 402 existing regexes for their lookarounds.
+17. **Build a floor for a pruned walk by replaying its pruning.** To isolate a library's share of
+    a walk that skips what it filters, compute the pruning decisions once untimed, then time the
+    identical walk with the decisions looked up in a set; never time an unpruned walk as the
+    floor, which visits far more entries and makes the library's share look small. Measured: the
+    unpruned walk visited 112,593 entries against 23,731; the replay floor put listing at 0.022 s
+    against 0.242 s with matching, so the library was about 90 percent of the walk.
+18. **Check every speed claim in a diff.** `validate_perf_claims.py` (in this skill's directory)
     extracts phrases like "40% faster", "3x speedup" or "reduced latency by 30%" from a unified
     diff's added lines and prints each with its `path:line`. It reaches no verdict: check each
     claim against a measured run and report the ones that are unproven or contradicted.

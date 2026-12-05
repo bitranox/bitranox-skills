@@ -45,6 +45,13 @@ assert json.loads(path.read_text(encoding="utf-8"))["version"] == "1.5.0"
 For a quick syntax check of any JSON file without editing:
 `python3 -c "import json,sys; json.load(open(sys.argv[1])); print('ok')" file.json`
 
+**Before rewriting any committed JSON file, find the dump arguments that reproduce it byte for
+byte** (`indent`, `separators`, `ensure_ascii`, `sort_keys`, the trailing newline): dump it
+unchanged and assert the result equals the file's text before changing any data, then write the
+edit with those arguments. The `indent=2` above fits that one file; the notebook section below is
+the same check. Measured: a committed trace file needed `indent=1`, so a default dump would have
+rewritten every line.
+
 ## Jupyter notebooks (.ipynb) are JSON: edit them without nbformat
 
 `nbformat.write` normalises the whole notebook. A cell whose `source` the file stores as one string

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-11-20",
+  "generated_at": "2026-12-02",
   "generator": "scripts/hookdoc_stamp.py",
   "normalisation": {
     "id": "n1",
@@ -18,11 +18,11 @@
       "name": "hooks-reference",
       "url": "https://code.claude.com/docs/en/hooks.md",
       "tier": "api",
-      "raw_bytes": 294686,
-      "normalised_lines": 4359,
-      "content_sha256": "023796a78c9ddebae3a581b4bdab096cdd80ca0622b6f15212155fb175033268",
-      "structure_sha256": "1892797befc9cb36bdfd5f6e9329eec2215bbabc29c1ed39f817d35bb1c83aec",
-      "max_cli_version_mentioned": "2.1.328",
+      "raw_bytes": 301524,
+      "normalised_lines": 4448,
+      "content_sha256": "7a6c855a50cce0e167d3842f1f0f31d24836549262f23893bec0203c25e1b492",
+      "structure_sha256": "987af6b7930e7e2f3dd98daebadcbc3f378bc6baea9d6e989a64c528ddb05d16",
+      "max_cli_version_mentioned": "2.1.332",
       "control": {
         "min_raw_bytes": 138611,
         "require_headings": [
@@ -34,13 +34,13 @@
         "min_events": 18
       },
       "counts": {
-        "headings": 182,
-        "events": 33,
-        "json_fields": 142,
+        "headings": 186,
+        "events": 34,
+        "json_fields": 143,
         "output_fields": 64,
         "handler_types": 5,
         "env_vars": 20,
-        "table_keys": 224
+        "table_keys": 239
       },
       "fingerprint": {
         "headings": [
@@ -90,6 +90,7 @@
           "H3:PostToolUseFailure",
           "H3:PreCompact",
           "H3:PreModelSwitch",
+          "H3:PreSkillShellCommand",
           "H3:PreToolUse",
           "H3:Prompt hook configuration",
           "H3:Reference scripts by path",
@@ -121,6 +122,7 @@
           "H4:Bash",
           "H4:Block the action when a hook fails",
           "H4:Command hook fields",
+          "H4:Commands that reach a PreSkillShellCommand hook",
           "H4:Common fields",
           "H4:ConfigChange decision control",
           "H4:ConfigChange input",
@@ -187,6 +189,8 @@
           "H4:PreModelSwitch decision control",
           "H4:PreModelSwitch input",
           "H4:PreModelSwitch timeouts and other exit codes",
+          "H4:PreSkillShellCommand decision control",
+          "H4:PreSkillShellCommand input",
           "H4:PreToolUse `ask` decisions in auto mode",
           "H4:PreToolUse `updatedInput` in auto mode",
           "H4:PreToolUse decision control",
@@ -246,6 +250,7 @@
           "PostToolUseFailure",
           "PreCompact",
           "PreModelSwitch",
+          "PreSkillShellCommand",
           "PreToolUse",
           "SessionEnd",
           "SessionStart",
@@ -269,6 +274,7 @@
           "Notification",
           "PostModelSwitch",
           "PostToolUse",
+          "PreSkillShellCommand",
           "PreToolUse",
           "Stop",
           "WorktreeCreate",
@@ -504,6 +510,7 @@
         "table_keys": [
           "\"\"",
           "\"*\"",
+          "\"defer\"",
           ",",
           "-",
           "-i",
@@ -530,6 +537,7 @@
           "PostToolUseFailure",
           "PreCompact",
           "PreModelSwitch",
+          "PreSkillShellCommand",
           "PreToolUse",
           "SessionEnd",
           "SessionStart",
@@ -572,13 +580,17 @@
           "classifierContext",
           "clear",
           "command",
+          "command_name",
+          "command_source",
           "compact",
           "content",
           "context_tokens",
           "continue",
+          "continue: false",
           "continueOnBlock",
           "cwd",
           "decision",
+          "decision: \"block\"",
           "delta",
           "description",
           "destination",
@@ -605,6 +617,7 @@
           "hookSpecificOutput.additionalContext",
           "hook_event_name",
           "hooks/hooks.json",
+          "http",
           "id",
           "idle_prompt",
           "if",
@@ -614,6 +627,7 @@
           "initialUserMessage",
           "input",
           "interrupt",
+          "invoked_by",
           "is_interrupt",
           "last_assistant_message",
           "limit",
@@ -623,6 +637,7 @@
           "logout",
           "maintenance",
           "manual",
+          "mcp_tool",
           "memory_type",
           "message",
           "message_id",
@@ -644,6 +659,9 @@
           "path",
           "pattern",
           "permissionDecision",
+          "permissionDecision: \"allow\"",
+          "permissionDecision: \"ask\"",
+          "permissionDecision: \"deny\"",
           "permissionDecisionReason",
           "permission_mode",
           "permission_prompt",
@@ -708,6 +726,9 @@
           "timeout",
           "to_model",
           "tool",
+          "tool_input.command",
+          "tool_name",
+          "tool_use_id",
           "totalDurationMs",
           "totalTokens",
           "totalToolUseCount",
@@ -731,13 +752,13 @@
       "sections": [
         {
           "path": "## Hook lifecycle",
-          "lines": 49,
-          "sha256": "51ba64df32bf84ef882c05ca3678786c9676595b01de8a6bcb4a4ec1cda1f681"
+          "lines": 50,
+          "sha256": "7d9ed4214e20966367a9654e38f0d05b73169051f7685902798c469e110d9b55"
         },
         {
           "path": "## Hook lifecycle > ### How a hook resolves",
           "lines": 151,
-          "sha256": "f3bb91c80b91815657a439c4b6e871e6595ebb383eb6b29108b3363c1ebce62e"
+          "sha256": "532944834b26fa78fc559fc8d851c12138761e4fe42a4a5c4f4b724822b3876d"
         },
         {
           "path": "## Configuration",
@@ -747,7 +768,7 @@
         {
           "path": "## Configuration > ### Hook locations",
           "lines": 30,
-          "sha256": "df832d6352c51722e4fc9ae5c5b3127fc1e9ceb617786b7da147496c8211db24"
+          "sha256": "f5e005facc54fc9b05b5c12f037c5cce820b7c4bfbcbd6700d1b13f8acde47e1"
         },
         {
           "path": "## Configuration > ### Hook locations > #### Limit HTTP hooks",
@@ -756,8 +777,8 @@
         },
         {
           "path": "## Configuration > ### Matcher patterns",
-          "lines": 65,
-          "sha256": "84420fd8b8a9a87b7ffc4d5076a65a835ed1fae21d88f9e6030af5cd0e51adbe"
+          "lines": 66,
+          "sha256": "7441d250603c08742317cbd2b360ac6d3ec45533236f58c2637ffe35b816316a"
         },
         {
           "path": "## Configuration > ### Matcher patterns > #### Match MCP tools",
@@ -777,7 +798,7 @@
         {
           "path": "## Configuration > ### Hook handler fields > #### Common fields",
           "lines": 15,
-          "sha256": "c41fb9e3294c236450ee8fad60a8e5252e54fa29e509d308ece3563958d83035"
+          "sha256": "a7b983963f6aab59709aec42bd91eb4807edded24709c36a4a45daf38e8eed13"
         },
         {
           "path": "## Configuration > ### Hook handler fields > #### How `if` patterns match Bash commands",
@@ -792,7 +813,7 @@
         {
           "path": "## Configuration > ### Hook handler fields > #### HTTP hook fields",
           "lines": 37,
-          "sha256": "afbdbc5ce7a08acdae3648f4dec452ac704c6c8c2a5bba52ba0f20800050968d"
+          "sha256": "19d67067c3d9853a5e4a599754774b3b337995206d5bd1b4722d78d153821bfc"
         },
         {
           "path": "## Configuration > ### Hook handler fields > #### MCP tool hook fields",
@@ -812,12 +833,12 @@
         {
           "path": "## Configuration > ### Hooks in skills and agents",
           "lines": 25,
-          "sha256": "5e67d411f116b89a87019464d7d8a2d99e7bd9f63ee7e532faf58d1b216a067c"
+          "sha256": "cbd2a70a25bd5080e37da97c3098afb07be9cd1e1aba6f1f14be9099fc0b3920"
         },
         {
           "path": "## Configuration > ### Hooks in skills and agents > #### Limits on skill hooks",
           "lines": 15,
-          "sha256": "e0aa4ac78e19c6521fa1b1b6eeeed0ec31830149ef3e25e19586933e99c5ffd0"
+          "sha256": "7478693ff15affced5b4c88946751ee2d2d3a26eb7abc6e0b57083d6c432977d"
         },
         {
           "path": "## Configuration > ### The `/hooks` menu",
@@ -842,7 +863,7 @@
         {
           "path": "## Hook input and output > ### Exit code output",
           "lines": 25,
-          "sha256": "af9ebbdf7c5e4d2d81ed4bfd3616db0f9b26e28854beb3a19c262fceb3bfa3ce"
+          "sha256": "e9a28c607cc063025fc341ded78fc90152c8bba1f932b0e85e7c997447c1f9ae"
         },
         {
           "path": "## Hook input and output > ### Exit code output > #### Exit code 0",
@@ -872,12 +893,12 @@
         {
           "path": "## Hook input and output > ### Exit code output > #### Block the action when a hook fails",
           "lines": 56,
-          "sha256": "c162406da9f29774b0c5621cbb7d7ce99d7527c4810959149258094d71ac947f"
+          "sha256": "d8a8738a2d102224194cd81381bac3bfff53743f85225f7d60b43847257a2610"
         },
         {
           "path": "## Hook input and output > ### Exit code output > #### Failed hooks on Windows without Git Bash",
           "lines": 17,
-          "sha256": "126563f0db0b42704c308b68342eae2f3c7f8e40e4038240ebeb20a6883982bf"
+          "sha256": "06975117ba2c976a5e1781f6b8d80a08e6477fa2c558a31e7ae13f465d2bad75"
         },
         {
           "path": "## Hook input and output > ### Exit code output > #### PowerShell started no program",
@@ -886,8 +907,8 @@
         },
         {
           "path": "## Hook input and output > ### Exit code output > #### Exit code 2 behavior per event",
-          "lines": 43,
-          "sha256": "25a862d54db3ebc266ba9510a2b1aeefcd4907685cb9b4f21dd9056890872a2c"
+          "lines": 44,
+          "sha256": "ef8ac6323dca5655db9a37eb53785d7b75ff5fb9e4139218cb95b16117dd9a68"
         },
         {
           "path": "## Hook input and output > ### HTTP response handling",
@@ -897,7 +918,7 @@
         {
           "path": "## Hook input and output > ### JSON output",
           "lines": 35,
-          "sha256": "1956403765615b7a46a971944db77cc4d902bf6de52efd40ecb42ec1e7ff73d9"
+          "sha256": "aaa32483b18f470e5a4431cb3bdd9558f565878658d5c80066ac7ef1d532adb8"
         },
         {
           "path": "## Hook input and output > ### JSON output > #### Emit terminal notifications",
@@ -916,8 +937,8 @@
         },
         {
           "path": "## Hook input and output > ### JSON output > #### Decision control",
-          "lines": 75,
-          "sha256": "d2f0af09435213b6fdc7e09045d6a4174d1d756f60fed9e192c490596ca46146"
+          "lines": 74,
+          "sha256": "594e07e8a22b69f1b47c0c02bae4252a82aef8fb6f536f35da278239d7ce59fa"
         },
         {
           "path": "## Hook events",
@@ -942,7 +963,7 @@
         {
           "path": "## Hook events > ### SessionStart > #### Reload skills that a hook installs",
           "lines": 14,
-          "sha256": "0dec0b837b7283a5d2aeefa8cf1c5062a98578d9843ee968a2cafdfbacc7d128"
+          "sha256": "605bdf5d02baa28ca29d4042309d00a456989f0a65838a4c8bd5daf54a978ac6"
         },
         {
           "path": "## Hook events > ### SessionStart > #### Persist environment variables",
@@ -952,7 +973,7 @@
         {
           "path": "## Hook events > ### Setup",
           "lines": 18,
-          "sha256": "15995b27a15bb43e6fa21f28b78a4a891a1a84bc24b728311708ba85abc6db41"
+          "sha256": "c7882c128fff3d7e85f6041f607e7a6eb0cd17b68a55f967270b0293540a84a1"
         },
         {
           "path": "## Hook events > ### Setup > #### Setup input",
@@ -982,7 +1003,7 @@
         {
           "path": "## Hook events > ### UserPromptSubmit",
           "lines": 18,
-          "sha256": "b3092efadd35769ad43cec7dd84b79e2945dd258e9963fcab806a64be51d8e49"
+          "sha256": "daaefa2022e5dd4fa9a2a40d40a83c14458b9efe8e87ab0cd76fa1dcf5a1597a"
         },
         {
           "path": "## Hook events > ### UserPromptSubmit > #### `Esc` during a prompt check",
@@ -1020,9 +1041,29 @@
           "sha256": "bcbcd9cc486b016ffc678af2e9907f98b70787e863ac62bac384a4cd5072cfb8"
         },
         {
-          "path": "## Hook events > ### MessageDisplay",
+          "path": "## Hook events > ### PreSkillShellCommand",
+          "lines": 33,
+          "sha256": "8485dcc8781a3e8f8fc6faec510b63a2552cf1507e8afa652a7d67ac79d7eb69"
+        },
+        {
+          "path": "## Hook events > ### PreSkillShellCommand > #### Commands that reach a PreSkillShellCommand hook",
+          "lines": 5,
+          "sha256": "af0b14a0731d19dadb3b1578bd807db612a668aee696db4e06ac6c615dbb6645"
+        },
+        {
+          "path": "## Hook events > ### PreSkillShellCommand > #### PreSkillShellCommand input",
+          "lines": 12,
+          "sha256": "67135bfd3d6a676421213f524812d284ba4d5dda2d61050dcefc3a728c054b09"
+        },
+        {
+          "path": "## Hook events > ### PreSkillShellCommand > #### PreSkillShellCommand decision control",
           "lines": 17,
-          "sha256": "a5468f7533a53b3e2232f2220354c4aaa164b3774aac21eb5575c10b2ebb1a35"
+          "sha256": "e6defa74c833bb2d59948b81399f1080e5175c1fa6532a3a4548efb95063f70f"
+        },
+        {
+          "path": "## Hook events > ### MessageDisplay",
+          "lines": 16,
+          "sha256": "89a2401b56ac3e736c8e66c83ea2929904dcd0c13e3a56853e75516eb1858a40"
         },
         {
           "path": "## Hook events > ### MessageDisplay > #### MessageDisplay input",
@@ -1036,8 +1077,8 @@
         },
         {
           "path": "## Hook events > ### PreToolUse",
-          "lines": 18,
-          "sha256": "0ed93ebd25b9debba717628ae97c08c2430c3869bbd5b765c754fe1adf368917"
+          "lines": 20,
+          "sha256": "f1fb35a11c566392dc98ece32e51a1c4698de841860ea99a4ebd9a37a8945e62"
         },
         {
           "path": "## Hook events > ### PreToolUse > #### PreToolUse input",
@@ -1071,8 +1112,8 @@
         },
         {
           "path": "## Hook events > ### PermissionRequest",
-          "lines": 10,
-          "sha256": "bfe357699bdd8c8898706003ed5de8935922804a5bbc663c251af36e4a37871e"
+          "lines": 12,
+          "sha256": "37da3630e6029c204c818eccaa1106eeff3eaf8a26f93ea67d8d4b3ea70d9387"
         },
         {
           "path": "## Hook events > ### PermissionRequest > #### PermissionRequest input",
@@ -1082,7 +1123,7 @@
         {
           "path": "## Hook events > ### PermissionRequest > #### PermissionRequest decision control",
           "lines": 27,
-          "sha256": "6e915c2933c955408539bef20c2a3da5811c34857927ac8eacd2201389dd732a"
+          "sha256": "a5d1bab8ed830881a69dd264bdda962d6c2dbd2a2c1cf07532eea10b1d81684a"
         },
         {
           "path": "## Hook events > ### PermissionRequest > #### Permission update entries",
@@ -1092,7 +1133,7 @@
         {
           "path": "## Hook events > ### PostToolUse",
           "lines": 10,
-          "sha256": "a68723d40d7a5ac175f2f4d9156c30532d1b8a92d8384767e64eb4a9e3e94b98"
+          "sha256": "4e3f493d0806a910348d750b45c5e6b091211dc8291b2665e31d57df5e4889c1"
         },
         {
           "path": "## Hook events > ### PostToolUse > #### PostToolUse after an interrupt",
@@ -1102,17 +1143,17 @@
         {
           "path": "## Hook events > ### PostToolUse > #### PostToolUse input",
           "lines": 26,
-          "sha256": "860e9adca55e0b72b71f84e604343ef1e622033f7157ffe19f6988f1c2cfde1a"
+          "sha256": "102332132235b5ba116d65262aae970546e9a0c8b5f8b72639cd12d87aab3310"
         },
         {
           "path": "## Hook events > ### PostToolUse > #### PostToolUse decision control",
           "lines": 33,
-          "sha256": "8c2ea8f3f993c25cad28964f3c0d08cf4b5a43c36063b8a2807aa2b807c80395"
+          "sha256": "e396efacef9a353d36af4d16ecd93360370c0f668cba0152998e7df17f83aeda"
         },
         {
           "path": "## Hook events > ### PostToolUse > #### Annotate a result for the auto mode classifier",
           "lines": 28,
-          "sha256": "464b1c468a970f917bc2ec5842c5aa3ebbcd778e2d9537eac14fdbc5b98327d4"
+          "sha256": "8c9e626bd9a2d9f299f6217da38427d2545ab578706d2458a1d8a26cf05e0487"
         },
         {
           "path": "## Hook events > ### PostToolUseFailure",
@@ -1146,8 +1187,8 @@
         },
         {
           "path": "## Hook events > ### PermissionDenied",
-          "lines": 5,
-          "sha256": "564b7344e79f4564674d5c8d0e76325e3794502ea7826f661fabf3693e199f33"
+          "lines": 7,
+          "sha256": "fb40178666ef050274b46ee8a47b5a288bf4221461bb7501a2800c4fe2376480"
         },
         {
           "path": "## Hook events > ### PermissionDenied > #### PermissionDenied input",
@@ -1162,32 +1203,32 @@
         {
           "path": "## Hook events > ### Notification",
           "lines": 73,
-          "sha256": "3f4bfcab2f13cb6583d69fc3d73d9877822c8aa2d41aef511be5aaf64c7c7e32"
+          "sha256": "7895d547c6a43e2317ae9ab093f77aec4b52e75582e8a306fcbf0f2cc524a752"
         },
         {
           "path": "## Hook events > ### Notification > #### Notification input",
           "lines": 14,
-          "sha256": "1d0c6bd41b4a02ede76e7b9f9eae889561026d46901ebedfaf3b586837094b2b"
+          "sha256": "c068a193bef31717406679f5e6fa71af8fab2a8fd8a4c9d25c367a03b8315a0a"
         },
         {
           "path": "## Hook events > ### SubagentStart",
-          "lines": 5,
-          "sha256": "82940a59db80073eb650ba679af87343fdc9e923cdb8820e6a8d2134b67d1e2b"
+          "lines": 9,
+          "sha256": "9bf2a5ffa2276919facf0e7b302b398111e94bcbf7347ad59b5b48d940977d4c"
         },
         {
           "path": "## Hook events > ### SubagentStart > #### SubagentStart input",
           "lines": 27,
-          "sha256": "a26684ec40a06be90a4e23a00a063433d3ab34f542c85e3b924d3ce2cc350548"
+          "sha256": "d8bf6bc870d20f3526e65be11e695dc113ff8f63bf6cbd9c9a63f84e3fb07120"
         },
         {
           "path": "## Hook events > ### SubagentStop",
-          "lines": 3,
-          "sha256": "021c9c5476985b80bb89249219ddf658a09ad9130738960396a547703f583a13"
+          "lines": 7,
+          "sha256": "e21d07e162504481a2233bbc2b5f71e03f96d5da5994c9b12b4f60a37b4e1d3b"
         },
         {
           "path": "## Hook events > ### SubagentStop > #### SubagentStop input",
           "lines": 28,
-          "sha256": "5de4d7b29dbc33453ace8c91f77f44eac7cc4c770b88da49df798001725424f2"
+          "sha256": "dd3def0d34895776636f864f0165261fd66904871b9feac7806f2fad369214ed"
         },
         {
           "path": "## Hook events > ### TaskCreated",
@@ -1237,12 +1278,12 @@
         {
           "path": "## Hook events > ### StopFailure",
           "lines": 3,
-          "sha256": "2a616ea173b0b7948a28f67d8c6a0f392678e474fc60907409f29fe99df65cc8"
+          "sha256": "4f9290e982811a1f6274280b5c1eaaa59d95a931840c329db8b81a85fad34777"
         },
         {
           "path": "## Hook events > ### StopFailure > #### StopFailure input",
           "lines": 21,
-          "sha256": "4d9bde60009df1b93a353850b6dae4680e8f7db8b6f529bbb4592abf52e16d22"
+          "sha256": "01ede60682f8f9cd8c880b763cd09c0cf7c04de9d6bc0b9b69952f78b40a141c"
         },
         {
           "path": "## Hook events > ### TeammateIdle",
@@ -1332,12 +1373,12 @@
         {
           "path": "## Hook events > ### WorktreeRemove",
           "lines": 46,
-          "sha256": "9331b9a1a2fcc93400e7589e4e68448cf2162a5a9c17a3b13a2af0f58ae4945b"
+          "sha256": "132edc69af65df23b5393b863851be95fe83ba3b1584fbe28d570af449af72f2"
         },
         {
           "path": "## Hook events > ### WorktreeRemove > #### WorktreeRemove input",
           "lines": 16,
-          "sha256": "1dc8f8aefb68870365e59af510e1681ad961139fffda39f27c2f58e1fcd9039d"
+          "sha256": "5bb9417dd9471bcfe49bf077c93d5344b02122343c4ac3bccf34841eafad8585"
         },
         {
           "path": "## Hook events > ### PreCompact",
@@ -1362,7 +1403,7 @@
         {
           "path": "## Hook events > ### PostCompact > #### PostCompact input",
           "lines": 14,
-          "sha256": "3d2b9b3068844551a920b5fba89d7749af3f5ca37d4a97a3c149eedc9ac86a3f"
+          "sha256": "31d09b4e32a80217c3c3682008772a90a73ad90fcf3aadda02d33fde1db4ec40"
         },
         {
           "path": "## Hook events > ### PreModelSwitch",
@@ -1417,7 +1458,7 @@
         {
           "path": "## Hook events > ### Elicitation > #### Elicitation input",
           "lines": 34,
-          "sha256": "b35113fc9fb80c575cf20a581e2110459bb4bd869b7da07e142be0e6c19ac277"
+          "sha256": "ae94bad4905dab069db44f9e394f9696813b54e34bd67e7a92b83238889fa511"
         },
         {
           "path": "## Hook events > ### Elicitation > #### Elicitation output",
@@ -1451,8 +1492,8 @@
         },
         {
           "path": "## Prompt-based hooks",
-          "lines": 43,
-          "sha256": "e74b42704fc2af4e56bd5f85d82b0c0f311891ae261b98bcdbb1bdb38ebf0a64"
+          "lines": 44,
+          "sha256": "a463adab5a975d5a6b47efda73f05fc587171122ba41a0874194b3a985084b38"
         },
         {
           "path": "## Prompt-based hooks > ### How prompt-based hooks work",
@@ -1467,12 +1508,12 @@
         {
           "path": "## Prompt-based hooks > ### Response schema",
           "lines": 29,
-          "sha256": "7d3ffe97a53e4aafc58c6cc38dc8f26f3c81802cd4b3b17949125fdf4bc96c14"
+          "sha256": "42a3dc3604de77d8e9d9a98b93d8652f58aef0d53a74e3d1e48493a350d240ad"
         },
         {
           "path": "## Prompt-based hooks > ### Check multiple conditions before stopping",
           "lines": 19,
-          "sha256": "3c3aa24702008a12a0e02b506dbe9a9e3c5009fa964074a1d61b4a4f524d9355"
+          "sha256": "f65b997f08e7c9daf8d843dbd726e7283dba7448b6237bbb69de62d15e149454"
         },
         {
           "path": "## Agent-based hooks",
@@ -1482,12 +1523,12 @@
         {
           "path": "## Agent-based hooks > ### How agent hooks work",
           "lines": 10,
-          "sha256": "8746cb68d27387bc42fe139179b98a45eb7965edd3b20b15c0fd9176bbb93fd9"
+          "sha256": "350a1e607032da4e5e00c889548aea719d27ab218003c766a45b609da95597cf"
         },
         {
           "path": "## Agent-based hooks > ### Agent hook configuration",
           "lines": 23,
-          "sha256": "e7196ef67a07a62365ccaea287c0504f35e1ba0efe4e2a2f7a73a77773cf4630"
+          "sha256": "713b682a434e5feda507fd630406a9a200444f24109133f86b598ed6255f8c37"
         },
         {
           "path": "## Run hooks in the background",
@@ -1555,9 +1596,9 @@
       "name": "hooks-guide",
       "url": "https://code.claude.com/docs/en/hooks-guide.md",
       "tier": "prose",
-      "raw_bytes": 66876,
-      "normalised_lines": 1067,
-      "content_sha256": "84bb31e3450115f9604965cbe4fafd95310606fd27415077c50c1f6588036c37",
+      "raw_bytes": 67389,
+      "normalised_lines": 1081,
+      "content_sha256": "b71aa0fa5fa4b28a00c28fedaa958e5ac4054655b0dae86fd28dc8091cdee817",
       "structure_sha256": "931ce1f43d8a670a6d8d6fcd37084b1783de3160a9bfbb6fe8053f9e75fcc392",
       "max_cli_version_mentioned": "2.1.288",
       "control": {
@@ -1667,8 +1708,8 @@
         },
         {
           "path": "## How hooks work",
-          "lines": 46,
-          "sha256": "010ba9e7db754c8158351d9036944684a6e5e428db4c21a505817f6628b63702"
+          "lines": 47,
+          "sha256": "b2f768b4e2a9a11d526059ee84b4e3cc50a6069a0e7904689cb11752757557a7"
         },
         {
           "path": "## How hooks work > ### Combine results from multiple hooks",
@@ -1697,33 +1738,33 @@
         },
         {
           "path": "## How hooks work > ### Filter hooks with matchers",
-          "lines": 115,
-          "sha256": "77d36b7077d7674281edad304ab9619a4bd48efa053b3aa812055c2e6d36a0c7"
+          "lines": 116,
+          "sha256": "a61c7b03f134ab539de688a82dbb03428ac9ad023d698db77cc1c1203a8fecc7"
         },
         {
           "path": "## How hooks work > ### Filter hooks with matchers > #### Filter by tool name and arguments with the `if` field",
-          "lines": 38,
-          "sha256": "ee07f499289a1ac711ca5fca2f81aeb0e4bcc1d6d0d0b7dfa29b16b0e14d0a8e"
+          "lines": 48,
+          "sha256": "1feb303a4208488edad364b1af968bd49595a5bee54f2fd4f633d334bcf4273b"
         },
         {
           "path": "## How hooks work > ### Configure hook location",
           "lines": 19,
-          "sha256": "3700137b85ed7b3a7befd2112d95f886733b53a9a941b73e7683a968f7c03f98"
+          "sha256": "d48f3b15f965e356dd3a743f0d24e4eed022d78c11c027886a19ab889d4e3fde"
         },
         {
           "path": "## Prompt-based hooks",
           "lines": 31,
-          "sha256": "065ac35c6a6e261ef563a9aaefc4cc537e49bffb64680fd6e7c3c87e2ace02ae"
+          "sha256": "0c5f36dfd019fd1ac4472c31fbb2cf542c18cfe12c9ef935fc0dd90c53f67cf9"
         },
         {
           "path": "## Agent-based hooks",
           "lines": 31,
-          "sha256": "2dbea0dc440ad9ed9af145ddf0e5f96dbee7238ffbb977db110bca303c4d345f"
+          "sha256": "16c38b49fbc99de82e3370ca340173fb5a811a632a780c7aec3e1781c4428426"
         },
         {
           "path": "## HTTP hooks",
-          "lines": 33,
-          "sha256": "ae7c54cbdfd80c07bdc8687bb600bb17f87bdd9c0f7bc3a50517c7bfdcbc05ed"
+          "lines": 35,
+          "sha256": "cad4845a383f3732b2046dbf9c13e82723c61a50aaf346693bfb5350f43313eb"
         },
         {
           "path": "## Limitations and troubleshooting",
@@ -1733,7 +1774,7 @@
         {
           "path": "## Limitations and troubleshooting > ### Limitations",
           "lines": 14,
-          "sha256": "d5f958058a728fd0db01e897b38a7a4abe2446f67f220626cd6b7a65c08c7d7c"
+          "sha256": "cad32e0710a675fe7d1823271b84837139fb1394796a5e0631251fedc12824e6"
         },
         {
           "path": "## Limitations and troubleshooting > ### Hooks and permission modes",

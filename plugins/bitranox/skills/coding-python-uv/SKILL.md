@@ -189,6 +189,15 @@ Pass `--isolated`, or prefix `env -u VIRTUAL_ENV` (both measured: `site-packages
 cache), and print the module's `__file__` with `importlib.metadata.version("<pkg>")`, requiring
 `site-packages` in the path.
 
+**A script or hook that runs a helper with `uv run --with <deps> python <tool>` from inside a
+project also passes `--no-project --python <floor>`.** Without them uv runs in the project's
+`.venv`, and where none exists (a fresh clone, a linked worktree) it CREATES one on its preferred
+interpreter, which can be a newer managed Python than the one installed. Pin the version to
+`requires-python` and test the argv with a stub `uv`. Measured (uv 0.13.0): in a worktree with
+`requires-python >=3.14`, uv chose managed 3.15.0 over installed 3.14.8, built the project
+`.venv`, and the hook then stopped on a dependency with no 3.15 wheel; with both flags the same
+call ran on 3.14.8 and created nothing.
+
 **Default: strip the ambient env for every local test/lint/build, do not wait for it to break.** Prefix
 the invocation rather than relying on the inherited environment:
 
@@ -204,6 +213,14 @@ env -u VIRTUAL_ENV BMK_PYTHON_CMD="$PWD/.venv/bin/python" \
 when a failure looks like genuine env corruption; recreating on every run is slow and rarely needed.
 Confirm which interpreter you got with `uv run python -c "import sys; print(sys.executable)"` (it should
 point at `./.venv`) before trusting a "missing module" or phantom-type failure.
+
+**`uv run <tool>` does not refuse a tool the project venv lacks: it runs the copy on PATH.** When
+the tool lives only in an extra or group the venv was synced without (pytest in a `dev` extra, a
+fresh worktree), another interpreter's copy runs and dies with `ModuleNotFoundError` for one of
+the PROJECT's runtime dependencies, which reads as a broken install. Check `ls .venv/bin/<tool>`;
+fix with `uv sync --extra dev` (or the project's group) and run `.venv/bin/python -m pytest`, or
+the bmk/make gate, which syncs the dev extra itself. Measured: `uv run pytest` failed on a
+project dependency while `uv run python -c 'import <dep>'` worked and `.venv/bin` held no pytest.
 
 **`.venv/` is local - never commit it.** uv's project venv is a per-machine artifact (absolute paths,
 platform binaries); ensure `.venv/` is gitignored and untrack it if it slipped in. Mechanics (and the
