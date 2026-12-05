@@ -51,7 +51,7 @@ Use the Read tool to load referenced files for full details.
 | Uncompiled regex finder (AST) | find_uncompiled_regex.py                             | Flag literal re calls; any re pattern with quadratic start |
 | Unbounded memory finder (AST) | find_unbounded_memory.py                             | Flag whole-file/DB/log reads that materialize large data   |
 | Performance claims extractor  | ../coding-performance-review/validate_perf_claims.py | Extract claims from a diff; YOU validate each by profiling |
-| Before/after comparator       | compare_performance.py                               | Git-based before/after test-suite timing comparison        |
+| Before/after comparator       | compare_performance.py                               | Interleaved HEAD~1 vs working tree suite timing + verdict  |
 
 ## Workflow
 
@@ -83,20 +83,19 @@ discovery steps and use the two checker tools directly:
   fast" style claim phrases from the diff's ADDED lines and prints each with its `path:line`.
   It does no profiling and reaches no verdict: YOU check each against a real profiled run and
   report the unproven or contradicted ones.
-- `compare_performance.py` - stash the working changes (untracked files too), time the test
-  suite on the previous commit, restore the branch and the changes, time again, and report
-  the delta. It times each arm once, one after the other, so one run is a single sample, not
-  evidence: repeat it until each arm has at least three runs, alternating, before quoting a
-  delta (the generic method's interleaving rule). Exit 2 means there is no valid comparison: a
-  suite run failed, there is no previous commit, git is missing, or a git step failed; never
-  quote its numbers then. If stderr says the repository was NOT restored, run the git commands it prints
-  first: they name the branch to check out and the sha of the stash holding your uncommitted
-  changes. When the BEFORE run created a file where the stash puts back one of your untracked
-  files, it re-applies nothing and names that file: move it out of the way before those
-  commands. If it says PART of your changes was re-applied, it prints no command to run: the
-  stash still holds all of them, and the rest is restored by hand.
-  Pass the repo's own invocation after `--` (`compare_performance.py -- -m "not local_only"`):
-  without it the script times `pytest tests/ -v`, which drops `src` doctests and runs every marker.
+- `compare_performance.py [--runs N] [--json] [-- PYTEST_ARGS]` - times the test suite on the
+  previous commit (BEFORE, in a temporary worktree) against the working tree as it is (AFTER),
+  N runs per arm (default 5, at least 3), alternating and rotating which arm goes first, and
+  judges them by the generic method's separation rule. It never touches your branch, index,
+  tree or stash. Exit 0: AFTER is separated FASTER; quote the medians and the change. Exit 1:
+  the verdict line says `noise` (the arms overlap: the change is NOT shown to be faster, so
+  report no speedup) or `slower` (report a regression). Exit 2: no valid comparison (a suite
+  failed in either arm, no parent commit, git missing, an arm would import its package from
+  outside its own tree, bad arguments); never quote its numbers then. An import refusal names
+  the package: an editable install outranks PYTHONPATH, so run it from an environment where the
+  package is not installed editable. Pass the repo's own invocation after `--`
+  (`compare_performance.py -- -m "not local_only"`): without it the script times
+  `pytest tests/ -v`, which drops `src` doctests and runs every marker.
 - **An "output byte-identical" claim is proven only across the output object's caller-visible
   settings.** List the parameters a caller can pass to it and hash the old and new output with
   each one flipped from its default (the full cross product when there are only a few); for a

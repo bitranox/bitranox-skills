@@ -1,48 +1,101 @@
 #!/usr/bin/env python3
-"""Before/after performance comparison using git history.
+"""Interleaved before/after test-suite timing, judged by the arm-separation rule.
 
-Stashes current changes (untracked files included), checks out the previous commit, times
-the test suite, restores the branch and the changes, then times it again, and reports the
-delta. The restore runs whatever happens in between - a failed checkout, a crash, Ctrl-C.
+BEFORE is the parent commit (HEAD~1), checked out in a temporary detached worktree; AFTER is
+the working tree as it is, uncommitted changes included. The suite runs N times per arm,
+alternating between the arms and rotating which one goes first each round, and the verdict
+says whether AFTER is separated from BEFORE by the generic coding-performance-review step 4
+rule. The user's branch, index, working tree and stash are never touched.
 
-Usage: python compare_performance.py [-- PYTEST_ARGS ...]
+Usage: python compare_performance.py [--runs N] [--json] [-- PYTEST_ARGS ...]
 
-Everything after ``--`` replaces the default test path and flags, so pass the repo's own
-invocation, for example ``-- -m "not local_only"``: naming no path keeps its ``testpaths`` and
-``addopts``, which a named ``tests/`` would drop (a repo with ``--doctest-modules`` loses its
-src doctests that way). Without ``--`` it times ``pytest tests/ -v``.
+  --runs N   runs per arm, at least 3, default 5 (from 5 the faster arm's single slowest run
+             is left out before the arms are compared)
+  --json     print one JSON envelope {ok, command, data, skipped} on stdout; on failure it
+             still prints one, with ok false and the error
+  -- ARGS    replaces the default test path and flags in both arms; pass the repo's own
+             invocation, for example ``-- -m "not local_only"``: naming no path keeps its
+             ``testpaths`` and ``addopts``, which a named ``tests/`` would drop. Without
+             ``--`` it times ``pytest tests/ -v``.
 
-Exit codes: 0 both suite runs passed and the delta is reported; 2 no comparison was
-possible - not a git repository, no commits, no parent commit, a git step failed, a suite
-run failed (a failing suite's timing measures nothing), git itself is missing, or the working
-tree could not be restored (stderr then names the branch or commit to check out again, the sha of the stash
-that holds the uncommitted changes, and the git commands that put both back). When the BEFORE
-run created a file where the stash restores an untracked file, the stash is not popped at all
-- git would write the tracked changes and then refuse - and stderr names that file first.
+Exit codes: 0 AFTER is separated FASTER than BEFORE; 1 it is not (the verdict line says noise
+or slower); 2 no valid comparison - not a git repository, no commits, no parent commit, git
+missing, the temporary worktree could not be made, a suite run failed in either arm (a failing
+suite's timing measures nothing), an arm would import its package from outside its own tree,
+or bad arguments.
 
-Cross-platform (Windows/macOS/Linux): pure standard library, invoked by the agent
-as `python compare_performance.py`, so it does not depend on bash (Claude Code
-falls back to PowerShell on Windows when Git Bash is absent). Timing uses a
-monotonic clock; tests run via `python -m pytest`.
+Cross-platform (Windows/macOS/Linux): pure standard library, invoked by the agent as
+`python compare_performance.py`, so it does not depend on bash. Timing uses a monotonic clock;
+tests run via `python -m pytest` with the interpreter running this script.
+
+Decisions:
+- The old state gets its own worktree instead of a stash and checkout of the user's tree. A
+  stash and checkout needed a restore after every run and a recovery report whenever the
+  restore failed (a suite that recreated an untracked file, a Ctrl-C); a worktree leaves the
+  user's tree alone, and cleaning up is one ``git worktree remove --force`` of the exact path
+  this run made (never ``prune``, which can drop other sessions' worktrees).
+  Pinned by test_leaves_branch_index_tree_stash_and_worktrees_as_found and
+  test_ctrl_c_during_a_before_run_removes_the_temporary_worktree.
+- Each arm must import its OWN code. Both arms get their tree's ``src`` (when present) and root
+  prepended to PYTHONPATH, and before any timing a probe in each arm resolves every top-level
+  package of that tree and refuses (exit 2) when one resolves outside it: an editable install
+  made by setuptools puts a finder on sys.meta_path that outranks PYTHONPATH, and the BEFORE
+  arm would then time the AFTER code and report a plausible tie. Pinned by
+  test_each_arm_imports_the_package_from_its_own_tree and
+  test_a_finder_that_points_the_before_arm_at_the_after_code_exits_2.
+- Rounds alternate the arms and rotate which goes first (BEFORE,AFTER then AFTER,BEFORE), so
+  neither the clock nor a warm-up ramp lands on one arm. Pinned by
+  test_rounds_alternate_and_rotate_which_arm_goes_first and
+  test_runs_interleave_and_rotate_and_before_runs_the_parent_commit.
+- The verdict is one-sided per direction with the generic step 4 rule (``separated``): faster
+  when AFTER without its slowest run (from 5 runs) beats every BEFORE run, slower in the mirror
+  case, else noise. ``separated`` copies ``assess()`` in profile_with_cache_template.py, which
+  is copied into user projects and so cannot be imported here; pinned by test_verdict and
+  test_the_separation_rule_matches_the_cache_template.
+- Exit 1 covers both noise and slower: the question the script answers is whether the change
+  made the suite faster, and the verdict line tells the two apart.
+- Rejected: one run per arm, the earlier design. A single all-BEFORE-then-all-AFTER pair is
+  confounded with the clock and has no spread to judge against.
 """
+import json
 import os
+import shutil
+import statistics
 import subprocess
 import sys
+import tempfile
 import time
 
-STASH_MESSAGE = "temp_for_perf_comparison"
+COMMAND = "compare_performance"
+DEFAULT_RUNS = 5
+MIN_RUNS = 3
+LEAVE_ONE_OUT_FROM = 5
+
+# Run inside each arm with that arm's interpreter, environment and cwd: where does each named
+# package import from? Printed as JSON, a None origin meaning it does not import at all.
+_IMPORT_PROBE = (
+    "import importlib.util, json, sys\n"
+    "out = {}\n"
+    "for name in sys.argv[1:]:\n"
+    "    try:\n"
+    "        spec = importlib.util.find_spec(name)\n"
+    "    except Exception:\n"
+    "        spec = None\n"
+    "    out[name] = spec.origin if spec is not None else None\n"
+    "print(json.dumps(out))\n"
+)
 
 
 class CompareError(Exception):
     """A step failed, so there is no valid before/after comparison."""
 
 
-def _git(*args):
+def _git(*args, cwd=None):
     # Decisions below read exit codes and refs, never git's messages; LC_ALL=C keeps a
     # localized git from changing anything that is printed or parsed.
     env = {**os.environ, "LC_ALL": "C"}
     try:
-        return subprocess.run(["git", *args], capture_output=True, text=True,
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", env=env, check=False)
     except OSError as exc:
         # git missing or not executable: no comparison is possible (exit 2), not a traceback.
@@ -55,14 +108,41 @@ def _rev(ref):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+def separated(fast, slow):
+    """True when every *fast* run beats the fastest *slow* run, from LEAVE_ONE_OUT_FROM runs
+    with the fast arm's single slowest run left out first.
+
+    Load only ever slows a run, so a stall can hide a real difference only through the fast
+    arm's slowest run; compared bare, one stalled run decides the verdict."""
+    ordered = sorted(fast)
+    slowest_counted = ordered[-2] if len(ordered) >= LEAVE_ONE_OUT_FROM else ordered[-1]
+    return slowest_counted < min(slow)
+
+
+def verdict(before, after):
+    """'faster' when AFTER is separated below BEFORE, 'slower' in the mirror case, else 'noise'."""
+    if separated(after, before):
+        return "faster"
+    if separated(before, after):
+        return "slower"
+    return "noise"
+
+
+def run_order(runs):
+    """The arm of each run: rounds alternate the arms and rotate which one goes first."""
+    order = []
+    for round_index in range(runs):
+        order += ["before", "after"] if round_index % 2 == 0 else ["after", "before"]
+    return order
+
+
 def _pytest_argv(extra=None):
     """Build the pytest argv, only naming a test dir when one exists.
 
     *extra* (the caller's ``-- ...`` arguments), when given, replaces the path and flags.
-    If neither ``tests/`` nor ``test/`` is present, omit the path so pytest
-    discovers tests itself (honouring any pyproject testpaths). The cache
-    provider is off so a run leaves no .pytest_cache behind to collide with the
-    untracked files the stash restores."""
+    If neither ``tests/`` nor ``test/`` is present, omit the path so pytest discovers tests
+    itself (honouring any pyproject testpaths). The cache provider is off so no run leaves a
+    .pytest_cache behind in either tree."""
     argv = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider"]
     if extra is not None:
         return argv + list(extra)
@@ -73,214 +153,162 @@ def _pytest_argv(extra=None):
     return argv
 
 
-def _time_pytest_ms(extra=None):
-    """Run the suite; return (elapsed milliseconds, pytest exit code)."""
-    # No bytecode writes: a __pycache__ created while the old commit is checked out would
-    # collide with the untracked __pycache__ the stash puts back.
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+class Arm:
+    """One side of the comparison: the tree its code comes from, where pytest runs, its env."""
+
+    def __init__(self, name, tree, prefix):
+        self.name = name
+        self.tree = tree
+        self.cwd = os.path.join(tree, prefix) if prefix else tree
+        paths = [p for p in (os.path.join(tree, "src"), tree) if os.path.isdir(p)]
+        inherited = os.environ.get("PYTHONPATH")
+        # No bytecode writes: neither tree should gain a __pycache__ from being timed.
+        self.env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
+                    "PYTHONPATH": os.pathsep.join(paths + ([inherited] if inherited else []))}
+
+    def packages(self):
+        """The top-level packages this tree provides: src/<pkg>, else <pkg> at its root."""
+        src = os.path.join(self.tree, "src")
+        base = src if os.path.isdir(src) else self.tree
+        names = []
+        for entry in sorted(os.listdir(base)):
+            if entry in ("tests", "test") or not entry.isidentifier():
+                continue
+            if os.path.isfile(os.path.join(base, entry, "__init__.py")):
+                names.append(entry)
+        return names
+
+
+def _inside(path, tree):
+    real_path, real_tree = os.path.realpath(path), os.path.realpath(tree)
+    try:
+        return os.path.commonpath([real_path, real_tree]) == real_tree
+    except ValueError:  # different drives on Windows
+        return False
+
+
+def _check_imports(arm):
+    """Refuse when a package of *arm*'s tree would import from somewhere else."""
+    names = arm.packages()
+    if not names:
+        return
+    probe = subprocess.run([sys.executable, "-c", _IMPORT_PROBE, *names], cwd=arm.cwd,
+                           env=arm.env, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", check=False)
+    if probe.returncode != 0:
+        raise CompareError(f"the import probe failed in the {arm.name.upper()} arm: "
+                           f"{probe.stderr.strip() or 'no message'}")
+    origins = json.loads(probe.stdout)
+    for name in names:
+        origin = origins.get(name)
+        if origin and not _inside(origin, arm.tree):
+            raise CompareError(
+                f"the {arm.name.upper()} arm would import '{name}' from {origin}, not from its "
+                f"own tree {arm.tree}, so it would time the wrong code. An editable install's "
+                "finder outranks PYTHONPATH; run this from an environment where the package is "
+                "not installed (or installed non-editable from neither tree).")
+
+
+def _time_pytest_ms(arm, extra=None):
+    """Run the suite in *arm*; return (elapsed milliseconds, pytest exit code)."""
+    cwd = os.getcwd()
+    try:
+        os.chdir(arm.cwd)  # _pytest_argv looks for tests/ relative to the cwd
+        argv = _pytest_argv(extra)
+    finally:
+        os.chdir(cwd)
     start = time.perf_counter()
-    rc = subprocess.run(_pytest_argv(extra), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        env=env, check=False).returncode
+    rc = subprocess.run(argv, cwd=arm.cwd, env=arm.env, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, check=False).returncode
     return int((time.perf_counter() - start) * 1000), rc
 
 
-def _current_ref():
-    """The branch HEAD is on, or its sha when HEAD is detached."""
-    branch = _git("symbolic-ref", "-q", "--short", "HEAD")
-    return branch.stdout.strip() if branch.returncode == 0 else _rev("HEAD")
+def _add_worktree(before_sha):
+    """A temporary detached worktree at *before_sha*; returns (its path, the dir holding it)."""
+    holder = tempfile.mkdtemp(prefix="compare-perf-")
+    path = os.path.join(holder, "before")
+    added = _git("worktree", "add", "--detach", "-q", path, before_sha)
+    if added.returncode != 0:
+        shutil.rmtree(holder, ignore_errors=True)
+        raise CompareError(f"git worktree add for the parent commit failed: {added.stderr.strip()}")
+    return path, holder
 
 
-def _stash_changes():
-    """Stash tracked AND untracked changes; return the new stash's sha, or None if clean.
-
-    Whether anything was stashed is decided by comparing refs/stash before and after, never
-    by git's "No local changes" text: that text is translated, and misreading it would pop
-    an unrelated stash the user already had."""
-    before = _rev("refs/stash")
-    pushed = _git("stash", "push", "-u", "-m", STASH_MESSAGE)
-    if pushed.returncode != 0:
-        raise CompareError(f"git stash push failed: {pushed.stderr.strip()}")
-    after = _rev("refs/stash")
-    return after if after and after != before else None
+def _remove_worktree(path, holder):
+    removed = _git("worktree", "remove", "--force", path)
+    if removed.returncode != 0:
+        print(f"WARNING: could not remove the temporary worktree {path} "
+              f"({removed.stderr.strip()}); remove it with: git worktree remove --force {path}",
+              file=sys.stderr)
+        return
+    shutil.rmtree(holder, ignore_errors=True)
 
 
-def _stash_entries():
-    return _git("stash", "list", "--format=%H").stdout.split()
+def _measure(arms, runs, extra):
+    """Run the interleaved rounds; return {arm name: [ms, ...]}."""
+    times = {"before": [], "after": []}
+    order = run_order(runs)
+    for index, name in enumerate(order, start=1):
+        arm = arms[name]
+        print(f"run {index}/{len(order)}: {name.upper()}", file=sys.stderr)
+        elapsed, rc = _time_pytest_ms(arm, extra)
+        if rc != 0:
+            raise CompareError(f"the test suite failed in the {name.upper()} arm (pytest exit "
+                               f"{rc}, run {index}); timings of a failing suite are not a "
+                               "comparison")
+        times[name].append(elapsed)
+    return times
 
 
-def _stash_untracked_paths(sha):
-    """Repository-relative paths of the untracked files stash *sha* holds (its third parent)."""
-    if _rev(f"{sha}^3") is None:
-        return []
-    listed = _git("ls-tree", "-r", "-z", "--name-only", f"{sha}^3")
-    return [path for path in listed.stdout.split("\0") if path]
-
-
-def _blocking_path(top, path):
-    """The working-tree path that stops git from writing *path*, or None.
-
-    That is *path* itself when anything exists there, or a parent that exists as something
-    other than a real directory (git cannot create the directory the file needs)."""
-    parts = path.split("/")
-    for depth in range(1, len(parts)):
-        parent = "/".join(parts[:depth])
-        full = os.path.join(top, *parts[:depth])
-        if os.path.islink(full) or (os.path.lexists(full) and not os.path.isdir(full)):
-            return parent
-    return path if os.path.lexists(os.path.join(top, *parts)) else None
-
-
-def _untracked_in_the_way(sha):
-    """Working-tree paths that block restoring the untracked files of stash *sha*.
-
-    git restores a stash's tracked changes BEFORE its untracked files, and refuses an untracked
-    file it cannot write only after the tracked part is written: popping over one of these
-    half-applies the stash and still keeps the entry."""
-    top = _git("rev-parse", "--show-toplevel").stdout.strip()
-    blocked = (_blocking_path(top, path) for path in _stash_untracked_paths(sha))
-    return sorted({path for path in blocked if path})
-
-
-def _worktree_state():
-    """Everything a stash pop can change: tracked content against HEAD and the file list."""
-    status = _git("status", "--porcelain=v1", "-z", "--untracked-files=all").stdout
-    return status, _git("diff", "HEAD", "--binary").stdout
-
-
-_PARTIAL = "git re-applied PART of your changes before it failed"
-
-
-def _pop_stash(sha):
-    """Re-apply and drop OUR stash entry (found by sha, whatever its position now).
-
-    Returns None on success, else (why the changes are not back, whether PART of them was
-    applied anyway). The known half-apply - an untracked file of the stash that exists again -
-    is refused before git touches anything; any other failure is judged by comparing the
-    working tree before and after the attempt, never by git's message."""
-    entries = _stash_entries()
-    if sha not in entries:
-        return f"stash {sha} is gone; nothing to re-apply", False
-    blockers = _untracked_in_the_way(sha)
-    if blockers:
-        return (f"the BEFORE test run created {len(blockers)} file(s) your stash also holds as "
-                f"untracked files ({', '.join(blockers)}), so nothing was re-applied"), False
-    ref = f"stash@{{{entries.index(sha)}}}"
-    before = _worktree_state()
-    for args in (("--index", ref), (ref,)):
-        if _git("stash", "pop", *args).returncode == 0:
-            return None
-        if _worktree_state() != before:
-            return _PARTIAL, True
-    return "could not re-apply your changes; nothing was re-applied", False
-
-
-def _first_line(text):
-    """git's first message line, without the colon that introduces its file list."""
-    line = next((line.strip() for line in text.splitlines() if line.strip()), "no message")
-    return line.rstrip(":")
-
-
-def _unrestored_report(ref, stash_sha, reason, *, on_ref, partial=False):
-    """The lines that tell the user where they are and exactly how to get back.
-
-    The stash is named by its sha, never stash@{n}: that position shifts the moment anything
-    else pushes or drops a stash, and a stale position would apply somebody else's work."""
-    lines = [f"the repository was NOT restored: {reason}."]
-    if not on_ref:
-        lines.append(f"HEAD is left DETACHED at {_rev('HEAD')}; you started on '{ref}'.")
-    stashed = bool(stash_sha) and stash_sha in _stash_entries()
-    if stashed and partial:
-        lines.append(f"ALL of your uncommitted changes are still in stash {stash_sha} "
-                     f"('{STASH_MESSAGE}'); the working tree holds only part of them, so applying "
-                     "the stash again would collide with that part.")
-        lines.append(f"to recover, compare git status with git stash show -p --include-untracked "
-                     f"{stash_sha}, finish the restore by hand, and drop the '{STASH_MESSAGE}' "
-                     "entry only once every change is back.")
-        return lines
-    if stashed:
-        lines.append(f"your uncommitted changes are safe in stash {stash_sha} ('{STASH_MESSAGE}').")
-    elif not stash_sha:
-        lines.append("you had no uncommitted changes, so nothing was stashed.")
-    blockers = _untracked_in_the_way(stash_sha) if stashed else []
-    if blockers:
-        lines.append("first move these files out of the way - the BEFORE test run made them, and "
-                     f"your own versions are in the stash: {', '.join(blockers)}")
-    lines.append("to recover, review what the BEFORE test run left behind (git status), then run:")
-    if not on_ref:
-        lines.append(f"  git checkout {ref}")
-    if stashed:
-        lines.append(f"  git stash apply --index {stash_sha}")
-        lines.append(f"(if --index refuses, apply without it; afterwards drop the '{STASH_MESSAGE}' "
-                     "entry that git stash list shows)")
-    return lines
-
-
-def _restore(ref, stash_sha):
-    """Put back the branch and the stashed changes; return the error report (empty = restored)."""
-    checkout = _git("checkout", "-q", ref, "--")
-    if checkout.returncode != 0:
-        reason = f"could not check out '{ref}' again (git: {_first_line(checkout.stderr)})"
-        return _unrestored_report(ref, stash_sha, reason, on_ref=False)
-    failure = _pop_stash(stash_sha) if stash_sha else None
-    if failure:
-        reason, partial = failure
-        return _unrestored_report(ref, stash_sha, reason, on_ref=True, partial=partial)
-    return []
-
-
-def _time_before(before_sha, extra=None):
-    """Check out *before_sha* and time the suite there; raises CompareError on failure."""
-    checkout = _git("checkout", "-q", before_sha, "--")
-    if checkout.returncode != 0:
-        raise CompareError(f"git checkout of the previous commit failed: {checkout.stderr.strip()}")
-    print("Running tests on BEFORE version...")
-    return _time_pytest_ms(extra)
-
-
-def _compare(extra=None):
-    """Run both timings; return (before ms, before rc, after ms, after rc)."""
+def _compare(runs, extra):
+    """Make the BEFORE worktree, check both arms' imports, run the rounds; return the result."""
     if _rev("HEAD^{commit}") is None:
         raise CompareError("Not a git repository, or no commits yet.")
     before_sha = _rev("HEAD~1^{commit}")
     if before_sha is None:
         raise CompareError("HEAD has no parent commit to compare against.")
-
-    start_ref = _current_ref()
-    stash_sha = _stash_changes()
-    problems = []
+    top = _git("rev-parse", "--show-toplevel").stdout.strip()
+    prefix = _git("rev-parse", "--show-prefix").stdout.strip()
+    path, holder = _add_worktree(before_sha)
     try:
-        before, before_rc = _time_before(before_sha, extra)
+        arms = {"before": Arm("before", path, prefix), "after": Arm("after", top, prefix)}
+        for arm in arms.values():
+            _check_imports(arm)
+        times = _measure(arms, runs, extra)
     finally:
-        problems = _restore(start_ref, stash_sha)
-        for problem in problems:
-            print(f"ERROR: {problem}", file=sys.stderr)
-    if problems:
-        raise CompareError("the working tree was not fully restored (see above)")
-
-    print("Running tests on AFTER version...")
-    after, after_rc = _time_pytest_ms(extra)
-    return before, before_rc, after, after_rc
+        _remove_worktree(path, holder)
+    return _result(before_sha, runs, times)
 
 
-def _report(before, before_rc, after, after_rc):
-    print(f"Before: {before}ms")
-    print(f"After: {after}ms")
-    if before_rc or after_rc:
-        print(f"ERROR: the test suite failed (BEFORE: pytest exit {before_rc}, AFTER: pytest "
-              f"exit {after_rc}); timings of a failing suite are not a comparison.")
-        return 2
-    if before <= 0:
-        print("Could not measure performance")
-        return 2
-    improvement = (before - after) * 100 // before
-    print(f"Improvement: {improvement}%")
-    if improvement < 5:
-        print("WARNING: performance improvement under 5%; may not be significant")
-    return 0
+def _result(before_sha, runs, times):
+    before, after = times["before"], times["after"]
+    median_before, median_after = statistics.median(before), statistics.median(after)
+    if median_before <= 0:
+        raise CompareError("could not measure performance: the BEFORE median is 0 ms")
+    return {"before_sha": before_sha, "runs": runs, "before_ms": before, "after_ms": after,
+            "median_before_ms": median_before, "median_after_ms": median_after,
+            "change_percent": round((median_after - median_before) / median_before * 100, 1),
+            "verdict": verdict(before, after)}
+
+
+_EXPLAIN = {
+    "faster": "AFTER is separated from BEFORE: the speedup is above the run-to-run spread.",
+    "slower": "AFTER is separated from BEFORE in the wrong direction: the change made it slower.",
+    "noise": ("the arms overlap: the difference is within the run-to-run spread, so it is no "
+              "evidence either way. More runs (--runs) can separate a small real effect."),
+}
+
+
+def _report(result):
+    print(f"BEFORE ({result['before_sha'][:12]}) runs ms: {result['before_ms']}")
+    print(f"AFTER (working tree) runs ms: {result['after_ms']}")
+    print(f"Median BEFORE {result['median_before_ms']} ms, AFTER {result['median_after_ms']} ms, "
+          f"change {result['change_percent']:+}%")
+    print(f"Verdict: {result['verdict']} - {_EXPLAIN[result['verdict']]}")
 
 
 def _utf8_output():
-    # Branch names and git's stderr can be non-ASCII, which a cp1252 console cannot encode.
+    # Paths and git's stderr can be non-ASCII, which a cp1252 console cannot encode.
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is None:
@@ -292,21 +320,59 @@ def _utf8_output():
 
 
 def _parse_args(argv):
-    """The pytest arguments after ``--``; ``None`` when no ``--`` was given."""
-    if not argv:
-        return None
-    if argv[0] != "--":
-        raise CompareError(f"unexpected argument {argv[0]!r}; pass pytest arguments after --")
-    return argv[1:]
+    """Return (runs, json wanted, pytest args or None, help wanted)."""
+    runs, as_json, extra = DEFAULT_RUNS, False, None
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
+        if arg == "--":
+            extra = args
+            break
+        if arg in ("-h", "--help"):
+            return runs, as_json, extra, True
+        if arg == "--json":
+            as_json = True
+            continue
+        if arg == "--runs" or arg.startswith("--runs="):
+            value = arg.split("=", 1)[1] if "=" in arg else (args.pop(0) if args else "")
+            if not value.isascii() or not value.isdigit() or int(value) < MIN_RUNS:
+                raise CompareError(f"--runs needs a whole number of at least {MIN_RUNS}, "
+                                   f"got {value!r}")
+            runs = int(value)
+            continue
+        raise CompareError(f"unexpected argument {arg!r}; pass pytest arguments after --")
+    return runs, as_json, extra, False
+
+
+def _envelope(ok, data=None, error=None):
+    doc = {"ok": ok, "command": COMMAND, "data": data, "skipped": []}
+    if error is not None:
+        doc["error"] = error
+    return json.dumps(doc)
 
 
 def main(argv=()):
     _utf8_output()
+    as_json = "--json" in argv
     try:
-        return _report(*_compare(_parse_args(list(argv))))
+        runs, as_json, extra, wants_help = _parse_args(argv)
+        if wants_help:
+            print(__doc__)
+            return 0
+        result = _compare(runs, extra)
     except CompareError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
+        if as_json:
+            print(_envelope(False, error=str(exc)))
         return 2
+    except KeyboardInterrupt:
+        print("interrupted; the temporary worktree was removed", file=sys.stderr)
+        return 130
+    if as_json:
+        print(_envelope(True, data=result))
+    else:
+        _report(result)
+    return 0 if result["verdict"] == "faster" else 1
 
 
 if __name__ == "__main__":

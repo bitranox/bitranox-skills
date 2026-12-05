@@ -29,6 +29,22 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.39.0]
+
+### Changed
+
+- `coding-python-performance-review`: `compare_performance.py` now reaches a verdict instead of
+  printing one delta. It times the suite N times per arm (`--runs N`, default 5, at least 3),
+  alternating the arms and rotating which one goes first each round, and judges them by the
+  generic step 4 separation rule (from 5 runs the faster arm's slowest run is left out). Exit 0
+  means AFTER is separated faster, 1 means `noise` or `slower` (the verdict line says which), 2
+  means no valid comparison. `--json` prints an `{ok, command, data, skipped}` envelope on
+  success and on failure. The previous commit now runs in a temporary detached worktree, so the
+  script no longer stashes or checks out the user's tree and the restore and recovery paths are
+  gone. Before timing, each arm checks that its own packages import from its own tree and exits 2
+  naming the package otherwise: an editable install outranks PYTHONPATH and would make the BEFORE
+  arm time the AFTER code.
+
 ## [11.38.0]
 
 ### Added
