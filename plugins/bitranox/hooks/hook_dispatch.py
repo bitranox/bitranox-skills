@@ -140,6 +140,9 @@ The resident runner (tests/test_hook_dispatch_resident.py pins each entry below)
   ::test_an_unchanged_hooks_dir_reports_no_change,
   ::test_an_unreadable_hooks_dir_keeps_the_loaded_scripts_and_says_so
   and ::test_peak_memory_levels_off_over_50_reloads.
+- Each run restores sys.path, as a fresh process starts with its own: a script that puts the
+  hooks dir on sys.path at its top level (repo-gate-hook.py does) would otherwise add one entry
+  per reload to a long-lived process. Pinned by ::test_sys_path_is_unchanged_after_50_reloads.
 - Scripts run serially under one lock, as in `run_script`: they share the swapped process state.
   Pinned by ::test_two_threads_never_run_scripts_at_the_same_time.
 - `dispatch_event` is the stream-free entry both `main()` and a server call. Pinned by
@@ -244,9 +247,10 @@ class _Stream:
 
 @contextlib.contextmanager
 def _isolated(script: Path, payload: bytes) -> Iterator[tuple[_Stream, _Stream]]:
-    """Give the script fresh std streams and argv; restore them, the cwd and the env afterwards."""
+    """Give the script fresh std streams and argv; restore them, sys.path, the cwd and the env afterwards."""
     saved_streams = (sys.stdin, sys.stdout, sys.stderr)
     saved_argv, saved_cwd, saved_env = list(sys.argv), os.getcwd(), dict(os.environ)
+    saved_path = list(sys.path)
     out, err = _Stream.over(), _Stream.over()
     sys.stdin, sys.stdout, sys.stderr = _Stream.over(payload).text, out.text, err.text
     sys.argv = [str(script)]
@@ -255,6 +259,7 @@ def _isolated(script: Path, payload: bytes) -> Iterator[tuple[_Stream, _Stream]]
     finally:
         sys.stdin, sys.stdout, sys.stderr = saved_streams
         sys.argv = saved_argv
+        sys.path[:] = saved_path
         with contextlib.suppress(OSError):
             os.chdir(saved_cwd)
         if os.environ != saved_env:

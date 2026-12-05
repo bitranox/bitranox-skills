@@ -72,6 +72,8 @@ for step in plan:
         out.append(None)
     elif op == "rss":
         out.append(peak_rss())
+    elif op == "syspath":
+        out.append(list(sys.path))
     elif op == "main":
         out.append({"main_kept": sys.modules["__main__"] is main_before,
                     "dispatcher_kept": sys.modules.get("hook_dispatch") is D})
@@ -376,6 +378,25 @@ def test_peak_memory_levels_off_over_50_reloads(tmp_path):
     assert len(events) == 50 and all(r["changed"] for r in events)
     at_25, at_50 = (r for r in results if isinstance(r, int))
     assert at_50 <= at_25 * 1.10, (at_25, at_50)
+
+
+def test_sys_path_is_unchanged_after_50_reloads(tmp_path):
+    """A script that puts the hooks dir on sys.path at its top level does so once per load; the
+    runner hands every script the sys.path it found, so a long-lived process does not grow it."""
+    hooks = _hooks_copy(tmp_path)
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    home = tmp_path / "home"
+    event = _payload("Bash", {"command": "ls -la", "description": "list"}, home, cwd, "toolu_path")
+    plan = [{"op": "preload"}, {"op": "event", "payload": event}, {"op": "syspath"}]
+    for _ in range(50):
+        plan += [{"op": "touch", "file": "shell_text.py", "by_ns": 10**6}, {"op": "event", "payload": event}]
+    plan.append({"op": "syspath"})
+    results = _drive(hooks, plan, _env(home, cwd), cwd, tmp_path)
+    events = [r for r in results if isinstance(r, dict)]
+    assert len(events) == 51 and all(r["changed"] for r in events[1:])
+    before, after = (r for r in results if isinstance(r, list))
+    assert after == before
 
 
 # --- serial execution and the dispatch entry ----------------------------------------------------
