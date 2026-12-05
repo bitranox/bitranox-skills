@@ -206,3 +206,128 @@ in which no matched tool runs while the server is broken.
   guard it carries, and the user sees nothing.
 - Measured only on PreToolUse, Bash calls, haiku in `-p` mode. Other events and an interactive
   session were not run.
+
+## Premises for [87]
+
+Task 0 of the [87] plan, measured on 2026-12-05 with Claude Code 2.1.337 on the Linux dev
+container and the Windows dev VM. A throwaway plugin carried a probe stdio server (stdlib, one
+tool `pretooluse`, every request served on its own thread) and, in the same `PreToolUse` group, a
+command hook that logged its own process context. Sessions ran as
+`claude -p --setting-sources project --model haiku --plugin-dir <dir> --debug-file <log>`; the
+interactive and `/clear` case ran in tmux. Instruments: the server's own log (pid, cwd,
+environment and `uname -s` at start, raw arguments and monotonic timestamps per call), the
+command hook's log, the debug log, the transcript, and a process listing 5 s after the session.
+
+The Windows account hit its weekly usage limit at the first model call, so every Windows item
+that needs a tool call is UNMEASURED. Server start needs no model call: those items were
+measured in `-p --input-format stream-json` sessions that held stdin open for 12 s and sent no
+prompt. `M` = MEASURED, `U(...)` = UNMEASURED with the reason. U(limit): usage limit on the VM.
+Instruments: srv = the probe server's own log, hook = the command hook's log, dbg = the
+`--debug-file` log, where = `where bash` in the launching environment, transcr = the session
+transcript, cache = Claude Code's per-server MCP log files, tmux = the interactive session's pane,
+ps = a process listing.
+
+| #  | Premise                              | Linux         | Windows               | Instrument   |
+|----|--------------------------------------|---------------|-----------------------|--------------|
+| 1  | `${CLAUDE_PLUGIN_ROOT}` in .mcp.json | M: yes, all   | M: yes, all three     | srv, dbg     |
+| 2  | `bash` + run-python.sh starts it     | M: yes        | M: NO, bash not found | srv, dbg     |
+| 3  | Server env and cwd vs cmd hook       | M: same       | M: srv; hook U(limit) | srv, hook    |
+| 4  | Server dead before first call        | M: restarted  | U(limit)              | srv, dbg     |
+| 5  | Which bash runs the server           | M: /usr/bin   | M: none; WSL absent   | srv, where   |
+| 6  | User variables reach it              | M: yes, all   | M: srv; hook U(limit) | srv, hook    |
+| 7  | `${...}` substitution, `${cwd}` text | M: see 7      | U(limit)              | srv, transcr |
+| 8  | Subagent, Workflow, /clear, tty      | M: all denied | U(limit)              | srv, tmux    |
+| 9  | Two tools/call in flight             | M: yes, three | U(limit)              | srv times    |
+| 10 | Record of an mcp_tool failure        | M: see 10     | U(limit)              | transcript   |
+| 11 | stderr, tool list, strict config     | M: see 11     | M: see 11             | dbg, cache   |
+| 12 | Server processes left after          | M: none       | M: none               | ps list      |
+
+Details, one per item:
+
+1. Linux and Windows: the server's `argv` held the expanded script path, an `env` value
+   `x-${CLAUDE_PLUGIN_ROOT}-y` arrived expanded, and a server whose `command` was
+   `${CLAUDE_PLUGIN_ROOT}/hooks/<script>` started on Linux; on Windows the `command` case was read
+   from the shell's error, which quoted the expanded path. On Windows the substituted value uses
+   forward slashes (`C:/Users/...`), while the `CLAUDE_PLUGIN_ROOT` variable the server inherits
+   uses backslashes.
+2. Linux: started, `/usr/bin/bash`. Windows: NOT started. Claude Code runs the stdio `command`
+   through `cmd.exe` with its own `PATH`; the debug log read `Der Befehl "bash" ist entweder falsch
+   geschrieben oder konnte nicht gefunden werden.` (cmd.exe: command not found), then
+   `Connection failed (CONNECTION_CLOSED)`. Git for Windows puts only `Git\cmd` on `PATH`, which
+   holds no `bash.exe`, and `where bash` in the launching environment found nothing. Command hooks
+   are unaffected because Claude Code runs them through the Git Bash it locates itself. The same
+   `run-python.sh` started the server when `command` was the full path of Git's `bin\bash.exe`
+   (connected in 537 ms): the launcher works, the bare name does not resolve.
+3. Both sides of the Linux session saw the same `CLAUDE_PROJECT_DIR` (the session cwd),
+   `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `CLAUDE_CODE_SESSION_ID` (equal to the event's
+   `session_id`), `CLAUDE_CODE_ENTRYPOINT=sdk-cli` and `CLAUDECODE=1`; `CLAUDE_CONFIG_DIR` was
+   unset on both, because the session was launched without it (a user-set value was not tried: it
+   would move the account's config file). The server's cwd at start is the session cwd on both
+   OSes, the same directory the command hook runs in. Through Git Bash the server also inherits
+   `MSYSTEM=UCRT64` and Git's `usr\bin` on `PATH`; started without bash it does not.
+4. Linux: a server that exited 0.2 s after answering `tools/list`, before any call, was started
+   again by the first `mcp_tool` call (new pid, start logged 0.9 s after the exit) and that call
+   was checked. No WARN; nothing passed unchecked. The WARN line
+   `mcp_tool hook skipped - MCP server '<name>' not connected` appears only when the server cannot
+   connect at all (item 10).
+5. Linux: `$BASH=/usr/bin/bash`, `OSTYPE=linux-gnu`, `uname -s` Linux, `sys.platform` linux.
+   Windows with Git's bash given by full path: `$BASH=/usr/bin/bash` (Git's `usr\bin\bash.exe`,
+   started by `bin\bash.exe`), `OSTYPE=cygwin`, `uname -s` `MINGW64_NT-10.0-26200`, `sys.platform`
+   win32. WSL is not installed on the dev VM (`System32\bash.exe` absent, only the `wsl.exe` stub),
+   and nothing was installed to test it. On its `PATH`, `C:\WINDOWS\system32` is the third entry
+   and `Git\cmd` comes much later, with Git's `bin` absent, so on a host with WSL a bare `bash`
+   would reach `System32\bash.exe` first. That last step is inferred from the order, not run.
+6. `BITRANOX_PROBE=1`, `VIRTUAL_ENV`, `BITRANOX_HOOKS_OFF=1` and `BITRANOX_SKILL_WRITER=1`, set in
+   the launching environment, reached the server unchanged on both OSes and the command hook on
+   Linux.
+7. Main session: `${tool_use_id}` was the real id; `${agent_id}`, `${agent_type}` and a field that
+   does not exist (`${no_such_field}`) all became `""`, never the literal text. In a subagent:
+   the agent's id and `general-purpose`; in a Workflow agent: `workflow-subagent`. A command
+   containing the literal text `${cwd}` and `${tool_use_id}` reached the server byte-identical to
+   the transcript's `tool_use` input through both `${tool_input.command}` and `${tool_input}`
+   (no second substitution pass), and `${tool_input}` equalled the compact JSON of that input.
+   The command hook's stdin event in the main session has NO `agent_id`/`agent_type` keys (the
+   mcp_tool side has `""`), and it carries two keys the plan's `input` list does not pass:
+   `prompt_id` and `effort` (an object, `{"level": "medium"}`). No hook script reads either today.
+8. Linux, all denied by the same server pid as the main session: a subagent's `find /`, a
+   Workflow agent's `find /`, and in an interactive session the same `find /` before and after
+   `/clear`. `/clear` changed `session_id`; the server was not restarted.
+9. Linux: three background subagents each ran one Bash call. The server received request 3
+   0.41 s and request 4 0.83 s after request 2 while each answer took 3 s, so three calls were in
+   flight at once. One session's subagents do call the server concurrently.
+10. Server cannot start: per Bash call a `hook_non_blocking_error` attachment
+    `{"hookName": "PreToolUse:Bash", "toolUseID": "<id>", "hookEvent": "PreToolUse",
+    "stderr": "MCP server '<server>' not connected", "stdout": "", "exitCode": 1}`, plus
+    `failedMcpServers` with `errorCode: "CONNECTION_CLOSED"` in a `deferred_tools_delta`
+    attachment. Server killed mid-call: the same attachment type with `"stderr": "Connection
+    closed"`; it does NOT name the server, and the attachment has no `command` field. A success
+    is a `hook_success` attachment with `"command": "<server>/pretooluse"`. Both failures let the
+    call run.
+11. Server stderr: every line goes to the debug log as
+    `MCP server "<server>" Server stderr: ...` at ERROR level, and, with or without `--debug`, to
+    `claude-cli-nodejs/<cwd slug>/mcp-logs-plugin-<plugin>-<server>/<timestamp>.jsonl` as
+    `{"error": "Server stderr: ...", "timestamp", "sessionId", "cwd"}` (Linux under `~/.cache`,
+    Windows under `%LOCALAPPDATA%\...\Cache`). The tool shows in the model's tool list as
+    `mcp__plugin_<plugin>_<server>__pretooluse` (Linux init event; Windows U(limit): a session that
+    sends no prompt prints no init event). `--strict-mcp-config` keeps the
+    plugin's server from starting on both OSes while its hooks still load: each call then logs
+    the not-connected WARN and runs unchecked.
+12. Linux and Windows: no probe server process 5 s after the session ended. Claude Code ends a
+    server with SIGINT (Linux debug log). On Windows one server through Git Bash is three
+    processes (`bin\bash.exe`, `usr\bin\bash.exe`, `python.exe`). Only clean session ends were
+    tried; a killed `claude` process was not.
+
+Not in the plan's list, seen along the way: Claude Code sends a `server/discover` request
+before `initialize`; a server that answers it with JSON-RPC error -32601 connects normally.
+
+### What this changes for [87]
+
+- STOP: premise 2 fails on Windows. `command: "bash"` does not start the server on a default
+  Git for Windows install, and on a host with WSL the bare name would most likely reach WSL's
+  bash. The launch command needs another design (the user's decision).
+- Premise 6 and the subagent half of 8 hold on Linux; on Windows they are unmeasured, not failed.
+- The heartbeat checker cannot rely on the failure attachment naming the server: the mid-call
+  failure says only `Connection closed`, with no server name, beside any command hook's errors in
+  the same group.
+- The rebuilt event differs from the stdin event: `prompt_id` and `effort` are missing unless
+  they join the `input` list, and `effort` is an object.
