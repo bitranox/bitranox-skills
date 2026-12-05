@@ -50,6 +50,15 @@ script's own answer:
 
 BITRANOX_DISPATCH_REPORT=1 prints the per-script results as JSON instead (equivalence tests).
 
+`dispatch_event(payload, runner=...)` answers one event without touching the process streams;
+`main()` runs it with `run_script`, the per-event path above. A long-lived process passes
+`ResidentRunner().run` instead: it loads each script's top level once, as module
+`_bitranox_hook_<stem>`, and runs only the script's final `if __name__ == "__main__":` block per
+event, in that module's namespace and under the same isolation. `refresh()` before an event
+compares the hooks directory listing (name and mtime of every *.py) and, when it changed, drops
+every loaded script and every module whose file is in the hooks directory, so the next event loads
+the edited code. `run_script` stays the default and the parity oracle.
+
 Decisions:
 - One registration per event, its matcher the union of the names its scripts were registered
   under, and each script's own names in `--when`. A Bash call used to start five PreToolUse
@@ -100,29 +109,78 @@ Decisions:
 - The scripts run one after another, not in threads: they share sys.stdin/stdout, cwd and env,
   which this module swaps per script. Measured: the 41 Bash scripts take 112 ms in-process on
   Linux and 951 ms on the Windows VM, far below what the separate processes cost.
+
+The resident runner (tests/test_hook_dispatch_resident.py pins each entry below):
+- A script's module is `_bitranox_hook_<stem>`, never its plain stem: the hook
+  `sibling-ledger.py` and the helper `sibling_ledger.py` would otherwise compete for one
+  `sys.modules` slot. Pinned by
+  ::test_the_hook_sibling_ledger_and_the_helper_sibling_ledger_are_both_importable.
+- Only the final `if __name__ == "__main__":` block runs per event; the top level runs once. A
+  script whose last statement is not that guard (or has an `else`), that reads `__name__` or names
+  `__main__` anywhere else, or whose top level writes output, runs through `run_script` on every
+  event instead, so its answer never depends on the split. Pinned by
+  ::test_the_top_level_runs_once_and_the_guard_block_on_every_event,
+  ::test_a_script_the_runner_cannot_split_runs_the_process_path_every_event and the parity test
+  ::test_every_pretooluse_script_answers_as_the_process_path_twice_over_in_another_order.
+  Both halves compile with the script's own `__future__` flags only, never this module's.
+- The module is in `sys.modules` before its top level runs: a dataclass looks its own module up
+  there while the class body is built. Pinned by
+  ::test_a_future_annotations_dataclass_in_a_hook_module_runs.
+- A top level that fails (an exception or a SystemExit) is not retried per event: its exit code
+  and output are replayed until the hooks directory changes, the way a process would fail on every
+  event. Its importers are each named on their own; the other scripts still answer. Pinned by
+  ::test_a_broken_helper_fails_only_its_importers_each_named_and_they_recover_after_the_fix.
+- Reload is by fingerprint: one scandir of the hooks directory per event. A change evicts every
+  loaded script and every module whose `__file__` is in the hooks directory, except the stems in
+  RESIDENT_KEEP (this module and the server) and the running `__main__`'s own stem; when one of
+  those changed, `refresh()` reports `restart`, since only a new process loads them. A listing
+  that fails keeps what is loaded and reports the error. Pinned by
+  ::test_editing_a_real_helper_in_a_copy_of_the_hooks_dir_changes_the_next_answer,
+  ::test_a_change_to_the_dispatcher_keeps_main_and_the_dispatcher_and_asks_for_a_restart,
+  ::test_an_unchanged_hooks_dir_reports_no_change,
+  ::test_an_unreadable_hooks_dir_keeps_the_loaded_scripts_and_says_so
+  and ::test_peak_memory_levels_off_over_50_reloads.
+- Scripts run serially under one lock, as in `run_script`: they share the swapped process state.
+  Pinned by ::test_two_threads_never_run_scripts_at_the_same_time.
+- `dispatch_event` is the stream-free entry both `main()` and a server call. Pinned by
+  ::test_dispatch_event_is_public_and_main_answers_through_it and
+  ::test_dispatch_event_without_argv_runs_the_events_list_from_dispatch_json.
 """
 
 from __future__ import annotations
 
+import __future__
+import ast
 import contextlib
+import importlib
 import importlib.machinery
 import io
 import json
 import os
 import re
 import sys
+import threading
 import time
 import traceback
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import CodeType, ModuleType
 from typing import Final
 
-__all__ = ["DISPATCH_LIST", "Answer", "HookRun", "listed_scripts", "main", "merge_runs", "run_script", "when_matches"]
+__all__ = ["DISPATCH_LIST", "HOOK_MODULE_PREFIX", "RESIDENT_KEEP", "Answer", "HookRun", "RefreshResult",
+           "ResidentRunner", "Runner", "dispatch_event", "listed_scripts", "main", "merge_runs", "run_script",
+           "when_matches"]
 
 BLOCK_RC: Final = 2
 _HERE: Final = Path(__file__).resolve().parent
+# A script the resident runner loads is this module in sys.modules: never `__main__`, so its
+# `main()` does not start on load, and prefixed, so `sibling-ledger.py` cannot take the name of
+# the helper `sibling_ledger` it imports.
+HOOK_MODULE_PREFIX: Final = "_bitranox_hook_"
+# The modules a fingerprint change never evicts: the process that hosts the runner. A change to
+# one of them is reported as a restart, since only a new process runs their new code.
+RESIDENT_KEEP: Final = frozenset({"hook_dispatch", "hook_server"})
 # Events whose plain (non-JSON) stdout Claude Code adds to the model's context.
 _PLAIN_STDOUT_IS_CONTEXT: Final = frozenset({"SessionStart", "UserPromptSubmit"})
 # Events that block through a top-level `decision: "block"` plus `reason`.
@@ -260,6 +318,263 @@ def run_script(script: Path, payload: bytes) -> HookRun:
             rc = 1
         stdout, stderr = out.value(), err.value()
     return HookRun(script.name, rc, stdout, stderr, time.perf_counter() - start)
+
+
+Runner = Callable[[Path, bytes], HookRun]
+
+
+@dataclass(frozen=True, slots=True)
+class RefreshResult:
+    """What one fingerprint check of the hooks dir found.
+
+    changed: a *.py file was added, removed or touched; every cached script and helper was dropped.
+    restart: one of the changed files is a module the runner never evicts (the dispatcher, the
+        server, the running __main__), so only a new process runs its new code.
+    error: the directory could not be listed; the cached modules stay in use.
+    """
+
+    changed: bool
+    restart: bool
+    error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Loaded:
+    """A script whose top level ran once: its module and its compiled guard-block body."""
+
+    module: ModuleType
+    guard: CodeType
+
+
+@dataclass(frozen=True, slots=True)
+class _Replay:
+    """A script whose top level failed: answered as that failure until the next change."""
+
+    rc: int
+    stdout: str
+    stderr: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PerEvent:
+    """A script the runner cannot split into a top level and a guard: run_script every event."""
+
+
+_PER_EVENT: Final = _PerEvent()
+
+
+@dataclass(frozen=True, slots=True)
+class _Split:
+    top: CodeType
+    guard: CodeType
+
+
+def _is_main_guard(node: ast.stmt) -> bool:
+    """`if __name__ == "__main__":` with no else."""
+    if not isinstance(node, ast.If) or node.orelse or not isinstance(node.test, ast.Compare):
+        return False
+    test = node.test
+    return (isinstance(test.left, ast.Name) and test.left.id == "__name__" and len(test.ops) == 1
+            and isinstance(test.ops[0], ast.Eq) and len(test.comparators) == 1
+            and isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value == "__main__")
+
+
+def _names_main(nodes: Sequence[ast.stmt]) -> bool:
+    """Whether any of these statements reads `__name__` or names `__main__`, which differ here."""
+    for node in (n for stmt in nodes for n in ast.walk(stmt)):
+        if isinstance(node, ast.Name) and node.id in ("__name__", "__main__"):
+            return True
+        if isinstance(node, ast.alias) and node.name == "__main__":
+            return True
+        if isinstance(node, ast.Constant) and node.value == "__main__":
+            return True
+    return False
+
+
+def _future_flags(tree: ast.Module) -> int:
+    """The compiler flags of the script's own `from __future__ import ...` lines."""
+    flags = 0
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+            for alias in node.names:
+                feature = getattr(__future__, alias.name, None)
+                flags |= getattr(feature, "compiler_flag", 0)
+    return flags
+
+
+def _split(script: Path) -> _Split | None:
+    """The script's top level and its guard-block body, compiled apart; None when it has no such shape.
+
+    The shape is a last statement `if __name__ == "__main__":` and no other read of `__name__` or
+    `__main__`, so running the top level under another module name changes nothing it can see.
+
+    Raises:
+        OSError: the script cannot be read.
+        SyntaxError, ValueError: it does not compile.
+    """
+    tree = ast.parse(script.read_bytes(), filename=str(script))
+    guard = tree.body[-1] if tree.body else None
+    if not isinstance(guard, ast.If) or not _is_main_guard(guard):
+        return None
+    if _names_main(tree.body[:-1]) or _names_main(guard.body):
+        return None
+    flags = _future_flags(tree)
+    # dont_inherit: this module's own `from __future__ import annotations` must not reach the script.
+    top = compile(ast.Module(body=tree.body[:-1], type_ignores=[]), str(script), "exec",
+                  flags=flags, dont_inherit=True)
+    body = compile(ast.Module(body=guard.body, type_ignores=[]), str(script), "exec",
+                   flags=flags, dont_inherit=True)
+    return _Split(top, body)
+
+
+def _outcome(code: CodeType, namespace: dict[str, object], err: io.TextIOWrapper) -> int | None:
+    """Run ``code`` the way a process ends: None when it ran through, else its exit code."""
+    try:
+        exec(code, namespace)  # noqa: S102 - running a hook script is this module's job
+    except SystemExit as exc:
+        return _exit_code(exc.code, err)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:  # noqa: BLE001 - a crashing script is its own failure, as in a process
+        traceback.print_exc(file=err)
+        return 1
+    return None
+
+
+def _fingerprint(directory: Path) -> frozenset[tuple[str, int]]:
+    """Name and mtime of every *.py file in ``directory``, from one listing.
+
+    Raises:
+        OSError: the directory or an entry in it cannot be read.
+    """
+    with os.scandir(directory) as entries:
+        return frozenset((e.name, e.stat().st_mtime_ns) for e in entries
+                         if e.name.endswith(".py") and e.is_file())
+
+
+def _dir_spellings(directory: Path) -> frozenset[str]:
+    """The forms a module's `__file__` directory takes when it lies in ``directory``."""
+    return frozenset(os.path.normcase(p) for p in (os.path.abspath(directory), os.path.realpath(directory)))
+
+
+class ResidentRunner:
+    """Run hook scripts in a long-lived process: each script's top level once, its guard per event.
+
+    `run` has the signature and the answers of `run_script`. A script is loaded on first use (or by
+    `preload`) as module HOOK_MODULE_PREFIX + <stem>, registered in sys.modules before its top
+    level runs; per event only the body of its `if __name__ == "__main__":` block runs, in the
+    module's namespace, inside the same isolation run_script uses. A script of any other shape, or
+    one whose top level writes output, runs through run_script every event. A top level that fails
+    is answered as that failure until the next change. Call `refresh` once per event before
+    dispatching it: when a *.py file in the hooks dir changed, it drops every cached script and
+    every module loaded from that dir except `keep` and __main__. One lock serialises every
+    method: the scripts share the process's std streams, argv, cwd and environment, which a run
+    swaps.
+    """
+
+    def __init__(self, hooks_dir: Path = _HERE, keep: frozenset[str] = RESIDENT_KEEP) -> None:
+        self.hooks_dir = hooks_dir
+        self._keep = keep
+        self._dirs = _dir_spellings(hooks_dir)
+        self._lock = threading.Lock()
+        self._entries: dict[Path, _Loaded | _Replay | _PerEvent] = {}
+        self._fingerprint: frozenset[tuple[str, int]] | None
+        try:
+            self._fingerprint = _fingerprint(hooks_dir)
+        except OSError:
+            self._fingerprint = None
+
+    def refresh(self) -> RefreshResult:
+        """Drop every cached script and hooks-dir module when a *.py file there changed."""
+        with self._lock:
+            try:
+                current = _fingerprint(self.hooks_dir)
+            except OSError as exc:
+                return RefreshResult(changed=False, restart=False, error=f"cannot list {self.hooks_dir}: {exc}")
+            if current == self._fingerprint:
+                return RefreshResult(changed=False, restart=False)
+            previous, self._fingerprint = self._fingerprint or frozenset(), current
+            kept = self._kept_stems()
+            touched = {Path(name).stem for name, _ in previous ^ current}
+            self._evict(kept)
+            importlib.invalidate_caches()
+            return RefreshResult(changed=True, restart=bool(touched & kept))
+
+    def preload(self, scripts: Iterable[Path]) -> None:
+        """Load each script now, so its top level does not run inside the first event."""
+        for script in scripts:
+            with self._lock:
+                self._entry(script)
+
+    def run(self, script: Path, payload: bytes) -> HookRun:
+        """Answer one event for one script, as run_script would."""
+        with self._lock:
+            start = time.perf_counter()
+            entry = self._entry(script)
+            if isinstance(entry, _PerEvent):
+                return run_script(script, payload)
+            if isinstance(entry, _Replay):
+                return HookRun(script.name, entry.rc, entry.stdout, entry.stderr, time.perf_counter() - start)
+            with _isolated(script, payload) as (out, err):
+                rc = _outcome(entry.guard, entry.module.__dict__, err.text)
+                stdout, stderr = out.value(), err.value()
+            return HookRun(script.name, rc or 0, stdout, stderr, time.perf_counter() - start)
+
+    def _entry(self, script: Path) -> _Loaded | _Replay | _PerEvent:
+        entry = self._entries.get(script)
+        if entry is None:
+            entry = self._entries[script] = self._load(script)
+        return entry
+
+    def _load(self, script: Path) -> _Loaded | _Replay | _PerEvent:
+        name = HOOK_MODULE_PREFIX + script.stem
+        module = ModuleType(name)
+        module.__dict__.update({"__file__": str(script), "__cached__": None, "__loader__": None,
+                                "__package__": "", "__spec__": None})
+        split: _Split | None = None
+        ended: int | None = None
+        with _isolated(script, b"") as (out, err):
+            try:
+                split = _split(script)
+            except Exception:  # noqa: BLE001 - a script that cannot be read or compiled fails, as in a process
+                traceback.print_exc(file=err.text)
+                ended = 1
+            if split is not None:
+                sys.modules[name] = module  # before the top level runs: a dataclass looks itself up here
+                try:
+                    ended = _outcome(split.top, module.__dict__, err.text)
+                except KeyboardInterrupt:
+                    sys.modules.pop(name, None)
+                    raise
+            stdout, stderr = out.value(), err.value()
+        if ended is not None:
+            sys.modules.pop(name, None)
+            return _Replay(ended, stdout, stderr)
+        if split is None or stdout or stderr:
+            # No guard to split on, or a top level that writes: a process does that every event.
+            sys.modules.pop(name, None)
+            return _PER_EVENT
+        return _Loaded(module, split.guard)
+
+    def _kept_stems(self) -> frozenset[str]:
+        main_file = getattr(sys.modules.get("__main__"), "__file__", None)
+        if isinstance(main_file, str) and self._in_hooks_dir(main_file):
+            return self._keep | {Path(main_file).stem}
+        return self._keep
+
+    def _in_hooks_dir(self, file: str) -> bool:
+        return os.path.normcase(os.path.dirname(os.path.abspath(file))) in self._dirs
+
+    def _evict(self, kept: frozenset[str]) -> None:
+        for entry in self._entries.values():
+            if isinstance(entry, _Loaded):
+                sys.modules.pop(entry.module.__name__, None)
+        self._entries.clear()
+        # `kept` holds the running __main__'s own stem, so __main__ is never evicted (`_kept_stems`).
+        for name, module in list(sys.modules.items()):
+            file = getattr(module, "__file__", None)
+            if isinstance(file, str) and self._in_hooks_dir(file) and Path(file).stem not in kept:
+                del sys.modules[name]
 
 
 def _missing(name: str) -> HookRun:
@@ -486,7 +801,7 @@ def when_matches(when: str, event: str, data: Mapping[str, object] | None) -> bo
 
 
 def _run_named(name: str, when: str | None, event: str, data: Mapping[str, object] | None,
-               payload: bytes) -> HookRun | None:
+               payload: bytes, runner: Runner) -> HookRun | None:
     """Run one named script, or None when its `--when` leaves it out of this event."""
     if not name:
         return HookRun("hook_dispatch", 1, "", f"hook_dispatch: --when={when} has no script after it\n")
@@ -498,7 +813,7 @@ def _run_named(name: str, when: str | None, event: str, data: Mapping[str, objec
         except ValueError as exc:
             return HookRun(label, 1, "", f"hook_dispatch: {exc}\n")
     script = _resolve(name)
-    return run_script(script, payload) if script is not None else _missing(label)
+    return runner(script, payload) if script is not None else _missing(label)
 
 
 def _entry(entry: object, event: str, source: str) -> tuple[str, str]:
@@ -550,23 +865,36 @@ def _report(runs: Sequence[HookRun]) -> str:
                         "ms": round(r.seconds * 1000, 1)} for r in runs], ensure_ascii=False) + "\n"
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Run the scripts argv names, or dispatch.json lists, on this stdin; print the merged answer."""
-    names: list[str] | HookRun = list(sys.argv[1:] if argv is None else argv)
-    payload = sys.stdin.buffer.read()
+def _event_runs(payload: bytes, argv: Sequence[str] | None, runner: Runner) -> tuple[str, list[HookRun]]:
+    """The payload's event name and each named script's run; argv None is `--event=<that event>`."""
     data = _parse_json(payload.decode("utf-8", errors="replace"))
     event = _event_name(data)
+    names: list[str] | HookRun = [f"{_EVENT}{event}"] if argv is None else list(argv)
     if names and names[0].startswith(_EVENT):
         names = _listed_names(names, event)
     if isinstance(names, HookRun):
-        runs = [names]
-    else:
-        runs = [run for name, when in _named(names)
-                if (run := _run_named(name, when, event, data, payload)) is not None]
+        return event, [names]
+    return event, [run for name, when in _named(names)
+                   if (run := _run_named(name, when, event, data, payload, runner)) is not None]
+
+
+def dispatch_event(payload: bytes, *, runner: Runner, argv: Sequence[str] | None = None) -> Answer:
+    """Run one event's scripts through ``runner`` and merge their answers into the one answer.
+
+    ``argv`` names the scripts as the command line does (`--event=X`, or `[--when=A|B] <script>.py
+    ...`); None runs dispatch.json's list for the event the payload names. With
+    BITRANOX_DISPATCH_REPORT=1 the answer's stdout is each script's own result instead.
+    """
+    event, runs = _event_runs(payload, argv, runner)
     if os.environ.get(_REPORT_ENV) == "1":
-        sys.stdout.write(_report(runs))
-        return 0
-    answer = merge_runs(event, runs)
+        return Answer(0, _report(runs), "")
+    return merge_runs(event, runs)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the scripts argv names, or dispatch.json lists, on this stdin; print the merged answer."""
+    names = list(sys.argv[1:] if argv is None else argv)
+    answer = dispatch_event(sys.stdin.buffer.read(), runner=run_script, argv=names)
     sys.stdout.write(answer.stdout)
     sys.stderr.write(answer.stderr)
     return answer.rc

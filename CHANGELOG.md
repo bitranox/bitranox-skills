@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [11.41.0]
+
+### Added
+
+- hook_dispatch: a resident runner that loads each PreToolUse script once and runs only its
+  `if __name__ == "__main__":` block per event, with the same answers as a fresh process, plus
+  `dispatch_event(payload, runner=...)`, the stream-free entry the coming hook server uses.
+
 ## [11.40.0]
 
 ### Added
