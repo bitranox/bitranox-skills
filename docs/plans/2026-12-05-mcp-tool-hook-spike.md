@@ -334,11 +334,12 @@ before `initialize`; a server that answers it with JSON-RPC error -32601 connect
 
 ## [87] as built
 
-Task 5 of the [87] plan, measured on 2026-12-06 with Claude Code 2.1.337 on the Linux dev
-container. Windows is PENDING: every Windows arm needs model calls, and the Windows dev VM's
-account is at its weekly usage limit until Dec 10, 05:00 Europe/Berlin. Nothing below is a
-Windows figure, and the plan's Windows stop rule ("STOP if the new arm is not separated faster on
-Windows") and the fingerprint cost per event with the plugin on the SMB share are still open.
+Task 5 of the [87] plan, measured on 2026-12-06 with Claude Code 2.1.337, first on the Linux dev
+container, then (after the 11.41.0 release) on the Windows dev VM; the Windows figures are in
+"Old vs new, Windows" and "Fault checks, Windows" at the end of this section. The plan's Windows
+stop rule ("STOP if the new arm is not separated faster on Windows") passed. The fingerprint cost
+per event with the plugin loaded from the SMB share was not measured: an installed plugin loads
+from the local plugin cache, and both Windows arms ran from local disk.
 
 ### Old vs new, Linux
 
@@ -484,3 +485,54 @@ the VM without pytest (it is not installed there): both Windows launcher tests p
 test failed on `with: No such file or directory` while the no-space test still passed; restored
 byte-equal, both passed. On Linux the same mutation of the sh launcher failed the sh space test
 and left the no-space test passing.
+
+### Old vs new, Windows
+
+Same method as "Old vs new, Linux", run on the Windows dev VM from a local scratch directory with
+the account's own quota: OLD = `git archive v11.40.0`, NEW = `git archive v11.41.0` (the release),
+one uncounted warm-up session per arm, then 5 rounds with the arms' order alternating.
+
+```
+Windows (ms)  run medians            median   first echo (per run)        first median
+OLD (cmd)     839 840 853 856 865       853     940 940 955 960 1135          955
+NEW (mcp)      74  74  75  76  80        75     137 139 145 149 160           145
+```
+
+Separated: NEW's slowest run (80 ms) is faster than OLD's fastest (839 ms). Saving 91%. The
+warm-up sessions read OLD 819 ms, NEW 78 ms.
+
+The analyser flagged two sessions, both for what the model did, not for the hooks. In one NEW
+session the model went on after the denied `find /` (a Stop nudge) and called Grep, Read and
+Write; Grep and Read are outside the PreToolUse matcher in both arms, so that session has 16
+mcp_tool lines for 19 tool calls, while all 12 of its Bash calls are in the heartbeat's
+`answered_ids`. In one OLD session the model declined to run the `find /` at all; its 10 echo gaps
+are counted. Every NEW session denied the `find /` with
+`[bitranox: block-unbounded-find.py] UNBOUNDED FIND`, and every NEW session's Bash calls went
+through the mcp_tool handler (no PreToolUse command-hook line).
+
+### Fault checks, Windows
+
+The Linux cases, rebuilt on the v11.41.0 tree: the injector kills the server with
+`taskkill /F /PID` from a detached child instead of a signal (cases b and c both force-kill).
+
+| Case                                        | Observed on Windows                                                                                                                                              |
+|---------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| (a) hook_server.py missing                  | PreToolUse record `MCP server 'plugin:bitranox:hooks' not connected`; Stop warned `the hook server module hook_server.py cannot be loaded (ModuleNotFoundError)` |
+| (a2) `--strict-mcp-config`                  | Stop warned `did not check 2 tool call(s) (Bash x1, Skill x1)`; second prompt silent                                                                             |
+| (b) server killed while a call is in flight | that call's record `Connection closed`; Stop warned `1 tool call(s) (Bash x1)`; the next call was answered by a new server process                               |
+| (c) server killed between calls             | next call restarted it (new pid), all calls answered, no warning                                                                                                 |
+| (d1) isError as the last call               | Stop warned `1 tool call(s)` and the internal error                                                                                                              |
+| (d2) isError, then an ok call               | Stop warned `1 tool call(s) (Bash x1)`                                                                                                                           |
+| (e) hook timeout 3 s on an 8 s call         | record `hook_cancelled`, `command` `plugin:bitranox:hooks/pretooluse`, `timedOut` true; Stop warned `1 tool call(s) (Bash x1)`                                   |
+
+In (e) Linux warned for 2 calls (the one queued behind the slow call was cancelled too); on
+Windows the model sent no second call while the first was pending, so only one was cancelled.
+Every second prompt after a warning was silent.
+
+Seen along the way, in BOTH arms and every Windows session: the UserPromptSubmit dispatch (a
+command hook, not part of [87]) was `hook_cancelled` at its 30 s timeout. Timed alone, four of its
+five scripts finish in under 1 s; `recall-memory.py` does not finish in 40 s, and a stack dump
+shows it in `gather_scan._walk_store_dirs`, an `os.walk` of the whole user profile (a discovery
+root) looking for `.claude-memory` dirs. That walk's result is cached only once it completes, so on
+this VM it never completes and every prompt pays the full timeout. Recorded as its own backlog
+item.
