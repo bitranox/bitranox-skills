@@ -77,6 +77,29 @@ Decisions:
 - Files in the heartbeat directory older than PRUNE_AFTER_SECONDS (7 days) are deleted on every run;
   the server rewrites a live session's heartbeat on each call. Pinned by
   ::test_heartbeat_files_older_than_7_days_are_pruned.
+- hook_server is imported inside check() (_import_hook_server), never at module top, and
+  hook_registrations no longer imports it: a hook_server.py that is missing or fails to import
+  (any Exception, SyntaxError included) means the server cannot start, and a top-level import made
+  the check itself crash, so every prompt showed "bitranox hook hook-server-heartbeat.py failed
+  (exit 1): Traceback ..." instead of the warning. Now the check answers "bitranox guards inactive:
+  the hook server module hook_server.py cannot be loaded (<exception type>) ...", naming the type,
+  never the traceback, and stays silent when hooks.json routes no PreToolUse call to the server.
+  The per-prompt cost did not move (script time median 12.9-13.0 ms before, 13.1-13.3 ms after,
+  three interleaved runs of 30-40 rounds, ranges overlapping). Pinned by
+  ::test_a_hook_server_module_that_cannot_be_loaded_warns_once_per_session (SyntaxError,
+  RuntimeError, ModuleNotFoundError, file missing; through hook_dispatch.py, as Claude Code runs it)
+  and ::test_a_broken_hook_server_module_is_silent_when_hooks_json_routes_nothing_to_a_server.
+- That warning is shown once per session through its own marker, `<sha256(session_id)[:32]>.unloadable`
+  in state_dir, created with an exclusive open: the reported record's path and writer come from
+  hook_server, which is exactly what failed. A hash, because the plain-name rule for a session id
+  lives in hook_server too; the 7-day prune removes markers with the rest, so a session idle longer
+  than that is warned again. Pinned by the first test above (the second event of the session is
+  silent, another session warns).
+- state_dir repeats hook_server.heartbeat_dir so the prune and the marker work without hook_server;
+  the two are pinned equal by ::test_the_state_dir_the_check_prunes_is_the_servers_heartbeat_dir.
+- Rejected: reporting a broken hook_server only when the turn ran a matched call (the server cannot
+  start at all, so every guard is off from the first call, and the next prompt is the first chance
+  to say so).
 - Registered in dispatch.json on UserPromptSubmit AND Stop (user decision 2026-12-06), so a long
   autonomous turn or a `-p` run shows the warning at its end. Pinned by
   ::test_the_check_is_dispatched_on_user_prompt_submit_and_on_stop.
@@ -97,24 +120,27 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import BinaryIO, Final, TextIO
+from typing import TYPE_CHECKING, BinaryIO, Final, TextIO
 
 import claude_paths
-import hook_server
 from hook_event import parse_hook_event
-from hook_registrations import HOOKS_JSON, McpToolHook, mcp_tool_hooks
+from hook_registrations import HOOKS_JSON, TOOL_NAME, McpToolHook, mcp_tool_hooks
 from transcript_turns import human_text
 
+if TYPE_CHECKING:
+    import hook_server  # imported by _import_hook_server at run time (see Decisions)
+
 __all__ = ["HOOKS_JSON", "MAX_REPORTED", "PRUNE_AFTER_SECONDS", "READ_BLOCK", "SUBAGENT_BYTE_CAP",
-           "TRANSCRIPT_BYTE_CAP", "Reported", "check", "main", "prune"]
+           "TRANSCRIPT_BYTE_CAP", "Reported", "check", "main", "prune", "state_dir"]
 
 READ_BLOCK: Final = 1024 * 1024
 TRANSCRIPT_BYTE_CAP: Final = 16 * 1024 * 1024
 SUBAGENT_BYTE_CAP: Final = 16 * 1024 * 1024
 PRUNE_AFTER_SECONDS: Final = 7 * 24 * 3600
-MAX_REPORTED: Final = hook_server.MAX_ANSWERED_IDS
+MAX_REPORTED: Final = 1000
 REPORTED_VERSION: Final = 1
 _REPORTED_SUFFIX: Final = ".reported.json"
+_UNLOADABLE_SUFFIX: Final = ".unloadable"
 _CONNECTION_CLOSED: Final = "Connection closed"
 _TOOL_USE_ERROR: Final = "<tool_use_error>"
 _PRE_TOOL_USE: Final = "PreToolUse"
@@ -184,7 +210,7 @@ class _Server:
     @classmethod
     def from_hooks(cls, hooks: list[McpToolHook]) -> _Server:
         pre = [hook for hook in hooks if hook.event == _PRE_TOOL_USE]
-        ours = tuple(hook for hook in pre if hook.tool == hook_server.TOOL_NAME)
+        ours = tuple(hook for hook in pre if hook.tool == TOOL_NAME)
         return cls(ours, alone=len(pre) == len(ours) and len({hook.server for hook in ours}) == 1)
 
 
@@ -445,6 +471,19 @@ def _read_reported(path: Path) -> Reported:
         return Reported(())
 
 
+def state_dir(config: Path) -> Path:
+    """The directory of the server's heartbeats and of this check's own records, under ``config``.
+
+    The same path as hook_server.heartbeat_dir, kept here so the check can prune and mark it when
+    hook_server cannot be imported (pinned equal by a test).
+
+    Examples:
+        >>> state_dir(Path("cfg")).as_posix()
+        'cfg/bitranox/hook-server'
+    """
+    return config / "bitranox" / "hook-server"
+
+
 def prune(directory: Path, now: float) -> None:
     """Delete the regular files in ``directory`` last changed more than PRUNE_AFTER_SECONDS ago."""
     try:
@@ -470,6 +509,40 @@ def _read_turn(transcript: Path, server: _Server) -> _Turn | None:
     return turn
 
 
+def _import_hook_server() -> Exception | None:
+    """Import hook_server into this module's namespace; the exception when it cannot be loaded."""
+    global hook_server  # noqa: PLW0603 - bound here, not at module top, so a broken module cannot crash the check
+    try:
+        import hook_server  # noqa: PLC0415 - the module may be broken or missing; the check must survive it and say so
+    except Exception as exc:  # noqa: BLE001 - any failure to load it (SyntaxError included) means the server cannot start
+        return exc
+    return None
+
+
+def _unloadable(error: Exception, session_id: str, config: Path, hooks_json: Path) -> str | None:
+    """The warning that hook_server cannot be loaded, once per session; None when already shown or moot."""
+    server = _load_server(hooks_json)
+    if server is None or not session_id:
+        return None
+    import hashlib  # noqa: PLC0415 - only this failure branch needs it; at module top it cost ~1.5 ms per prompt
+
+    digest = hashlib.sha256(session_id.encode("utf-8", "surrogatepass")).hexdigest()[:32]
+    marker = state_dir(config) / (digest + _UNLOADABLE_SUFFIX)
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        with marker.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(type(error).__name__ + "\n")
+    except FileExistsError:
+        return None
+    except OSError:
+        pass  # the warning still shows; it may show again next time
+    joined = ", ".join(sorted(server.names))
+    return (f"bitranox guards inactive: the hook server module hook_server.py cannot be loaded "
+            f"({type(error).__name__}), so the hook server {joined} cannot start and tool calls run "
+            "without the bitranox PreToolUse guards. Update or reinstall the bitranox plugin; started "
+            f"with claude --debug, the error is in the debug log as 'MCP server \"{joined}\" Server stderr'.")
+
+
 def _load_server(hooks_json: Path) -> _Server | None:
     try:
         server = _Server.from_hooks(mcp_tool_hooks(hooks_json))
@@ -486,9 +559,12 @@ def check(event: object, *, hooks_json: Path = HOOKS_JSON, config: Path | None =
     and never reported again.
     """
     config = config or claude_paths.config_dir()
-    prune(hook_server.heartbeat_dir(config), time.time() if now is None else now)
+    prune(state_dir(config), time.time() if now is None else now)
     parsed = parse_hook_event(event) or {}
     session_id, transcript = parsed.get("session_id", ""), parsed.get("transcript_path", "")
+    error = _import_hook_server()
+    if error is not None:
+        return _unloadable(error, session_id, config, hooks_json)
     reported_path = _reported_path(session_id, config) if session_id else None
     server = _load_server(hooks_json)
     if reported_path is None or not transcript or server is None:

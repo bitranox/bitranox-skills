@@ -10,6 +10,9 @@ the server writes.
 import io
 import json
 import os
+import shutil
+import subprocess
+import sys
 import time
 import tracemalloc
 from datetime import UTC, datetime, timedelta
@@ -451,3 +454,64 @@ def test_the_check_is_dispatched_on_user_prompt_submit_and_on_stop():
     dispatch = json.loads(path.read_text(encoding="utf-8"))
     for event in ("UserPromptSubmit", "Stop"):
         assert {"script": "hook-server-heartbeat.py"} in dispatch[event], event
+
+
+# --- a hook server module that cannot be loaded -----------------------------------------------------
+
+_BROKEN_SOURCES = {
+    "SyntaxError": "def (\n",
+    "RuntimeError": "raise RuntimeError('boom')\n",
+    "ModuleNotFoundError": "import no_such_module_for_this_test\n",
+}
+
+
+def _broken_hooks(tmp_path, kind):
+    """A copy of the hooks dir whose hook_server.py fails to import with ``kind`` (or is missing)."""
+    copy = tmp_path / "hooks"
+    shutil.copytree(H.HOOKS_JSON.parent, copy, ignore=shutil.ignore_patterns("tests", "__pycache__", "mods"))
+    server = copy / "hook_server.py"
+    if kind == "missing":
+        server.unlink()
+    else:
+        server.write_text(_BROKEN_SOURCES[kind], encoding="utf-8", newline="\n")
+    return copy
+
+
+def _dispatch(hooks, config, session, event_name="UserPromptSubmit"):
+    """What the dispatcher answers when it runs only the check, as Claude Code's hook command would."""
+    event = {"hook_event_name": event_name, "session_id": session, "prompt": "hi",
+             "transcript_path": str(config.parent / "absent.jsonl")}
+    env = {key: value for key, value in os.environ.items() if not key.startswith("BITRANOX_")}
+    env["CLAUDE_CONFIG_DIR"] = str(config)
+    proc = subprocess.run([sys.executable, str(hooks / "hook_dispatch.py"), "hook-server-heartbeat.py"],
+                          input=json.dumps(event).encode(), capture_output=True, env=env, check=False,
+                          timeout=120)
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    out = proc.stdout.decode("utf-8")
+    return json.loads(out) if out.strip() else {}
+
+
+@pytest.mark.parametrize("kind", [*_BROKEN_SOURCES, "missing"])
+def test_a_hook_server_module_that_cannot_be_loaded_warns_once_per_session(tmp_path, kind):
+    hooks, config = _broken_hooks(tmp_path, kind), tmp_path / "config"
+    answer = _dispatch(hooks, config, SESSION)
+    message = answer.get("systemMessage", "")
+    assert message.startswith("bitranox guards inactive:"), answer
+    assert "cannot be loaded" in message
+    shown = "ModuleNotFoundError" if kind == "missing" else kind
+    assert "(%s)" % shown in message
+    assert SERVER in message
+    assert "Traceback" not in message and "failed (exit" not in message
+    assert message.isascii()
+    assert _dispatch(hooks, config, SESSION, "Stop") == {}  # reported once for the session
+    assert _dispatch(hooks, config, "sess-2").get("systemMessage", "").startswith("bitranox guards inactive:")
+
+
+def test_a_broken_hook_server_module_is_silent_when_hooks_json_routes_nothing_to_a_server(tmp_path):
+    hooks, config = _broken_hooks(tmp_path, "SyntaxError"), tmp_path / "config"
+    (hooks / "hooks.json").write_text(json.dumps({"hooks": {}}), encoding="utf-8")
+    assert _dispatch(hooks, config, SESSION) == {}
+
+
+def test_the_state_dir_the_check_prunes_is_the_servers_heartbeat_dir(tmp_path):
+    assert H.state_dir(tmp_path) == hook_server.heartbeat_dir(tmp_path)

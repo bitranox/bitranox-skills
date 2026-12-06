@@ -133,6 +133,7 @@ from typing import BinaryIO, Final
 
 import claude_paths
 from hook_dispatch import Answer, ResidentRunner, dispatch_event, listed_scripts
+from hook_registrations import TOOL_NAME
 
 __all__ = ["HEARTBEAT_VERSION", "INPUT_FIELDS", "LOCK_WAIT_SECONDS", "MAX_ANSWERED_IDS", "MAX_ANSWER_BYTES",
            "MAX_REQUEST_BYTES",
@@ -142,7 +143,6 @@ __all__ = ["HEARTBEAT_VERSION", "INPUT_FIELDS", "LOCK_WAIT_SECONDS", "MAX_ANSWER
 
 _HERE: Final = Path(__file__).resolve().parent
 PROTOCOL_VERSION: Final = "2025-06-18"
-TOOL_NAME: Final = "pretooluse"
 TOOL_DESCRIPTION: Final = "Internal: called by the bitranox PreToolUse hook. Never call it directly."
 # The mcp_tool `input` fields, in the order hooks.json lists them; each value is "${<field>}".
 INPUT_FIELDS: Final[tuple[str, ...]] = (
