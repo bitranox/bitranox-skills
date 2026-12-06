@@ -29,6 +29,19 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.0.1]
+
+### Docs
+
+- The resident PreToolUse hook server (11.41.0) is now verified live on Windows too: on the
+  Windows dev VM the per-event gap of a Bash call fell from 853 ms (11.40.0) to 75 ms median over
+  5 interleaved rounds, every session still denied the unbounded `find /`, and the fault checks
+  (server missing, not connected, killed mid-call or between calls, internal error, hook timeout)
+  warned exactly as on Linux (docs/plans/2026-12-05-mcp-tool-hook-spike.md, "[87] as built").
+- Known on Windows, not changed by this release: the UserPromptSubmit dispatch times out at 30 s
+  in every session, because recall-memory's walk of the user profile for memory stores never
+  completes (backlog item [88]).
+
 ## [12.0.0]
 
 ### Changed
