@@ -18,6 +18,7 @@
     {"script": "block-env-dump.py", "when": "Bash|PowerShell"},
     {"script": "block-partial-typecheck.py", "when": "Bash|PowerShell"},
     {"script": "block-unbounded-find.py", "when": "Bash|PowerShell"},
+    {"script": "block-worktree-remove-in-use.py", "when": "Bash|PowerShell"},
     {"script": "skill-edit-guard.py", "when": "Bash|PowerShell"},
     {"script": "repo-gate-hook.py", "when": "Bash|PowerShell"},
     {"script": "git-footgun-guard.py", "when": "Bash|PowerShell"},

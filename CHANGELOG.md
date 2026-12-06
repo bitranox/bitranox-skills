@@ -31,6 +31,17 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ## [12.0.4]
 
+### Added
+
+- `block-worktree-remove-in-use.py` (PreToolUse, Bash and PowerShell): refuses
+  `git worktree remove <path>`, with or without `--force`, while another process still has its
+  working directory inside that worktree, and names each one (pid, command line, directory). A
+  process whose directory is deleted under it fails for reasons unrelated to its job, and the
+  failure reads like a real result: a background push whose pre-push gate still ran there
+  reported exit 1 although the ref had landed, and a CI waiter exited 1 after printing success.
+  The guard reads `/proc`, so it judges on Linux only; elsewhere it stays silent. The session's
+  own processes (the hook and its ancestors) are not counted.
+
 ### Fixed
 
 - Temp-dir pruning on Windows: the detached prune that SessionStart and Stop start no longer runs

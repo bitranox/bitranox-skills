@@ -144,6 +144,7 @@ read hooks.json, with every registration form expanded.
 | `PreToolUse` Bash | `block-index-splice.py` | Block a Python heredoc run by Bash that splices a file between two found anchors (`s[:a] + new + s[b:]`); points at `anchor_edit.py replace-span` |
 | `PreToolUse` Bash | `block-partial-typecheck.py` | Block trusting a pyright run given explicit paths: they replace the config's include list, so `tests/` is never checked |
 | `PreToolUse` Bash | `block-unbounded-find.py` | Refuse `find /` with no `-maxdepth` and no `timeout` wrapper; name the roots to search instead |
+| `PreToolUse` Bash | `block-worktree-remove-in-use.py` | Refuse `git worktree remove` while a live process still has its working directory inside that worktree; name each holder |
 | `PreToolUse` Bash/Edit/Write | `stamp-clock-nudge.py` | Warn when a write to OPEN-WORK.md, a handover or EXECUTION-USER-REVIEW.md adds a same-day HH:MM far from the clock |
 | `PreToolUse` Bash | `shell-prefix-selfref-guard.py` | Block `VAR=x cmd "$VAR"`: the current shell expands `$VAR` before the prefix assignment binds, so the argument is silently empty |
 | `PreToolUse` Bash | `block-cmd-if-chain.py` | Block an ssh one-liner whose remote cmd.exe `if` is followed by `&`, `&&` or `\|\|`: cmd.exe makes the whole chain part of the `if`, so it runs only when the condition holds |
