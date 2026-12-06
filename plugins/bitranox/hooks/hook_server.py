@@ -120,6 +120,12 @@ Decisions:
   Git Bash), then from beside `git` on PATH, then from the Git for Windows install dirs, never a
   bare `bash`, which can be WSL's; with none it writes one stderr line and exits 1. Pinned by
   tests/test_hook_server_launchers.py, whose Windows tests run on the Windows dev VM.
+- A plugin path that holds a space (a profile like `C:\\Users\\Max Muster`) starts the server: the
+  launchers quote every path they build, and Claude Code's own cmd.exe command line for the
+  `.mcp.json` command connected from such a dir (measured on Claude Code 2.1.337 on the Windows dev
+  VM, with a no-.cmd arm in the same dir as the failing control; spike doc, "[87] as built").
+  Pinned by tests/test_hook_server_launchers.py::test_the_cmd_launcher_starts_the_server_from_a_dir_whose_path_holds_a_space
+  and ::test_the_sh_launcher_starts_the_server_from_a_dir_whose_path_holds_a_space.
 - Rejected: reading requests with sys.stdin in text mode (CRLF and locale decoding on Windows),
   dispatching on the reader thread (one slow gate would stall every subagent), `onFailure:
   "block"` (a broken server would block every Bash call; the user chose fail-open plus a warning),

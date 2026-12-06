@@ -60,6 +60,22 @@ def test_the_sh_launcher_starts_the_hook_server_which_answers_initialize(tmp_pat
     assert rc == 0, stderr
 
 
+def _hooks_dir_under_a_space(tmp_path):
+    """A copy of the hooks dir under a path that holds a space, as a profile like "Max Muster" gives."""
+    hooks = tmp_path / "with space" / "hooks"
+    shutil.copytree(HOOKS_DIR, hooks, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    return hooks
+
+
+@posix_only
+def test_the_sh_launcher_starts_the_server_from_a_dir_whose_path_holds_a_space(tmp_path):
+    hooks = _hooks_dir_under_a_space(tmp_path)
+    rc, reply, stderr = _server_reply([str(hooks / "hook-server")], _env(tmp_path))
+    assert reply is not None, stderr
+    assert reply["result"]["serverInfo"]["name"] == "bitranox-hooks"
+    assert rc == 0, stderr
+
+
 def test_the_sh_launcher_is_committed_executable_and_lf():
     if not (REPO / ".git").exists():
         pytest.skip("not a git checkout")
@@ -125,6 +141,15 @@ def test_the_cmd_launcher_starts_the_hook_server_through_git_bash(tmp_path):
     rc, reply, stderr = _server_reply(_cmd(HOOKS_DIR / "hook-server"), _env(tmp_path), shell=True)
     assert reply is not None, stderr
     assert reply["id"] == 1 and reply["result"]["serverInfo"]["name"] == "bitranox-hooks"
+    assert rc == 0, stderr
+
+
+@windows_only
+def test_the_cmd_launcher_starts_the_server_from_a_dir_whose_path_holds_a_space(tmp_path):
+    hooks = _hooks_dir_under_a_space(tmp_path)
+    rc, reply, stderr = _server_reply(_cmd(hooks / "hook-server"), _env(tmp_path), shell=True)
+    assert reply is not None, stderr
+    assert reply["result"]["serverInfo"]["name"] == "bitranox-hooks"
     assert rc == 0, stderr
 
 

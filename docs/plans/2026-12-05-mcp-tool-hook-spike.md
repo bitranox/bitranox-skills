@@ -450,3 +450,37 @@ Seen along the way:
   only because the copy's 3 s hook timeout is shorter than the server's 5 s lock wait
   (LOCK_WAIT_SECONDS); with the shipped 600 s timeout a waiting call moves to a child process
   after 5 s.
+
+### Windows: a plugin path that holds a space
+
+Does the server connect on Windows when `${CLAUDE_PLUGIN_ROOT}` holds a space, as under a profile
+like `C:\Users\Max Muster`? Claude Code starts the `.mcp.json` command through cmd.exe, and that
+outer command line is not under the plugin's control. Measured on 2026-12-06 with Claude Code
+2.1.337 on the Windows dev VM, with no model call: one stream-json session per arm, stdin held
+open for 20 s and never written, `--setting-sources project`, `--plugin-dir <arm>`,
+`--debug-file`; the outcome read from the debug log's `MCP server "plugin:<arm>:hooks"` lines.
+Every arm held a copy of the branch's `hooks/` dir (`hooks.json` and the tests removed, so no hook
+ran) and a `.mcp.json` with the branch's one server, command
+`${CLAUDE_PLUGIN_ROOT}/hooks/hook-server`. Arms, interleaved ns, sp, spx in each of 2 rounds:
+
+| Arm                                            | Round 1                        | Round 2                        |
+|------------------------------------------------|--------------------------------|--------------------------------|
+| ns: plugin dir without a space (control)       | connected in 1004 ms           | connected in 764 ms            |
+| sp: plugin dir `...\with space\plugin`         | connected in 807 ms            | connected in 724 ms            |
+| spx: same space dir, `hook-server.cmd` removed | CONNECTION_CLOSED, stderr `sh` | CONNECTION_CLOSED, stderr `sh` |
+
+In ns and sp the server answered `initialize` as `bitranox-hooks` (`serverVersion` in the
+`Connection established with capabilities` line) and the connection closed cleanly when stdin
+did. spx is the negative control: without the .cmd Claude Code read the shebang and cmd.exe
+reported `Der Befehl "sh" ist entweder falsch geschrieben ...`, so the instrument tells a failed
+start from a good one in the same space dir. Result: a space in the plugin path does not stop the
+server on Windows; no launcher change was needed.
+
+The launcher's own quoting is pinned by
+tests/test_hook_server_launchers.py::test_the_cmd_launcher_starts_the_server_from_a_dir_whose_path_holds_a_space
+and its sh twin, both starting the real server from a copied hooks dir under `with space`. Run on
+the VM without pytest (it is not installed there): both Windows launcher tests passed; with the
+.cmd's call line unquoted (`"%BASH_EXE%" %HOOKS%run-python.sh %HOOKS%hook_server.py`) the space
+test failed on `with: No such file or directory` while the no-space test still passed; restored
+byte-equal, both passed. On Linux the same mutation of the sh launcher failed the sh space test
+and left the no-space test passing.

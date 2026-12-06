@@ -94,6 +94,8 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   and the heartbeat check reports it.
 - Heartbeat files live under `<config>/bitranox/hook-server/` (`<config>` is `CLAUDE_CONFIG_DIR`,
   else `~/.claude`) and are deleted after 7 days without a write.
+- On Windows the hook server also starts when the plugin's path holds a space (a profile like
+  `C:\Users\Max Muster`), measured with Claude Code 2.1.337.
 - On Windows without Git Bash the PreToolUse guards are off and not silently: `hook-server.cmd`
   exits 1 with one stderr line, the server never connects, and Claude Code records a non-blocking
   hook error for every matched tool call, which still runs. What Claude Code shows for it has not
