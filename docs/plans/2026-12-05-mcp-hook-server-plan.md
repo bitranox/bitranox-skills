@@ -273,6 +273,9 @@ no command; skills/compuse-toolbox/scripts/hookbench.py refuses (exit 2) an arm 
 handler it cannot run, rather than measuring zero handlers; skills/meta-skill-audit/scripts/
 audit_skills.py (:611) reads mcp_tool handlers too; repo-gate.py's JSON-valid list (:302) gains
 .mcp.json.
+Task 3 carries: `hook_registrations.unreadable()` must accept an mcp_tool handler (its command
+is "", so today it would be flagged); Task 3 already added `McpToolHook` / `mcp_tool_hooks()`
+to hook_registrations.py, build on them rather than adding a second reader.
 
 ### Task 5: Live verification on both OSes
 Files: docs/plans/2026-12-05-mcp-tool-hook-spike.md (section "[87] as built").
@@ -284,7 +287,12 @@ unable to start (hook_server.py renamed in the --plugin-dir copy), then a Bash c
 on the next prompt; (b) server killed while a call is in flight (a test script that sleeps) ->
 warning; (c) plain kill BETWEEN calls -> restarted, NO warning. Also measure the fingerprint
 cost per event on the Windows dev VM with the plugin loaded from the SMB share. STOP if the new
-arm is not separated faster on Windows. The Windows arms need model calls, and the VM account hit
+arm is not separated faster on Windows.
+Task 3 carries: in fault check (b) record the exact
+`hook_cancelled` command string of a cancelled mcp_tool hook (the check matches
+`"<server>/<tool>"`, a shape seen only on `hook_success`), and in one session make the server
+answer isError and record how the transcript stores it; fix the check if either differs.
+The Windows arms need model calls, and the VM account hit
 its weekly limit (resets Dec 10, 05:00 Europe/Berlin, measured in Task 0): run the Linux part
 first, then wait for the reset or for the user to log the VM into an account with quota.
 
