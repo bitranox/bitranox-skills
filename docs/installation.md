@@ -120,9 +120,13 @@ On macOS and Linux everything works out of the box. On **Windows**, install
 [Git for Windows](https://gitforwindows.org/) so Claude Code has **Git Bash**. The skills and
 their Python helpers run fine either way, but every hook is launched through a small bash shim
 (the same pattern Claude Code's own official plugins use). Without Git for Windows, Claude Code
-falls back to PowerShell and the hooks are simply skipped - they never error a turn, but the
-capture gate will not nudge you and the guards will not fire. With Git for Windows installed,
-everything runs normally; you can also run any skill manually at any time.
+falls back to PowerShell and the command hooks are simply skipped - they never error a turn, but
+the capture gate will not nudge you and the guards will not fire. The PreToolUse guards, which run
+in the hook server, are off too, and that one is not silent: the launcher `hooks/hook-server.cmd`
+finds no Git Bash, writes one stderr line and exits 1, the server never connects, and Claude Code
+records a non-blocking hook error for each matched tool call (the call still runs). What Claude
+Code shows you for that error has not been measured. With Git for Windows installed, everything
+runs normally; you can also run any skill manually at any time.
 
 There is a second, independent Windows path worth knowing about, because it bites even when Git
 Bash is present: Claude Code routes the model's shell commands through the `PowerShell` **tool**

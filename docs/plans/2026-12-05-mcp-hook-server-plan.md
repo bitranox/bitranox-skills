@@ -82,8 +82,8 @@ no per-task review; lens review before Task 1; final 11-lens review + failure-mo
   `BITRANOX_HOOKS_OFF`, run the resident dispatch, write the heartbeat, answer the merged stdout
   or "{}". "{}" means only "no opinion" or hooks off: an internal server exception answers
   `isError: true` with one line "bitranox hook server: <ExceptionType> in <stage>" (still
-  fail-open, but the transcript records a hook error). Stderr carries exception type, script
-  name and stage only; payload text, Answer.stderr and tracebacks only under an explicit debug
+  fail-open, but the transcript records a hook error). Stderr carries exception type and stage
+  only (amended, see "Amendments after the final review"); payload text, Answer.stderr and tracebacks only under an explicit debug
   variable (stderr may persist in Claude Code's MCP logs). Request lines are capped at 64 MB
   (past it: isError "event too large to check"). The server exits on stdin EOF and on SIGTERM
   or KeyboardInterrupt, abandoning the current answer cleanly.
@@ -107,8 +107,8 @@ no per-task review; lens review before Task 1; final 11-lens review + failure-mo
   subagent transcripts; second signal, a matched tool_use whose id is not in answered_ids or a
   heartbeat with status error. Either adds a systemMessage "bitranox guards inactive: the hook
   server did not answer ..." naming the debug-log check. Silent otherwise. Reads backwards
-  from EOF in fixed blocks to the last typed prompt, with a byte cap (cap reached = not known
-  = silent). The matched-tool set comes from hooks.json via hook_registrations, never a second
+  from EOF in fixed blocks to the last typed prompt, with a byte cap (cap reached: report from
+  the newest records read; amended, see "Amendments after the final review"). The matched-tool set comes from hooks.json via hook_registrations, never a second
   hand-written list. Prunes heartbeat files older than 7 days.
 - hooks.json PreToolUse group: one `type: "mcp_tool"` handler, `server: "plugin:bitranox:hooks"`,
   `tool: "pretooluse"`, `input` = hook_event_name, tool_name, tool_input, cwd, session_id,
@@ -307,6 +307,26 @@ allowedMcpServers / deniedMcpServers policy or --strict-mcp-config can keep it f
 (guards then off, warning shown); after a plugin update a running session keeps the old server
 until it restarts; heartbeat files live under <config>/bitranox/hook-server/ and are pruned
 after 7 days.
+
+## Amendments after the final review (2026-12-06)
+- Server stderr names the exception type and the stage, not the script: a script's own failure is
+  answered by the runner inside the merged answer, not raised to the server, and a script name
+  would be one more piece of per-call text in logs Claude Code keeps without --debug.
+- Byte cap reached before the turn's prompt: the check reports from the records it did read (the
+  turn's newest, each with every record after it) instead of staying silent, so a long
+  autonomous turn still shows the warning at its end; the subagent window starts at the oldest
+  timestamp read. "Not known = silent" had added an exception the user's answer never carried.
+- The pretooluse tool serves only hook_event_name PreToolUse (isError otherwise): it is in the
+  model's tool list, and arguments naming Stop would have run Stop's scripts in the server.
+- The keep set ("the server's own helpers") is computed from the server's imports at start, not
+  listed by hand.
+- Accepted debt M1: two server processes for one session id (`claude --resume <id>` in two
+  terminals) overwrite each other's answered_ids; hook_success records still count as answered.
+- Accepted debt M2: two concurrent checks of one session (same two-process case) can lose
+  reported.json keys, so a call can be warned twice; one Claude process never overlaps them.
+- Accepted debt M5: a restart after a change in a --plugin-dir tree waits at most 10 s for calls
+  in flight, so concurrent subagent calls routed meanwhile can get "Connection closed" and run
+  unchecked (fail-open, then warned); an installed plugin update changes the root, not the files.
 
 ## Verification (end to end)
 - Full hooks test suite green (gate command above) and `repo-gate.py --pre-push` green.

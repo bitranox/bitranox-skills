@@ -39,14 +39,17 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - hooks/hook_server.py: a stdio MCP server whose one tool, `pretooluse`, answers a PreToolUse
   event through that resident runner, with a commit or push gate and any event that waits too
   long for the runner sent to a `hook_dispatch.py` child process; each answer is recorded in a
-  per-session heartbeat file.
+  per-session heartbeat file. The tool serves only a PreToolUse event: arguments naming any other
+  event (or none) answer `isError` "only PreToolUse is served" and run nothing, since the tool is
+  in the model's tool list and Stop's scripts would otherwise run inside the server.
 - hooks/hook-server-heartbeat.py, dispatched on UserPromptSubmit and Stop: reports once per call
   every tool call of the turn the hook server did not check (not connected, connection closed,
   cancelled, no heartbeat answer, or an internal error), in the main and the subagent
-  transcripts. When hook_server.py itself is missing or cannot be imported, the check says once
-  per session that the guards are off because the hook server module cannot be loaded, naming
-  the exception type; it imports the server module only when it runs, so a broken one no longer
-  crashes the check.
+  transcripts. A turn whose transcript grew past 16 MiB since its prompt (a long autonomous turn)
+  is reported from its newest 16 MiB rather than not at all. When hook_server.py itself is
+  missing or cannot be imported, the check says once per session that the guards are off because
+  the hook server module cannot be loaded, naming the exception type; it imports the server module
+  only when it runs, so a broken one no longer crashes the check.
 - `.mcp.json` and the launchers `hooks/hook-server` (sh) and `hooks/hook-server.cmd` (Windows,
   found by cmd.exe through PATHEXT from the same extensionless command) start the hook server
   once per session. On Windows the .cmd takes Git's bash from `CLAUDE_CODE_GIT_BASH_PATH`, then
@@ -87,6 +90,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   and the heartbeat check reports it.
 - Heartbeat files live under `<config>/bitranox/hook-server/` (`<config>` is `CLAUDE_CONFIG_DIR`,
   else `~/.claude`) and are deleted after 7 days without a write.
+- On Windows without Git Bash the PreToolUse guards are off and not silently: `hook-server.cmd`
+  exits 1 with one stderr line, the server never connects, and Claude Code records a non-blocking
+  hook error for every matched tool call, which still runs. What Claude Code shows for it has not
+  been measured; the heartbeat check, a command hook, cannot run there.
 
 ## [11.40.0]
 

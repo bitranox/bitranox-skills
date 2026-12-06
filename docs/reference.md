@@ -209,8 +209,13 @@ top there, and a level without a pointer block is scaffolded.
 
 - **Update vs reload**: `/plugin marketplace update` serves NEW sessions; a running session keeps
   its version until `/reload-plugins`. Details in [installation.md](installation.md).
-- **Windows without Git Bash**: hooks are skipped silently (never an error); skills still work
-  when invoked. Details in [installation.md](installation.md).
+- **Windows without Git Bash**: the command hooks are skipped silently (never an error); skills
+  still work when invoked. The PreToolUse guards are off as well, and that is not silent:
+  `hooks/hook-server.cmd` finds no Git Bash, writes one stderr line and exits 1, so the hook
+  server never connects and Claude Code records a non-blocking hook error for every matched tool
+  call, which still runs. What Claude Code shows the user for that error has not been measured.
+  The heartbeat check is a command hook itself, so it cannot run there to explain the error.
+  Details in [installation.md](installation.md).
 - **The PreToolUse guards run in an MCP server**: `/mcp` shows it as `plugin:bitranox:hooks`.
   When it is not connected, tool calls run unchecked (fail-open) and the heartbeat check says
   "bitranox guards inactive: ..." once at the end of the turn. `--strict-mcp-config` or a managed
