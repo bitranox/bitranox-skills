@@ -38,8 +38,8 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   changed files at HEAD where a hunk is not enough. Say in the dispatch
   that a finding contradicting the plan is still a finding: it reports it
   labeled plan-mandated, at the severity the rubric gives it (the
-  "Calibration" section of task-reviewer-prompt.md; a rubric defect the
-  plan mandates is Important there).
+  "Severity rubric" section below; a rubric defect the plan mandates is
+  Important there).
 - A dispatch prompt describes one task, not the session's history. Do not
   paste accumulated prior-task summaries ("state after Tasks 1-3") into
   later dispatches  -  a real session's dispatch hit 42k chars of which 99%
@@ -145,3 +145,30 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   subagent with the complete findings list  -  not one fixer per finding.
   Per-finding fixers each rebuild context and re-run suites; a real
   session's final-review fix wave cost more than all its tasks combined.
+
+## Severity rubric
+
+The severity scale the plan-mandated rule above and the final review's triage of plan-mandated
+findings (final-review.md) refer to.
+
+Categorize issues by actual severity. Not everything is Critical. Important means the change
+cannot be trusted until it is fixed: incorrect or fragile behavior, a missed requirement, or
+maintainability damage you would block a merge over - verbatim duplication of a logic block,
+swallowed errors, tests that assert nothing. "Coverage could be broader" and polish suggestions
+are Minor.
+
+Judge reach as well as kind. A defect only an exotic path reaches - a signal or race landing in a
+window of micro- to milliseconds, input no documented use produces, a platform path alias - is
+Minor unless it loses data or opens a security hole; name that path in the finding. So is a test
+that asserts less than it could while the behaviour is correct, and doc wording that misleads no
+caller. Important is wrong behaviour a caller using the change's documented entry points can get.
+
+If the plan or brief explicitly mandates something this rubric calls a defect (a test that
+asserts nothing, verbatim duplication of a logic block), that IS a finding - report it as
+Important, labeled plan-mandated. The plan's authorship does not grade its own work, and tests
+written from the plan share its assumptions, so their passing is no evidence the plan is right.
+Report it; the controller decides who settles it (a fix that changes what the plan text requires
+goes to the human).
+
+Acknowledge what was done well before listing issues - accurate praise helps the implementer
+trust the rest of the feedback.

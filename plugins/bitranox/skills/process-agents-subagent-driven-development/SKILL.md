@@ -809,23 +809,20 @@ trample; the full procedure for each is in [references/interrupted-runs.md](refe
   [references/final-review.md](references/final-review.md) (11 lenses, the writer skills)
 - Dedicated skill reviews (quality mode) and the failure-modes review: no template; write each
   dispatch from its section
-- [task-reviewer-prompt.md](task-reviewer-prompt.md) - not dispatched in either mode; kept for
-  its "Calibration" section, the severity rubric that
-  [references/reviewer-prompts.md](references/reviewer-prompts.md) cites
 
 ## Reference Files
 
 Use the Read tool to load a file below when its topic comes up.
 
-| Topic                                                                                                | File                                                               |
-|------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
-| Interrupted runs - plan mode mid-run, usage-limit stops, borrowed resources, resumed sessions        | [references/interrupted-runs.md](references/interrupted-runs.md)   |
-| Worked example of one plan run; advantages and costs against other ways to execute a plan            | [references/example-workflow.md](references/example-workflow.md)   |
-| Model tiers - the three effort channels, agent roster fixed at session start, model-switch hooks     | [references/model-tiers.md](references/model-tiers.md)             |
-| Pre-flight checks - plan shape, refusal-tightening tasks, plan mode ended, shared-worktree writes    | [references/pre-flight-checks.md](references/pre-flight-checks.md) |
-| Reviewer prompts and fix dispatches - Minors, plan-mandated rule, check of a fix round, fix contract | [references/reviewer-prompts.md](references/reviewer-prompts.md)   |
-| Final whole-branch review - inputs, split by system, browser pass, four instructions                 | [references/final-review.md](references/final-review.md)           |
-| File handoffs - task brief, dispatch contents, commit attribution, stale briefs, report files        | [references/file-handoffs.md](references/file-handoffs.md)         |
+| Topic                                                                                                                 | File                                                               |
+|-----------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
+| Interrupted runs - plan mode mid-run, usage-limit stops, borrowed resources, resumed sessions                         | [references/interrupted-runs.md](references/interrupted-runs.md)   |
+| Worked example of one plan run; advantages and costs against other ways to execute a plan                             | [references/example-workflow.md](references/example-workflow.md)   |
+| Model tiers - the three effort channels, agent roster fixed at session start, model-switch hooks                      | [references/model-tiers.md](references/model-tiers.md)             |
+| Pre-flight checks - plan shape, refusal-tightening tasks, plan mode ended, shared-worktree writes                     | [references/pre-flight-checks.md](references/pre-flight-checks.md) |
+| Reviewer prompts and fix dispatches - Minors, plan-mandated rule, check of a fix round, fix contract, severity rubric | [references/reviewer-prompts.md](references/reviewer-prompts.md)   |
+| Final whole-branch review - inputs, split by system, browser pass, four instructions                                  | [references/final-review.md](references/final-review.md)           |
+| File handoffs - task brief, dispatch contents, commit attribution, stale briefs, report files                         | [references/file-handoffs.md](references/file-handoffs.md)         |
 
 ## Red Flags
 

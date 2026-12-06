@@ -114,7 +114,7 @@ def test_no_mode_runs_a_task_reviewer_and_the_end_reviews_keep_their_order():
     status = _flat(_section("## Handling Implementer Status"))
     assert "**DONE:** No reviewer is dispatched for the task, in either mode." in status
     templates = _section("## Prompt Templates")
-    assert "(task-reviewer-prompt.md) - not dispatched in either mode" in templates
+    assert "task-reviewer-prompt.md" not in templates
     assert "Dispatch task reviewer" not in _skill_text()
     assert "dispatch task reviewer" not in _skill_text()
 
@@ -155,3 +155,17 @@ def test_the_plan_writing_handoff_offers_both_modes_and_attended():
     assert "a plan with no such line runs in cheap mode" in " ".join(handoff.split())
     assert "quality mode adds four dedicated skill reviews of the whole branch" in " ".join(
         handoff.split())
+
+
+def test_the_severity_rubric_lives_in_reviewer_prompts_and_the_task_reviewer_template_is_gone():
+    skill_dir = EXECUTOR
+    assert not (skill_dir / "task-reviewer-prompt.md").exists()
+    rubric = (skill_dir / "references" / "reviewer-prompts.md").read_text(encoding="utf-8")
+    assert "## Severity rubric" in rubric
+    assert "Important, labeled plan-mandated" in rubric
+    final = (skill_dir / "references" / "final-review.md").read_text(encoding="utf-8")
+    assert '"Severity rubric" section of [reviewer-prompts.md]' in final
+    for page in skill_dir.rglob("*.md"):
+        if ".skillwriter" in page.parts:
+            continue
+        assert "task-reviewer-prompt" not in page.read_text(encoding="utf-8"), page

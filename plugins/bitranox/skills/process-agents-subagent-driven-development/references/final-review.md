@@ -63,7 +63,7 @@ Its instructions, in the dispatch:
    it. A departure recorded nowhere is also a DEFECT.
 3. Triage the deferred Minor list: fix before merge, or keep as recorded debt, one line each.
    Re-judge each item labeled plan-mandated at the rubric's severity, not the one it was filed at
-   (the rubric is the "Calibration" section of task-reviewer-prompt.md).
+   (the rubric is the "Severity rubric" section of [reviewer-prompts.md](reviewer-prompts.md)).
 4. Check every decision the PLAN took (an accepted exception, a narrowed scope, a numbered
    decision entry in the plan or the decisions file) against the user's recorded answers in
    `USER-DECISIONS.jsonl`. A plan decision that narrows a user decision, or adds an exception the

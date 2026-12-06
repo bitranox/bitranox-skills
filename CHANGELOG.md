@@ -29,6 +29,15 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.0.2]
+
+### Changed
+
+- process-agents-subagent-driven-development: `task-reviewer-prompt.md` is deleted, since neither
+  mode dispatches a task reviewer. Its severity rubric moves to a "Severity rubric" section of
+  `references/reviewer-prompts.md`, which the plan-mandated rule and the final review's triage
+  now cite.
+
 ## [12.0.1]
 
 ### Docs
