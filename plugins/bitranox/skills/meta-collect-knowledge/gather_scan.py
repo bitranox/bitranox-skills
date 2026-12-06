@@ -289,12 +289,16 @@ def _cached_walk(cache, stamp, cache_ttl, walk):
     return paths
 
 
-def _find_claude_md(root):
-    """Every CLAUDE.md under `root`, pruning vendored/build/hidden dirs. os.walk so we can prune."""
+def _find_claude_md(root, app_data=None):
+    """Every CLAUDE.md under `root`, pruning vendored/build/hidden dirs, junctions and the OS
+    application-data dirs (`app_data`, default `sig.app_data_dirs()`; see `sig.walk_barrier`).
+    os.walk so we can prune."""
+    barred = sig.app_data_dirs() if app_data is None else app_data
     out = []
     try:
         for dirpath, dirnames, filenames in os.walk(root, onerror=_note_walk_error):
-            dirnames[:] = [d for d in dirnames if d not in _VENDOR and not d.startswith(".")]
+            dirnames[:] = [d for d in dirnames if d not in _VENDOR and not d.startswith(".")
+                           and not sig.walk_barrier(os.path.join(dirpath, d), barred)]
             if "CLAUDE.md" in filenames:
                 out.append(str(Path(dirpath) / "CLAUDE.md"))
     except OSError:
@@ -324,19 +328,24 @@ def discover_claude_md(self_cwd, cache_ttl=3600):
         pass
     h = hashlib.sha1(str(root).encode("utf-8", "surrogatepass")).hexdigest()[:12]
     cache = claude_paths.audit_dir() / ("claude-md-paths.%s.txt" % h)
-    paths = _cached_walk(cache, "claude-md:v2", cache_ttl, lambda: _find_claude_md(root))
+    # v3: the walk stopped entering junctions and AppData, so a v2 list may hold paths it no
+    # longer finds.
+    paths = _cached_walk(cache, "claude-md:v3", cache_ttl, lambda: _find_claude_md(root))
     return [p for p in paths if p not in chain]
 
 
 _STORE_DIRNAME = sig.MEMORY_DIRNAME               # the central slug body-store (.claude-memory)
 
 
-def _walk_store_dirs(root):
+def _walk_store_dirs(root, app_data=None):
     """os.walk `root` for `.claude-memory` store DIRS - allow-listing the store dot-dir past the
-    hidden-dir prune, excluding vendored / other-hidden / backup dirs, not descending INTO a store.
+    hidden-dir prune, excluding vendored / other-hidden / backup dirs, junctions and the OS
+    application-data dirs (`app_data`, default `sig.app_data_dirs()`; see `sig.walk_barrier`),
+    not descending INTO a store.
     This walk is the EXPENSIVE part (on a big tree it dominates recall); _curated_store_dirs caches
     it. Facts are globbed FRESH by find_curated_stores, so a newly added fact is never hidden by the
     cache - only the appearance of a brand-new store dir needs a refresh (TTL or generation bump)."""
+    barred = sig.app_data_dirs() if app_data is None else app_data
     dirs = []
     try:
         for dirpath, dirnames, filenames in os.walk(root, onerror=_note_walk_error):
@@ -348,7 +357,8 @@ def _walk_store_dirs(root):
             dirnames[:] = [x for x in dirnames
                            if (x == _STORE_DIRNAME
                                or (x not in _VENDOR and not x.startswith(".")))
-                           and ".bak-" not in x and not x.endswith(".bak")]
+                           and ".bak-" not in x and not x.endswith(".bak")
+                           and not sig.walk_barrier(os.path.join(dirpath, x), barred)]
     except OSError:
         pass
     return dirs
@@ -364,7 +374,7 @@ def _curated_store_dirs(root, cache_ttl=3600):
     falls back to a live walk."""
     key = hashlib.sha1(("dirs:" + str(root)).encode("utf-8", "surrogatepass")).hexdigest()[:12]
     cache = sig.audit_dir() / ("curated-dirs.%s.txt" % key)
-    stamp = "v2 gen:%d" % sig.stores_generation()
+    stamp = "v3 gen:%d" % sig.stores_generation()   # v3: junctions and AppData no longer walked
     return _cached_walk(cache, stamp, cache_ttl, lambda: _walk_store_dirs(root))
 
 

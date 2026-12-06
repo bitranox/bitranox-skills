@@ -534,5 +534,43 @@ command hook, not part of [87]) was `hook_cancelled` at its 30 s timeout. Timed 
 five scripts finish in under 1 s; `recall-memory.py` does not finish in 40 s, and a stack dump
 shows it in `gather_scan._walk_store_dirs`, an `os.walk` of the whole user profile (a discovery
 root) looking for `.claude-memory` dirs. That walk's result is cached only once it completes, so on
-this VM it never completes and every prompt pays the full timeout. Recorded as its own backlog
-item.
+this VM it never completes and every prompt pays the full timeout. Recorded as backlog item
+[88], fixed as described below.
+
+### Recall walk on Windows ([88])
+
+Where the walk spent its time, measured on the Windows dev VM (Python 3.14.6, a German profile)
+with the store walk's own prune rules: two causes on the same path, each enough on its own to
+exceed the 30 s timeout.
+
+- **Junctions.** `os.walk(followlinks=False)` skips a symlinked dir but enters a junction, because
+  `os.path.islink` is False for one. The profile's compatibility junctions point back at their own
+  parent (`AppData\Local\Anwendungsdaten` -> `AppData\Local`), so the walk went
+  `...\Anwendungsdaten\Anwendungsdaten\...` and was still inside AppData after 60 s.
+- **AppData itself.** With junctions pruned, the profile walk visited 101,438 dirs in 53-67 s
+  (two runs), almost all of them in AppData (package caches, interpreters, browser data). With
+  junctions AND AppData pruned it visited 2,286 dirs in 1.0 s. Fixing only the junction loop
+  would have left the hook timing out.
+
+The fix prunes both in every walk over a discovery root (`self_improve_signals.walk_barrier`,
+`app_data_dirs`). Base (the release before) against fix on the same VM, each walk in its own child
+process under a 90 s limit:
+
+```
+walk                       base       fix
+loop fixture, stores       TIMEOUT    0.0 s, 1 store
+loop fixture, CLAUDE.md    TIMEOUT    0.0 s, 1 file
+loop fixture, trees        TIMEOUT    0.0 s, 1 tree
+real profile, stores       TIMEOUT    1.2 s, 0 stores
+real profile, CLAUDE.md    TIMEOUT    1.2 s, 10 files
+real profile, trees        TIMEOUT    1.2 s, 10 dirs
+```
+
+The loop fixture is a project dir holding a store and a CLAUDE.md, with one junction from inside
+it back to the top and one from the top into it.
+
+Live, with Claude Code on the same VM: haiku -p sessions with the plugin dir of each arm,
+interleaved base, fix, fix, base, base, fix, the dispatch outcome read from each session's debug
+log. Every base session's UserPromptSubmit dispatch was cancelled at its timeout (30.2-30.3 s);
+every fix session's finished with status 0, in 2,257 ms (the first, which built the walk caches),
+1,038 ms and 862 ms.

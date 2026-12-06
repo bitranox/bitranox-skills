@@ -232,6 +232,48 @@ def test_find_curated_stores_also_collects_central_uuid_store_bodies(tmp_path, m
     assert any(fwd(p).endswith("/facts/ab/abcd1234-0000-5000-8000-000000000000.md") for p in got)
 
 
+def _profile_with_app_data(tmp_path):
+    """A profile dir holding a store and a CLAUDE.md in a project AND under AppData:
+    (profile, the app-data set a Windows host would compute for it)."""
+    prof = tmp_path / "profile"
+    for rel in ("proj", "AppData/Local/tool", "AppData/Roaming/tool"):
+        (prof / rel / ".claude-memory" / "facts").mkdir(parents=True)
+        (prof / rel / "CLAUDE.md").write_text("x", encoding="utf-8")
+    return prof, sig.app_data_dirs(environ={}, platform="win32", home=prof)
+
+
+def test_the_store_walk_does_not_enter_the_app_data_dir(tmp_path):
+    prof, app_data = _profile_with_app_data(tmp_path)
+    got = G._walk_store_dirs(str(prof), app_data=app_data)
+    assert [fwd(p) for p in got] == [fwd(prof / "proj" / ".claude-memory")]
+
+
+def test_the_claude_md_walk_does_not_enter_the_app_data_dir(tmp_path):
+    prof, app_data = _profile_with_app_data(tmp_path)
+    got = G._find_claude_md(str(prof), app_data=app_data)
+    assert [fwd(p) for p in got] == [fwd(prof / "proj" / "CLAUDE.md")]
+
+
+def _junction(link, target):
+    """A directory junction at `link` pointing at `target` (Windows only)."""
+    import _winapi  # noqa: PLC0415 - Windows-only module, imported where a test needs it
+    _winapi.CreateJunction(str(target), str(link))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="directory junctions exist only on Windows")
+def test_the_store_and_claude_md_walks_do_not_enter_a_junction_that_loops_back(tmp_path):
+    # A localised profile's compatibility junctions (AppData\Local\Anwendungsdaten) point back at
+    # their own parent; os.walk follows a junction, so the walk repeated the tree without end.
+    top = tmp_path / "top"
+    (top / "proj" / ".claude-memory" / "facts").mkdir(parents=True)
+    (top / "proj" / "CLAUDE.md").write_text("x", encoding="utf-8")
+    _junction(top / "proj" / "loop", top)
+    _junction(top / "other", top / "proj")
+    assert G._walk_store_dirs(str(top), app_data=frozenset()) == [
+        str(top / "proj" / ".claude-memory")]
+    assert G._find_claude_md(str(top), app_data=frozenset()) == [str(top / "proj" / "CLAUDE.md")]
+
+
 def _home_root(tmp_path, monkeypatch):
     """Isolate HOME (where the dir-cache lives) and return a fresh roots dir to seed stores under."""
     h = tmp_path / "home"

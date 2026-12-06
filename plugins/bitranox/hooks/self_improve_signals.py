@@ -2026,13 +2026,61 @@ def _is_dir(p: _StrPath) -> bool:
         return False
 
 
-def find_claude_md_dirs(roots: Iterable[_StrPath]) -> list[Path]:
+def app_data_dirs(environ: Mapping[str, str] | None = None, platform: str | None = None,
+                  home: _StrPath | None = None) -> frozenset[str]:
+    """The profile's OS application-data dirs that a walk over a discovery root does not enter,
+    absolute and `os.path.normcase`d as `walk_barrier` compares them.
+
+    On Windows that is AppData: the parent of %APPDATA% and of %LOCALAPPDATA%, plus
+    <home>\\AppData for a profile whose variables are unset. AppData plays the part that
+    ~/.cache, ~/.config and ~/.local play on Linux, which every walk here already skips by their
+    leading dot, and it holds package caches, interpreters and browser data rather than knowledge
+    trees. Entering it multiplies a profile walk many times over and put the per-prompt recall
+    hook past its timeout on every prompt. Empty on every other platform: macOS's ~/Library is the
+    nearest analogue, but it also holds iCloud Drive (~/Library/Mobile Documents), where a user
+    can keep a knowledge tree, so it is walked as before.
+
+    `environ`, `platform` and `home` default to the running process's; tests pass them."""
+    env = os.environ if environ is None else environ
+    if (sys.platform if platform is None else platform) != "win32":
+        return frozenset()
+    out = {os.path.dirname(os.path.abspath(value))
+           for value in (env.get("APPDATA"), env.get("LOCALAPPDATA")) if value}
+    out.add(os.path.abspath(os.path.join(os.fspath(Path.home() if home is None else home),
+                                         "AppData")))
+    return frozenset(os.path.normcase(p) for p in out)
+
+
+def walk_barrier(path: _StrPath, app_data: frozenset[str]) -> bool:
+    """True when a walk over a discovery root must not enter the directory `path`: it is a
+    junction, or one of `app_data` (from `app_data_dirs`, computed once per walk).
+
+    os.walk(followlinks=False) declines a symlinked dir but enters a junction, Windows' other
+    directory link, because os.path.islink is False for one. A localised Windows profile carries
+    compatibility junctions such as AppData\\Local\\Anwendungsdaten that point back at their own
+    parent, so a walk entering them repeats the same tree down to the path length limit. Every
+    walk here already declines symlinks so that a link into another tree never merges the two; a
+    junction is the same kind of link and is declined for the same reason. A tree reached only
+    through one is found by naming its target in `discovery_roots`.
+
+    Costs nothing off Windows: os.path.isjunction answers False there without a system call, and
+    `app_data` is empty."""
+    if os.path.isjunction(path):
+        return True
+    return bool(app_data) and os.path.normcase(os.path.abspath(path)) in app_data
+
+
+def find_claude_md_dirs(roots: Iterable[_StrPath],
+                        app_data: frozenset[str] | None = None) -> list[Path]:
     """Every dir under `roots` that carries a `CLAUDE.md` - the raw material for tree discovery.
-    Prunes vendor/hidden/backup dirs, the store dirs themselves, Claude's config dir, and the
-    excluded anchor dirs; never follows symlinks (a link into another tree must not merge them)."""
+    Prunes vendor/hidden/backup dirs, the store dirs themselves, Claude's config dir, the
+    excluded anchor dirs and the OS application-data dirs (`app_data`, default
+    `app_data_dirs()`); never follows a symlink or a junction (a link into another tree must not
+    merge them, see `walk_barrier`)."""
     out: set[Path] = set()
     excluded = {str(d) for d in excluded_anchor_dirs()}
     config_dir = str(claude_paths.config_dir())
+    barred = app_data_dirs() if app_data is None else app_data
     for root in roots:
         try:
             for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -2046,7 +2094,8 @@ def find_claude_md_dirs(roots: Iterable[_StrPath]) -> list[Path]:
                                if d not in VENDOR_DIRNAMES
                                and d not in (MEMORY_DIRNAME, CURATED_DIRNAME)
                                and not d.startswith(".")
-                               and ".bak-" not in d and not d.endswith(".bak")]
+                               and ".bak-" not in d and not d.endswith(".bak")
+                               and not walk_barrier(os.path.join(dirpath, d), barred)]
                 if "CLAUDE.md" in filenames and dirpath not in excluded:
                     out.add(Path(dirpath))
         except OSError:

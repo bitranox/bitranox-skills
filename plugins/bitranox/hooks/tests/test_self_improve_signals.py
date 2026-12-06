@@ -1790,6 +1790,55 @@ def test_find_claude_md_dirs_does_not_follow_symlinks(tmp_path):
     assert got == []                                   # a symlinked tree is never merged in
 
 
+def test_app_data_dirs_on_windows_names_the_parents_of_appdata_and_localappdata(tmp_path):
+    home = tmp_path / "home"
+    env = {"APPDATA": str(home / "AppData" / "Roaming") + os.sep,   # trailing separator too
+           "LOCALAPPDATA": str(tmp_path / "elsewhere" / "Local")}
+    got = S.app_data_dirs(environ=env, platform="win32", home=home)
+    assert got == {os.path.normcase(str(home / "AppData")),
+                   os.path.normcase(str(tmp_path / "elsewhere"))}
+
+
+def test_app_data_dirs_falls_back_to_home_appdata_when_the_variables_are_unset(tmp_path):
+    got = S.app_data_dirs(environ={}, platform="win32", home=tmp_path)
+    assert got == {os.path.normcase(str(tmp_path / "AppData"))}
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_app_data_dirs_is_empty_off_windows(tmp_path, platform):
+    env = {"APPDATA": str(tmp_path / "AppData" / "Roaming")}
+    assert S.app_data_dirs(environ=env, platform=platform, home=tmp_path) == frozenset()
+
+
+def test_find_claude_md_dirs_does_not_enter_the_app_data_dir(tmp_path):
+    home = tmp_path / "home"
+    for rel in ("proj", "AppData/Local/pkg", "AppData/Roaming/tool"):
+        (home / rel).mkdir(parents=True)
+        (home / rel / "CLAUDE.md").write_text("x\n", encoding="utf-8")
+    app_data = S.app_data_dirs(environ={}, platform="win32", home=home)
+    got = S.find_claude_md_dirs([str(home)], app_data=app_data)
+    assert got == [home / "proj"]
+
+
+def _junction(link, target):
+    """A directory junction at `link` pointing at `target` (Windows only)."""
+    import _winapi  # noqa: PLC0415 - Windows-only module, imported where a test needs it
+    _winapi.CreateJunction(str(target), str(link))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="directory junctions exist only on Windows")
+def test_find_claude_md_dirs_does_not_enter_a_junction_that_loops_back(tmp_path):
+    # A localised profile's compatibility junctions (AppData\Local\Anwendungsdaten) point back at
+    # their own parent; os.walk follows a junction, so the walk repeated the tree without end.
+    top = tmp_path / "top"
+    (top / "proj").mkdir(parents=True)
+    (top / "proj" / "CLAUDE.md").write_text("x\n", encoding="utf-8")
+    _junction(top / "proj" / "loop", top)
+    _junction(top / "other", top / "proj")
+    got = S.find_claude_md_dirs([str(top)], app_data=frozenset())
+    assert got == [top / "proj"]
+
+
 def test_tree_groups_two_independent_trees(two_trees):
     md = S.find_claude_md_dirs([str(two_trees.root)])
     groups = S.tree_groups(md)

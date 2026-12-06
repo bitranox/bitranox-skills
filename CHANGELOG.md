@@ -29,6 +29,21 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.0.3]
+
+### Fixed
+
+- Recall on Windows: the UserPromptSubmit dispatch no longer runs into its 30 s timeout on every
+  prompt. The walks over the discovery roots (the user profile by default) that look for memory
+  stores and CLAUDE.md files now skip directory junctions, which `os.walk` enters although it
+  skips symlinks (a localised profile's compatibility junctions point back into the profile, so
+  the walk never ended), and the profile's AppData dir, the Windows counterpart of the dot-dirs
+  these walks already skip on Linux. This covers recall's and gather's store walk and CLAUDE.md
+  walk and tree discovery (`find_claude_md_dirs`). A knowledge tree reachable only through a
+  junction is found by naming its target in `discovery_roots`. macOS's `~/Library` is still
+  walked, because it can hold iCloud Drive. Measurements:
+  docs/plans/2026-12-05-mcp-tool-hook-spike.md, "Recall walk on Windows ([88])".
+
 ## [12.0.2]
 
 ### Changed
