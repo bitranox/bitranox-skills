@@ -42,10 +42,10 @@ def _hooks_json(tmp_path, *, matcher="Bash|PowerShell|Edit", extra_mcp=False):
 class Transcript:
     """A transcript file written one record at a time, each a second after the one before."""
 
-    def __init__(self, path, start=T0):
+    def __init__(self, path, start=T0, first_id=0):
         self.path = path
         self.clock = start
-        self._n = 0
+        self._n = first_id  # tool_use ids count up from here; give each file of one test its own range
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("", encoding="utf-8")
 
@@ -61,6 +61,13 @@ class Transcript:
     def prompt(self, text="do the thing"):
         self._add({"type": "user", "origin": {"kind": "human"},
                    "message": {"role": "user", "content": text}})
+
+    def filler(self, size):
+        """Assistant text records of about 4 KB, at least ``size`` bytes in all, sharing one timestamp."""
+        record = json.dumps({"type": "assistant", "timestamp": self._stamp(),
+                             "message": {"content": [{"type": "text", "text": "x" * 4000}]}}) + "\n"
+        with self.path.open("a", encoding="utf-8") as handle:
+            handle.write(record * (size // len(record) + 1))
 
     def queued(self, text="also this"):
         self._add({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text,
@@ -400,7 +407,7 @@ def test_a_50_mb_transcript_is_read_in_bounded_time_and_memory(env):
         _current, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    assert message is None  # the prompt lies past the byte cap: not known, so silent
+    _assert_warns(message, 1)  # the prompt lies past the byte cap; the call after the filler is read
     assert elapsed < 10
     assert peak < 3 * H.READ_BLOCK + 4 * 1024 * 1024
 
@@ -414,13 +421,46 @@ def test_a_single_50_mb_line_is_read_in_bounded_memory(env):
     _beat(config, [])
     tracemalloc.start()
     try:
-        assert check() is None
+        message = check()
         _current, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
+    _assert_warns(message, 1)  # the call after the line is read before the cap cuts the line
     # Measured 16 MiB: the line's pieces up to the cap. A literal, so a raised cap cannot raise the
     # bound with it; reading the whole 50 MB line would hold it twice.
     assert peak < 40 * 1024 * 1024
+
+
+def test_a_failure_record_past_the_byte_cap_warns_at_turn_end_and_the_next_prompt_stays_silent(env):
+    config, t, check = env
+    t.prompt()
+    t.filler(H.TRANSCRIPT_BYTE_CAP + 2 * H.READ_BLOCK)
+    tid = t.call("Bash")
+    t.hook("hook_non_blocking_error", tid, stderr="MCP server '%s' not connected" % SERVER,
+           stdout="", exitCode=1)
+    t.text()
+    _beat(config, [tid])
+    _assert_warns(check("Stop"), 1)
+    t.prompt("second")
+    assert check("UserPromptSubmit") is None
+
+
+def test_past_the_byte_cap_subagents_are_read_from_the_oldest_main_record_read(env):
+    config, t, check = env
+    subagents = t.path.with_suffix("") / "subagents"
+    earlier = Transcript(subagents / "agent-earlier.jsonl", start=T0 - timedelta(hours=1), first_id=100)
+    earlier.call("Bash")
+    two_hours_ago = time.time() - 2 * 3600
+    os.utime(earlier.path, (two_hours_ago, two_hours_ago))
+    t.prompt()
+    t.filler(H.TRANSCRIPT_BYTE_CAP + 2 * H.READ_BLOCK)
+    t.call("Agent")
+    sub = Transcript(subagents / "agent-now.jsonl", start=t.clock, first_id=200)
+    sub.call("Bash")
+    sub.text()
+    t.text()
+    _beat(config, [])
+    _assert_warns(check("Stop"), 1)  # the subagent of this turn, not the one of an earlier turn
 
 
 # --- the hook entry --------------------------------------------------------------------------------

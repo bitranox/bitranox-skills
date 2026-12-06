@@ -53,10 +53,24 @@ Decisions:
   starts at the top. Pinned by ::test_no_matched_call_since_the_last_prompt_is_silent,
   ::test_the_new_prompt_already_on_disk_does_not_hide_the_turn_before_it and
   ::test_a_prompt_queued_mid_turn_does_not_cut_the_turn.
-- The main transcript is read at most TRANSCRIPT_BYTE_CAP bytes; reaching it before the turn's
-  start means the turn is not known, and the check is silent. Pinned by
+- The main transcript is read at most TRANSCRIPT_BYTE_CAP bytes. When the cap runs out before the
+  turn's prompt (a long autonomous turn), the records already read are the turn's newest ones,
+  each read with every record after it, and they are reported as usual; reported.json keeps a
+  call reported at Stop out of the next prompt's check, which reads the same part again. Calls
+  in the part not read go unreported: fail-open stays visible for the newest 16 MiB, not for the
+  whole turn. Pinned by
+  ::test_a_failure_record_past_the_byte_cap_warns_at_turn_end_and_the_next_prompt_stays_silent,
   ::test_a_50_mb_transcript_is_read_in_bounded_time_and_memory and
-  ::test_a_single_50_mb_line_is_read_in_bounded_memory.
+  ::test_a_single_50_mb_line_is_read_in_bounded_memory (both also pin the time and memory bound).
+- Rejected: staying silent when the cap runs out (the earlier rule, "not known = silent"): it hid
+  exactly the long autonomous turn the Stop check exists for, even when the failure record was in
+  the bytes that were read.
+- With the cap reached, the subagent window starts at the oldest timestamp among the main records
+  read, not at the unknown prompt: a subagent file last changed before it, and subagent records
+  older than it, belong to the unread part of this turn or to an earlier turn. Reading every
+  subagent file instead would report calls of earlier turns that answered_ids no longer holds.
+  With no timestamp among the records read, every file is read (window start unknown), within
+  SUBAGENT_BYTE_CAP. Pinned by ::test_past_the_byte_cap_subagents_are_read_from_the_oldest_main_record_read.
 - Subagents write their calls and hook records to their own transcripts,
   `<transcript minus .jsonl>/subagents/agent-<id>.jsonl` or `.../subagents/workflows/<wf>/agent-<id>.jsonl`
   (both measured). Files changed since the turn's prompt are read, newest first, records older than
@@ -363,22 +377,49 @@ def _note(record: dict[str, object], server: _Server, turn: _Turn) -> None:
 # --- the turn ------------------------------------------------------------------------------------
 
 
+@dataclass(slots=True)
+class _MainScan:
+    """Where the backwards read of the main transcript stands."""
+
+    server: _Server
+    turn: _Turn
+    seen_assistant: bool = False
+    skipped_current: bool = False
+    oldest: float | None = None  # the earliest timestamp of a record noted so far
+
+    def take(self, record: dict[str, object]) -> _Window | None:
+        """Note one record; the turn's window when ``record`` is the prompt that starts it."""
+        if record.get("type") == "user" and human_text(record):
+            if self.seen_assistant or self.skipped_current:
+                return _Window(_epoch(record))
+            self.skipped_current = True  # the prompt being submitted now: its turn has not run
+            return None
+        self.seen_assistant = self.seen_assistant or record.get("type") == "assistant"
+        stamp = _epoch(record)
+        if stamp is not None:
+            self.oldest = stamp if self.oldest is None else min(self.oldest, stamp)
+        _note(record, self.server, self.turn)
+        return None
+
+
 def _read_main(path: Path, server: _Server, turn: _Turn) -> _Window:
     """Read the main transcript back to the turn's prompt; the window it found.
 
+    When TRANSCRIPT_BYTE_CAP runs out before the prompt, what was read stays in ``turn`` (the
+    turn's newest records, each with every record after it) and the window starts at the oldest
+    timestamp read (see Decisions).
+
     Raises:
         OSError: the transcript could not be read.
-        _CapReached: TRANSCRIPT_BYTE_CAP ran out before the prompt.
     """
-    seen_assistant = skipped_current = False
-    for record in _records_backward(path, _Budget(TRANSCRIPT_BYTE_CAP)):
-        if record.get("type") == "user" and human_text(record):
-            if seen_assistant or skipped_current:
-                return _Window(_epoch(record))
-            skipped_current = True  # the prompt being submitted now: its turn has not run
-            continue
-        seen_assistant = seen_assistant or record.get("type") == "assistant"
-        _note(record, server, turn)
+    scan = _MainScan(server, turn)
+    try:
+        for record in _records_backward(path, _Budget(TRANSCRIPT_BYTE_CAP)):
+            window = scan.take(record)
+            if window is not None:
+                return window
+    except _CapReached:
+        return _Window(scan.oldest)
     return _Window(None)
 
 
@@ -503,7 +544,7 @@ def _read_turn(transcript: Path, server: _Server) -> _Turn | None:
     turn = _Turn()
     try:
         window = _read_main(transcript, server, turn)
-    except (OSError, _CapReached):
+    except OSError:
         return None
     _read_subagents(transcript, window, server, turn)
     return turn
