@@ -116,7 +116,8 @@ from hook_dispatch import Answer, ResidentRunner, dispatch_event, listed_scripts
 
 __all__ = ["HEARTBEAT_VERSION", "INPUT_FIELDS", "LOCK_WAIT_SECONDS", "MAX_ANSWERED_IDS", "MAX_REQUEST_BYTES",
            "TOOL_DESCRIPTION", "TOOL_NAME", "Dispatched", "Heartbeat", "HeartbeatStatus", "HookCallInput",
-           "ResidentDispatcher", "heartbeat_path", "main", "neutral_dir", "parse_heartbeat", "run_server"]
+           "ResidentDispatcher", "heartbeat_dir", "heartbeat_path", "main", "neutral_dir", "parse_heartbeat",
+           "run_server", "write_atomically"]
 
 _HERE: Final = Path(__file__).resolve().parent
 PROTOCOL_VERSION: Final = "2025-06-18"
@@ -231,7 +232,13 @@ class Heartbeat:
 _HEARTBEAT_KEYS: Final = frozenset({"version", "pid", "at_epoch", "status", "answered_ids"})
 
 
-def _heartbeat_dir(config: Path | None = None) -> Path:
+def heartbeat_dir(config: Path | None = None) -> Path:
+    """The directory holding every session's heartbeat, under ``config`` (default: the Claude config dir).
+
+    Examples:
+        >>> heartbeat_dir(Path("cfg")).as_posix()
+        'cfg/bitranox/hook-server'
+    """
     return (config or claude_paths.config_dir()) / "bitranox" / "hook-server"
 
 
@@ -246,7 +253,7 @@ def heartbeat_path(session_id: str, config: Path | None = None) -> Path | None:
     """
     if not isinstance(session_id, str) or not _PLAIN_NAME.fullmatch(session_id):
         return None
-    return _heartbeat_dir(config) / f"{session_id}.json"
+    return heartbeat_dir(config) / f"{session_id}.json"
 
 
 def parse_heartbeat(text: str) -> Heartbeat | None:
@@ -303,7 +310,7 @@ class _HeartbeatBook:
                 ids.append(call.tool_use_id)
                 del ids[:-MAX_ANSWERED_IDS]
             beat = Heartbeat(HEARTBEAT_VERSION, os.getpid(), time.time(), status, tuple(ids))
-            _write_atomically(path, beat.to_json())
+            write_atomically(path, beat.to_json())
 
 
 def _read_ids(path: Path) -> tuple[str, ...]:
@@ -315,7 +322,14 @@ def _read_ids(path: Path) -> tuple[str, ...]:
     return beat.answered_ids if beat is not None else ()
 
 
-def _write_atomically(path: Path, text: str) -> None:
+def write_atomically(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` as UTF-8 with LF through a temp file beside it, then replace.
+
+    A reader sees the old file or the new one, never a half-written one.
+
+    Raises:
+        OSError: the directory could not be created or the file could not be written.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
     try:
