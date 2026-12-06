@@ -473,7 +473,10 @@ def test_every_registered_command_is_short():
     dispatch.json and the command names only the event.
     """
     config = json.loads((HOOKS_DIR / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    commands = [h["command"] for groups in config.values() for group in groups for h in group["hooks"]]
+    handlers = [h for groups in config.values() for group in groups for h in group["hooks"]]
+    commands = [h["command"] for h in handlers if h["type"] == "command"]
+    # The PreToolUse mcp_tool handler has no command; Claude Code names it `<server>/<tool>`.
+    assert [h["type"] for h in handlers if h["type"] != "command"] == ["mcp_tool"]
     assert commands
     assert [c for c in commands if len(c) > 160] == []
     assert all(g.command_args == (f"--event={g.event}",) for g in _groups())

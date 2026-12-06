@@ -17,5 +17,10 @@ plugins/bitranox/skills/*/.skillwriter/decisions.jsonl text eol=lf merge=union
 # git hooks are extensionless bash scripts: a CRLF checkout makes the shebang read `bash\r`,
 # so git's run of the hook fails before the gate starts.
 githooks/* text eol=lf
+# The hook server's sh launcher has no extension for the *.sh rule to match: pin it LF too.
+plugins/bitranox/hooks/hook-server text eol=lf
+# cmd.exe runs the hook server's Windows launcher: CRLF in every checkout, whatever core.autocrlf
+# says, since cmd.exe can mis-read labels and goto in a batch file with LF-only line ends.
+*.cmd text eol=crlf
 # Let git decide for everything else.
 * text=auto

@@ -1464,3 +1464,57 @@ def test_the_front_matter_checks_read_a_skill_md_once(tmp_path):
     got = json.loads(proc.stdout)
     assert got["opens"] == 1
     assert any("`description:` holds a `: `" in p for p in got["problems"])  # the checks still ran
+
+
+# --- an mcp_tool handler's server: does its .mcp.json command and args resolve? ---------------
+
+def _mcp_plugin(tmp_path, servers, handler_server="plugin:p:hooks"):
+    """A plugin `p` whose hooks.json runs PreToolUse through an mcp_tool handler on `handler_server`."""
+    root = tmp_path / "p"
+    (root / ".claude-plugin").mkdir(parents=True)
+    (root / ".claude-plugin" / "plugin.json").write_text('{"name": "p"}', encoding="utf-8")
+    (root / "hooks").mkdir()
+    (root / "hooks" / "hooks.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+        {"type": "mcp_tool", "server": handler_server, "tool": "pretooluse", "input": {}}]}]}}),
+        encoding="utf-8")
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    return root
+
+
+def test_mcp_server_problems_expands_the_plugin_root_and_flags_a_missing_command_or_arg(tmp_path):
+    root = _mcp_plugin(tmp_path, {"hooks": {"command": "${CLAUDE_PLUGIN_ROOT}/hooks/start",
+                                            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/srv.py", "--flag"]},
+                                  "tool": {"command": "npx", "args": ["some-package"]}})
+    missing = sorted(Path(p).name for _server, p in hc.mcp_server_problems(root / ".mcp.json"))
+    assert missing == ["srv.py", "start"]
+    (root / "hooks" / "start").write_text("#!/bin/sh\n", encoding="utf-8")
+    (root / "hooks" / "srv.py").write_text("", encoding="utf-8")
+    assert hc.mcp_server_problems(root / ".mcp.json") == []  # a bare `npx` is found on PATH, not checked
+
+
+def test_registration_problems_checks_an_mcp_tool_handler_through_its_plugins_mcp_json(tmp_path):
+    root = _mcp_plugin(tmp_path, {"hooks": {"command": "${CLAUDE_PLUGIN_ROOT}/hooks/start"}})
+    problems = hc.registration_problems(root / "hooks" / "hooks.json", home=tmp_path)
+    assert [(e, c, Path(p).name) for e, c, p in problems] == [
+        ("PreToolUse", "mcp_tool plugin:p:hooks/pretooluse", "start")]
+    (root / "hooks" / "start").write_text("#!/bin/sh\n", encoding="utf-8")
+    assert hc.registration_problems(root / "hooks" / "hooks.json", home=tmp_path) == []
+
+
+def test_registration_problems_names_an_mcp_tool_server_the_plugin_does_not_define(tmp_path):
+    root = _mcp_plugin(tmp_path, {"other": {"command": "npx"}})
+    problems = hc.registration_problems(root / "hooks" / "hooks.json", home=tmp_path)
+    assert len(problems) == 1 and problems[0][1] == "mcp_tool plugin:p:hooks/pretooluse"
+    assert problems[0][2].endswith(".mcp.json: no server 'hooks'")
+
+
+def test_registration_problems_leaves_an_mcp_tool_server_of_another_plugin_unchecked(tmp_path):
+    """Its .mcp.json is not this plugin's to read: no finding rather than a guess."""
+    root = _mcp_plugin(tmp_path, {}, handler_server="plugin:other:hooks")
+    assert hc.registration_problems(root / "hooks" / "hooks.json", home=tmp_path) == []
+
+
+def test_the_shipped_plugins_hook_registrations_all_resolve():
+    hooks_json = Path(__file__).resolve().parent.parent / "hooks.json"
+    assert hc.registration_problems(hooks_json) == []
+    assert hc.mcp_server_problems(hooks_json.parent.parent / ".mcp.json") == []

@@ -1,15 +1,17 @@
 """A stdio MCP server that answers the bitranox PreToolUse hook from one resident Python process.
 
-Started by the plugin's `.mcp.json` (server `hooks`, scoped `plugin:bitranox:hooks`) as
+Started by the plugin's `.mcp.json` (server `hooks`, scoped `plugin:bitranox:hooks`) through the
+launcher `hooks/hook-server` (a sh script; on Windows cmd.exe runs `hook-server.cmd` through
+PATHEXT), which runs
     bash run-python.sh <hooks>/hook_server.py
-it speaks JSON-RPC 2.0 over its stdin and stdout, one message per line (initialize, tools/list,
-tools/call, ping), and offers one tool, `pretooluse`. Claude Code calls that tool as an
-`mcp_tool` hook with the event's fields substituted into the `input` template (INPUT_FIELDS); the
-server rebuilds the event, runs dispatch.json's script list for it through hook_dispatch's
-ResidentRunner, and answers the merged stdout, or "{}" for no opinion. Every script keeps the
-answer it gives as a process: the runner runs each script's `if __name__ == "__main__":` block
-under the same isolation, and an event the resident path must not hold up runs as exactly that
-process (`hook_dispatch.py --event=<event>`).
+with Git's bash on Windows. It speaks JSON-RPC 2.0 over its stdin and stdout, one message per
+line (initialize, tools/list, tools/call, ping), and offers one tool, `pretooluse`. Claude Code
+calls that tool as an `mcp_tool` hook with the event's fields substituted into the `input`
+template (INPUT_FIELDS); the server rebuilds the event, runs dispatch.json's script list for it
+through hook_dispatch's ResidentRunner, and answers the merged stdout, or "{}" for no opinion.
+Every script keeps the answer it gives as a process: the runner runs each script's
+`if __name__ == "__main__":` block under the same isolation, and an event the resident path must
+not hold up runs as exactly that process (`hook_dispatch.py --event=<event>`).
 
 Per call the server also writes a heartbeat, `<config dir>/bitranox/hook-server/<session>.json`,
 which the UserPromptSubmit check reads to tell the user when a PreToolUse call went unchecked.
@@ -52,6 +54,16 @@ Decisions:
   and discarded, keeping only its first and last bytes to find the request id, and answered
   isError "event too large to check". Pinned by
   ::test_a_request_line_over_the_cap_answers_is_error_without_growing_past_it.
+- An answer whose text takes more than MAX_ANSWER_BYTES (8 MiB) in the reply line, JSON escapes
+  counted, answers isError "answer too large to send" instead, and the heartbeat records an
+  error. Claude Code reads a reply line past 16 MiB as "a message from the server was too large",
+  REFUSES the tool call the hook was checking and closes the connection (measured, Claude Code
+  2.1.337: a 16,777,210-byte line was read, a 16,777,260-byte one refused), so an oversized answer
+  would block by accident; the bound keeps every failure fail-open and visible. The cost: a deny
+  whose own text is that large is lost (no script writes one; Claude Code saves any output past
+  10,000 characters to a file). Pinned by
+  ::test_an_answer_over_the_cap_answers_is_error_instead_of_a_message_claude_code_refuses and
+  ::test_the_answer_cap_stays_below_the_message_size_claude_code_was_measured_to_refuse.
 - Every tools/call runs on its own worker thread (at most MAX_IN_FLIGHT at once), so the reader
   never waits for a dispatch: three subagents' calls were measured in flight together. The
   resident dispatch holds one lock, because hook_dispatch swaps process-wide state (std streams,
@@ -84,6 +96,14 @@ Decisions:
   connects normally on that error, measured). Pinned by
   ::test_a_malformed_line_is_ignored_and_a_notification_gets_no_reply and
   ::test_initialize_tools_list_tools_call_and_ping.
+- One extensionless command starts the server on every OS: `.mcp.json` names
+  `${CLAUDE_PLUGIN_ROOT}/hooks/hook-server`. Claude Code starts a stdio server through cmd.exe on
+  Windows, which applies PATHEXT and runs `hook-server.cmd` beside it; without a .cmd it reads the
+  file's shebang and fails on `sh` (both measured on Claude Code 2.1.337 on the Windows dev VM).
+  The .cmd takes bash from CLAUDE_CODE_GIT_BASH_PATH (the variable Claude Code itself reads for
+  Git Bash), then from beside `git` on PATH, then from the Git for Windows install dirs, never a
+  bare `bash`, which can be WSL's; with none it writes one stderr line and exits 1. Pinned by
+  tests/test_hook_server_launchers.py, whose Windows tests run on the Windows dev VM.
 - Rejected: reading requests with sys.stdin in text mode (CRLF and locale decoding on Windows),
   dispatching on the reader thread (one slow gate would stall every subagent), `onFailure:
   "block"` (a broken server would block every Bash call; the user chose fail-open plus a warning),
@@ -114,7 +134,8 @@ from typing import BinaryIO, Final
 import claude_paths
 from hook_dispatch import Answer, ResidentRunner, dispatch_event, listed_scripts
 
-__all__ = ["HEARTBEAT_VERSION", "INPUT_FIELDS", "LOCK_WAIT_SECONDS", "MAX_ANSWERED_IDS", "MAX_REQUEST_BYTES",
+__all__ = ["HEARTBEAT_VERSION", "INPUT_FIELDS", "LOCK_WAIT_SECONDS", "MAX_ANSWERED_IDS", "MAX_ANSWER_BYTES",
+           "MAX_REQUEST_BYTES",
            "TOOL_DESCRIPTION", "TOOL_NAME", "Dispatched", "Heartbeat", "HeartbeatStatus", "HookCallInput",
            "ResidentDispatcher", "heartbeat_dir", "heartbeat_path", "main", "neutral_dir", "parse_heartbeat",
            "run_server", "write_atomically"]
@@ -129,6 +150,9 @@ INPUT_FIELDS: Final[tuple[str, ...]] = (
     "permission_mode", "tool_use_id", "agent_id", "agent_type",
 )
 MAX_REQUEST_BYTES: Final = 64 * 1024 * 1024
+# Claude Code refuses the checked tool call and drops the connection for a reply line past 16 MiB
+# (measured); half of that leaves room for the envelope and a later, lower limit.
+MAX_ANSWER_BYTES: Final = 8 * 1024 * 1024
 _READ_PIECE: Final = 1024 * 1024
 _ID_WINDOW: Final = 512
 LOCK_WAIT_SECONDS: Final = 5.0
@@ -621,6 +645,11 @@ def _error(request_id: int | str, code: int, message: str) -> dict[str, object]:
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
 
 
+def _wire_bytes(text: str) -> int:
+    """The bytes ``text`` takes inside a reply line, escapes included (as _Channel encodes it)."""
+    return len(json.dumps(text, ensure_ascii=False).encode("utf-8"))
+
+
 def _tool_text(text: str, *, is_error: bool = False) -> dict[str, object]:
     return {"content": [{"type": "text", "text": text}], "isError": is_error}
 
@@ -717,8 +746,13 @@ class _Server:
         answer = dispatched.answer
         if self.log.debug and answer.stderr.strip():
             self.log.line(answer.stderr)
+        text = answer.stdout.strip() or "{}"
+        if _wire_bytes(text) > MAX_ANSWER_BYTES:
+            self._beat(call, HeartbeatStatus.ERROR)
+            failed = self.log.failure("answer too large to send", "answer").replace(" in answer", "")
+            return _result(request_id, _tool_text(failed, is_error=True)), dispatched.restart
         self._beat(call, HeartbeatStatus.OK)
-        return _result(request_id, _tool_text(answer.stdout.strip() or "{}")), dispatched.restart
+        return _result(request_id, _tool_text(text)), dispatched.restart
 
     def _beat(self, call: HookCallInput, status: HeartbeatStatus) -> None:
         try:

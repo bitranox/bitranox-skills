@@ -2,8 +2,11 @@
 
 A registration either launches one script through the shim, or launches hook_dispatch.py with
 `--event=<Event>`, whose scripts dispatch.json lists (each with an optional `when`, the names that
-script runs on), or with the scripts as arguments, each optionally preceded by `--when=A|B`. A row's matcher is the one the script effectively runs under: its `--when` when it has
-one, else the registration's matcher. Code that asks "which scripts run on which event and
+script runs on), or with the scripts as arguments, each optionally preceded by `--when=A|B`, or
+is the `mcp_tool` handler that calls the plugin's hook server (HOOK_SERVER, tool
+hook_server.TOOL_NAME), which runs dispatch.json's list for the event it is registered under,
+exactly as `--event=<Event>` does. A row's matcher is the one the script effectively runs under:
+its `--when` when it has one, else the registration's matcher. Code that asks "which scripts run on which event and
 tool" reads this module rather than parsing commands itself, so the two forms cannot be told apart
 by accident: a reader that took the last `.py` of a command, or tested `command.endswith(...)`,
 saw only one script of a dispatcher group and silently dropped the rest.
@@ -13,6 +16,12 @@ Decisions:
   guessed at: a reader that guesses turns a malformed registration into a plausible wrong answer.
   That includes an `--event` whose list dispatch.json lacks or malforms, or that names another
   event than the one it is registered under. Pinned by tests/test_hook_registrations.py.
+- The hook server's `mcp_tool` handler yields the same rows and the same DispatchGroup as the
+  `--event=<Event>` command it replaced (command_args `--event=<Event>`), so every reader keeps
+  asking one question whichever form runs the list. An `mcp_tool` handler naming another server
+  or tool is unreadable, reported as `mcp_tool <server>/<tool>`. Pinned by
+  ::test_the_hook_server_mcp_tool_handler_expands_like_the_event_command_it_replaces and
+  ::test_an_mcp_tool_handler_the_hook_server_does_not_serve_is_reported_unreadable.
 """
 
 from __future__ import annotations
@@ -24,15 +33,18 @@ from pathlib import Path
 from typing import Final
 
 from hook_dispatch import listed_scripts
+from hook_server import TOOL_NAME
 
 __all__ = [
-    "DISPATCHER", "DISPATCH_JSON", "DispatchGroup", "McpToolHook", "Registration", "dispatch_groups", "filtered_scripts_of",
+    "DISPATCHER", "DISPATCH_JSON", "HOOKS_JSON", "HOOK_SERVER", "DispatchGroup", "McpToolHook", "Registration", "dispatch_groups", "filtered_scripts_of",
     "mcp_tool_hooks", "registrations", "scripts_of", "unreadable",
 ]
 
 DISPATCHER: Final = "hook_dispatch.py"
 HOOKS_JSON: Final = Path(__file__).resolve().parent / "hooks.json"
 DISPATCH_JSON: Final = HOOKS_JSON.parent / "dispatch.json"
+# The plugin's .mcp.json server `hooks`, by the scoped name an mcp_tool handler must use.
+HOOK_SERVER: Final = "plugin:bitranox:hooks"
 _SHIM: Final = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" --hook '
 _ARG: Final = r'"\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([\w.-]+\.py)"'
 _WHEN: Final = r'"--when=([A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*)"'
@@ -99,13 +111,38 @@ def _load(path: Path) -> dict[str, list[dict[str, object]]]:
     return data["hooks"]
 
 
-def _commands(path: Path) -> list[tuple[str, str, str]]:
+@dataclass(frozen=True, slots=True)
+class _Handler:
+    """One handler of hooks.json: a command line, or the hook server's mcp_tool call (`served`)."""
+
+    event: str
+    matcher: str
+    command: str
+    served: bool = False
+
+    def pairs(self, dispatch: Path) -> list[tuple[str, str]] | None:
+        """The (script, `--when`) pairs this handler runs, or None when it is unreadable."""
+        if self.served:
+            return _listed_of(self.event, self.event, dispatch)
+        return filtered_scripts_of(self.command, event=self.event, dispatch=dispatch)
+
+    @property
+    def dispatched(self) -> bool:
+        return self.served or self.command.startswith(_DISPATCH_PREFIX)
+
+
+def _handlers(path: Path) -> list[_Handler]:
     out = []
     for event, groups in _load(path).items():
         for group in groups:
             matcher = str(group.get("matcher") or "")
             for handler in group["hooks"]:
-                out.append((event, matcher, str(handler.get("command") or "")))
+                if handler.get("type") != "mcp_tool":
+                    out.append(_Handler(event, matcher, str(handler.get("command") or "")))
+                    continue
+                server, tool = handler.get("server"), handler.get("tool")
+                served = server == HOOK_SERVER and tool == TOOL_NAME
+                out.append(_Handler(event, matcher, f"mcp_tool {server}/{tool}", served))
     return out
 
 
@@ -136,27 +173,33 @@ def _command_args(command: str) -> tuple[str, ...]:
 def dispatch_groups(path: Path = HOOKS_JSON) -> list[DispatchGroup]:
     """Every hook_dispatch.py registration in hooks.json, in file order."""
     dispatch = path.parent / "dispatch.json"
-    return [DispatchGroup(event, matcher, tuple(filtered_scripts_of(command, event=event, dispatch=dispatch) or ()),
-                          _command_args(command))
-            for event, matcher, command in _commands(path) if command.startswith(_DISPATCH_PREFIX)]
+    groups = []
+    for handler in _handlers(path):
+        if handler.served and (pairs := handler.pairs(dispatch)) is not None:
+            groups.append(DispatchGroup(handler.event, handler.matcher, tuple(pairs), (f"--event={handler.event}",)))
+        elif handler.command.startswith(_DISPATCH_PREFIX):
+            groups.append(DispatchGroup(handler.event, handler.matcher, tuple(handler.pairs(dispatch) or ()),
+                                        _command_args(handler.command)))
+    return groups
 
 
 def registrations(path: Path = HOOKS_JSON) -> list[Registration]:
     """Every (event, matcher, script) hooks.json registers, in file order."""
     rows = []
     dispatch = path.parent / "dispatch.json"
-    for event, matcher, command in _commands(path):
-        pairs = filtered_scripts_of(command, event=event, dispatch=dispatch)
-        dispatched = command.startswith(_DISPATCH_PREFIX)
-        rows.extend(Registration(event, when or matcher, s, dispatched) for s, when in pairs or [])
+    for handler in _handlers(path):
+        rows.extend(Registration(handler.event, when or handler.matcher, script, handler.dispatched)
+                    for script, when in handler.pairs(dispatch) or [])
     return rows
 
 
 def unreadable(path: Path = HOOKS_JSON) -> list[tuple[str, str]]:
-    """The (event, command) pairs that are neither a single-script nor a dispatcher registration."""
+    """The (event, command) pairs that are neither a single-script nor a dispatcher registration.
+
+    An unreadable mcp_tool handler is reported as `mcp_tool <server>/<tool>`.
+    """
     dispatch = path.parent / "dispatch.json"
-    return [(event, command) for event, _, command in _commands(path)
-            if scripts_of(command, event=event, dispatch=dispatch) is None]
+    return [(handler.event, handler.command) for handler in _handlers(path) if handler.pairs(dispatch) is None]
 
 
 # Claude Code reads a matcher of only these characters as an exact name or a `|` list; any other

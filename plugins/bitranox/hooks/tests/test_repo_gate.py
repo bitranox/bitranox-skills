@@ -253,6 +253,15 @@ def test_json_valid_flags_broken_dispatch_json(tmp_path):
     assert any("dispatch.json" in line for line in failures)
 
 
+def test_json_valid_flags_broken_mcp_json(tmp_path):
+    """The hook server's start entry: broken, Claude Code starts no server and every PreToolUse
+    call goes unchecked."""
+    make_repo(tmp_path)
+    write(tmp_path / "plugins/bitranox/.mcp.json", '{"mcpServers": {"hooks": }')
+    failures = RG.check_json_valid(tmp_path)
+    assert any(".mcp.json" in line for line in failures)
+
+
 # --------------------------------------------------------------------------
 # git-dependent checks self-skip outside a git repo
 # --------------------------------------------------------------------------

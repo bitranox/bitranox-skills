@@ -67,7 +67,11 @@ does not silently break it. These rules are enforced/encoded by `.gitattributes`
   is loud; `BITRANOX_RUN_PYTHON_STRICT=1` makes a hook launch loud too, with exit 3, never the
   block code). Python is started on a small
   `-c` bootstrap rather than on the script, because python's own "can't open file" exit is 2, the
-  block code: a script that vanishes or cannot be opened degrades instead.
+  block code: a script that vanishes or cannot be opened degrades instead. The one registration
+  that is not a command, PreToolUse's `mcp_tool` handler, calls the resident hook server, which the
+  plugin's `.mcp.json` starts through `hooks/hook-server` (`hook-server.cmd` on Windows, found
+  through PATHEXT). That launcher runs the shim WITHOUT `--hook`: a server that cannot start gives
+  each call a non-blocking hook error and the call runs, so the loud exit only names the cause.
 - **A new hook is an entry in `hooks/dispatch.json` under its event**, with `when` naming the tools
   it runs on, never a new group in hooks.json: a new group starts its own interpreter again, and
   `test_an_event_with_two_or_more_scripts_has_exactly_one_registration` refuses it.

@@ -65,10 +65,21 @@ cross-tree links); every consolidation must end it with `TOTAL problems: 0`.
 
 ## The hook pipeline
 
-All hooks launch through [`run-python.sh`](../plugins/bitranox/hooks/run-python.sh) (interpreter
-probing, UTF-8 forcing, Git-Bash-only on Windows) with `--hook`, which makes every failure of the
-shim itself exit 0 so a broken hook never wedges a turn. Without `--hook` (a CLI or gate call) the
-same failures exit 2 (could not run), so a mistyped script path cannot read as a clean pass.
+Every command hook launches through [`run-python.sh`](../plugins/bitranox/hooks/run-python.sh)
+(interpreter probing, UTF-8 forcing, Git-Bash-only on Windows) with `--hook`, which makes every
+failure of the shim itself exit 0 so a broken hook never wedges a turn. Without `--hook` (a CLI or
+gate call) the same failures exit 2 (could not run), so a mistyped script path cannot read as a
+clean pass.
+
+PreToolUse is the exception: its one registration is an `mcp_tool` handler that calls the tool
+`pretooluse` of the plugin's own MCP server `plugin:bitranox:hooks`,
+[`hook_server.py`](../plugins/bitranox/hooks/hook_server.py). The plugin's
+[`.mcp.json`](../plugins/bitranox/.mcp.json) starts that server once per session through
+`hooks/hook-server` (a sh script; on Windows cmd.exe runs `hook-server.cmd` beside it through
+PATHEXT, which finds Git's bash), so a tool call starts no process for PreToolUse. The server runs
+the same dispatch.json list in one resident interpreter and gives the same answers; a server that
+cannot start or answer gives the call a non-blocking hook error and the call runs, and
+`hook-server-heartbeat.py` tells the user which calls went unchecked.
 
 Every event with two or more scripts has exactly one registration:
 [`hook_dispatch.py`](../plugins/bitranox/hooks/hook_dispatch.py) called with `--event=<Event>`,
@@ -87,8 +98,8 @@ reads. A block comes back as a JSON deny or `decision: "block"` rather than exit
 message names the whole command (a PreToolUse JSON deny shows the reason alone, a PostToolUse or
 Stop JSON block is headed with the command too); every refusal is headed with
 `[bitranox: <script>.py]`, so the
-reader still sees which guard refused. A Bash call thus starts one PreToolUse and one PostToolUse
-process; the measured cost and the one event that got slower (SessionStart, whose scripts no longer
+reader still sees which guard refused. A Bash call thus starts one PostToolUse process (and none
+for PreToolUse, which the hook server answers); the measured cost and the one event that got slower (SessionStart, whose scripts no longer
 overlap) are in the dispatcher's Decisions. The table lists each script under its own row;
 [`hook_registrations.py`](../plugins/bitranox/hooks/hook_registrations.py) is how code and tests
 read hooks.json, with every registration form expanded.

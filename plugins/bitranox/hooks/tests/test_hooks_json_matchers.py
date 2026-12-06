@@ -22,6 +22,7 @@ import string
 from pathlib import Path
 
 import pytest
+import harness_checks
 from hook_registrations import registrations
 
 HOOKS_JSON = Path(__file__).resolve().parent.parent / "hooks.json"
@@ -80,11 +81,17 @@ def test_no_event_repeats_a_matcher_across_groups():
 def test_every_handler_points_at_a_script_that_exists():
     """A missing script exits 127 and reads as a silently disabled gate, not as an error."""
     hooks_dir = HOOKS_JSON.parent
+    servers = 0
     for event, group in GROUPS:
         for handler in group["hooks"]:
+            if handler["type"] == "mcp_tool":
+                servers += 1  # no command: what starts a process is its server's .mcp.json entry
+                continue
             script = re.search(r"hooks/([\w.-]+\.py)", handler["command"])
             assert script, f"{event}: cannot find a script name in {handler['command']!r}"
             assert (hooks_dir / script.group(1)).is_file(), f"{event}: missing {script.group(1)}"
+    assert servers == 1
+    assert harness_checks.mcp_tool_problems(HOOKS_JSON) == []
 
 
 def test_the_ci_watch_nudge_matcher_names_monitor():

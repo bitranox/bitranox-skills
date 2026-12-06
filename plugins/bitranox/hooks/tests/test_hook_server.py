@@ -108,6 +108,26 @@ sys.exit(hook_server.run_server(boom, neutral_dir=hook_server.neutral_dir()))
 '''
 
 
+_LARGE_ANSWER_DRIVER = r"""import json
+import sys
+sys.path.insert(0, sys.argv[1])
+import hook_server
+from hook_dispatch import Answer
+
+
+def large(call):
+    command = call.event().get("tool_input", {}).get("command", "")
+    # A backslash is two bytes in the answer's JSON text and four on the wire, where that text is
+    # escaped again: the bound must count the escaped size, not the text's own.
+    filler = ("\\" if "ESCAPED" in command else "x") * int(command.rsplit(" ", 1)[-1])
+    deny = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": filler}}
+    return hook_server.Dispatched(Answer(0, json.dumps(deny), ""))
+
+
+sys.exit(hook_server.run_server(large, neutral_dir=hook_server.neutral_dir()))
+"""
+
 # --- a server process and Claude Code's side of the pipe --------------------------------------
 
 
@@ -367,6 +387,31 @@ def test_a_raising_dispatch_answers_is_error_and_one_stderr_line_without_the_pay
     finally:
         server.close()
 
+
+def test_an_answer_over_the_cap_answers_is_error_instead_of_a_message_claude_code_refuses(tmp_path, world):
+    cwd, home = world
+    driver = tmp_path / "large_driver.py"
+    driver.write_text(_LARGE_ANSWER_DRIVER, encoding="utf-8", newline="\n")
+    server = Server([sys.executable, str(driver), str(HOOKS_DIR)], _server_env(home, cwd, tmp_path), cwd)
+    try:
+        small = server.call(_project(_event("echo 1048576", cwd, home, use_id="toolu_small", session="big")))
+        assert small["isError"] is False
+        assert len(json.loads(_text(small))["hookSpecificOutput"]["permissionDecisionReason"]) == 1024 * 1024
+        for command, use_id in ((f"echo {S.MAX_ANSWER_BYTES}", "toolu_raw"),
+                                (f"echo ESCAPED {S.MAX_ANSWER_BYTES // 3}", "toolu_escaped")):
+            result = server.call(_project(_event(command, cwd, home, use_id=use_id, session="big")))
+            assert result["isError"] is True
+            assert _text(result) == "bitranox hook server: answer too large to send"
+        assert max(len(line) for line in server.stdout_lines) < S.MAX_ANSWER_BYTES
+        heartbeat = S.parse_heartbeat((home / ".claude/bitranox/hook-server/big.json").read_text(encoding="utf-8"))
+        assert heartbeat is not None and heartbeat.status is S.HeartbeatStatus.ERROR
+        assert "toolu_small" in heartbeat.answered_ids and "toolu_escaped" not in heartbeat.answered_ids
+    finally:
+        server.close()
+
+
+def test_the_answer_cap_stays_below_the_message_size_claude_code_was_measured_to_refuse():
+    assert S.MAX_ANSWER_BYTES + 4096 < 16 * 1024 * 1024
 
 def test_hooks_off_answers_no_opinion(tmp_path, world):
     cwd, home = world

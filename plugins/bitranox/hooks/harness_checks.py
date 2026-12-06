@@ -21,7 +21,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
 from typing import Any, Literal, Protocol, overload
 
@@ -586,12 +586,110 @@ def command_paths(command: str, home: StrPath | None = None) -> list[str]:
 
 def registration_problems(settings_path: StrPath, home: StrPath | None = None
                           ) -> list[tuple[str, str, str]]:
-    """Registered commands whose target file is missing, as (event, command, missing path)."""
+    """Registered commands whose target file is missing, as (event, command, missing path).
+
+    An mcp_tool handler has no command: its server's `.mcp.json` entry is what starts a process,
+    so for a plugin's own server that entry is checked instead (`mcp_tool_problems`)."""
     problems: list[tuple[str, str, str]] = []
     for event, _matcher, command in hook_registrations(settings_path):
         for path in command_paths(command, home):
             if not Path(path).exists():
                 problems.append((event, command, path))
+    return problems + mcp_tool_problems(settings_path, home)
+
+
+_PLUGIN_ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}"
+
+
+def _resolves(path: str, command: bool) -> bool:
+    """Whether `path` names a file; a COMMAND with no extension also resolves on Windows through
+    PATHEXT, because Claude Code starts a stdio server there through cmd.exe (measured: an
+    extensionless `hook-server` ran `hook-server.cmd` beside it)."""
+    if Path(path).exists():
+        return True
+    if not command or os.name != "nt" or Path(path).suffix:
+        return False
+    return any(Path(path + ext).exists() for ext in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if ext)
+
+
+def mcp_server_problems(mcp_json: StrPath, home: StrPath | None = None) -> list[tuple[str, str]]:
+    """(server, missing path) for each `.mcp.json` server whose command or an arg names a file
+    that is not there.
+
+    `${CLAUDE_PLUGIN_ROOT}` is expanded when the file sits at a plugin's root, as Claude Code does
+    for a plugin's servers; a token still holding a variable is skipped rather than guessed at,
+    and a bare command name (`npx`) is found on PATH at start, so it is not checked either.
+    Raises SettingsUnreadable for a file that is not JSON, like the settings readers."""
+    data = _load_settings(mcp_json)
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    if not isinstance(servers, dict):
+        return []
+    plugin = owning_plugin(mcp_json)
+    root = str(Path(mcp_json).parent) if plugin is not None and plugin == Path(mcp_json).parent else None
+    problems: list[tuple[str, str]] = []
+    for name, spec in servers.items():
+        if not isinstance(spec, dict):
+            continue
+        args = spec.get("args")
+        tokens = [spec.get("command"), *(args if isinstance(args, list) else [])]
+        for index, token in enumerate(tokens):
+            if not isinstance(token, str):
+                continue
+            if root is not None:
+                token = token.replace(_PLUGIN_ROOT_VAR, root)
+            path = _expand(token, home)
+            if "$" in path or not _is_pathish(path, os.name == "nt"):
+                continue
+            if not _resolves(path, command=index == 0):
+                problems.append((str(name), path))
+    return problems
+
+
+def _mcp_tool_handlers(settings_path: StrPath) -> Iterator[tuple[str, JsonObject]]:
+    """(event, handler) for every mcp_tool handler a hooks file registers; wrong shapes skipped."""
+    data = _load_settings(settings_path)
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    for event, groups in (hooks if isinstance(hooks, dict) else {}).items():
+        for group in groups if isinstance(groups, list) else []:
+            handlers = group.get("hooks") if isinstance(group, dict) else None
+            for handler in handlers if isinstance(handlers, list) else []:
+                if isinstance(handler, dict) and handler.get("type") == "mcp_tool":
+                    yield str(event), handler
+
+
+def _plugin_server_names(plugin: Path) -> tuple[str | None, set[str] | None]:
+    """(the plugin's name, the server keys its `.mcp.json` defines, None when it defines none)."""
+    manifest = _load_settings(plugin / ".claude-plugin" / "plugin.json")
+    mcp = _load_settings(plugin / ".mcp.json")
+    servers = mcp.get("mcpServers") if isinstance(mcp, dict) else None
+    name = manifest.get("name") if isinstance(manifest, dict) else None
+    return (str(name) if name is not None else None,
+            {str(k) for k in servers} if isinstance(servers, dict) else None)
+
+
+def mcp_tool_problems(settings_path: StrPath, home: StrPath | None = None) -> list[tuple[str, str, str]]:
+    """(event, `mcp_tool <server>/<tool>`, what is missing) for each mcp_tool handler of a plugin's
+    hooks.json that names the plugin's own server (`plugin:<name>:<key>`).
+
+    The server must be in the plugin's `.mcp.json`, and its command and args must resolve
+    (`mcp_server_problems`). A server outside the plugin - another plugin's, or one a user
+    configures - is defined in a file this check does not own, so it yields no finding."""
+    plugin = owning_plugin(Path(settings_path).parent)
+    if plugin is None:
+        return []
+    name, defined = _plugin_server_names(plugin)
+    mcp_json = plugin / ".mcp.json"
+    problems: list[tuple[str, str, str]] = []
+    for event, handler in _mcp_tool_handlers(settings_path):
+        server = str(handler.get("server", ""))
+        prefix, _sep, key = server.rpartition(":")
+        if prefix != f"plugin:{name}":
+            continue
+        label = f"mcp_tool {server}/{handler.get('tool', '')}"
+        if defined is None or key not in defined:
+            problems.append((event, label, f"{mcp_json}: no server {key!r}"))
+            continue
+        problems += [(event, label, path) for srv, path in mcp_server_problems(mcp_json, home) if srv == key]
     return problems
 
 

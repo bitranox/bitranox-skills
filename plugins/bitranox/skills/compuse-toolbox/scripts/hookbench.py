@@ -34,7 +34,8 @@ System32's WSL launcher there and starts a Linux shell that cannot see the Windo
 
 Exit codes: 0 = measured, every hook exited 0, the sandbox is gone; 1 = measured, but a hook
 exited non-zero or a started process outlived the run (both in `data`); 2 = could not measure (an
-arm without hooks.json, too few reps, no bash, an unknown scenario).
+arm without hooks.json, too few reps, no bash, an unknown scenario, a scenario reaching an
+mcp_tool handler).
 
 `--json` prints `{ok, command, data, skipped}` on every exit, 2 included.
 
@@ -53,6 +54,11 @@ Decisions:
   and test_a_detached_worker_still_writing_into_the_sandbox_is_reported.
 - On Windows the default bash is Git for Windows', never a bare `bash` (System32's WSL launcher).
   Pinned by test_on_windows_the_bash_is_never_the_wsl_launcher.
+- A scenario whose event reaches a non-command handler (an mcp_tool hook) is refused with exit 2,
+  naming the handler: bash cannot start it, and timing only the command handlers beside it would
+  report a cost the event does not have. Scenarios that do not reach it still run. Pinned by
+  test_an_arm_whose_scenario_reaches_an_mcp_tool_handler_is_refused_not_measured_as_zero and
+  test_an_mcp_tool_handler_no_picked_scenario_reaches_does_not_stop_the_run.
 """
 from __future__ import annotations
 
@@ -86,6 +92,7 @@ __all__ = [
     "path_without_venv",
     "registered_commands",
     "separated",
+    "unrunnable_handlers",
 ]
 
 #: Every variable a program may take its home or config dir from; all of them point into the sandbox.
@@ -152,6 +159,27 @@ def registered_commands(root: Path, event: str, value: str | None) -> list[str]:
     return [handler["command"] for group in groups.get(event, [])
             if matcher_takes(str(group.get("matcher") or ""), value)
             for handler in group.get("hooks", []) if handler.get("type", "command") == "command"]
+
+
+def unrunnable_handlers(root: Path, event: str, value: str | None) -> list[str]:
+    """`<type> <server>/<tool>` for each non-command handler `event` would run for `value`.
+
+    Claude Code runs an mcp_tool handler inside its own MCP client against a connected server;
+    bash -c cannot start one, so a scenario reaching it would time zero handlers and read fast.
+    """
+    groups = json.loads((root / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    return [f"{handler.get('type')} {handler.get('server', '?')}/{handler.get('tool', '?')}"
+            for group in groups.get(event, []) if matcher_takes(str(group.get("matcher") or ""), value)
+            for handler in group.get("hooks", []) if handler.get("type", "command") != "command"]
+
+
+def _refuse_unrunnable(arms: Mapping[str, Path], scenarios: Sequence[Scenario]) -> None:
+    for scenario in scenarios:
+        for name, root in arms.items():
+            if found := unrunnable_handlers(root, scenario.event, scenario.value):
+                raise ValueError(f"arm {name!r}: scenario {scenario.name!r} reaches {', '.join(found)}, "
+                                 "which hookbench cannot start (Claude Code runs it in its MCP "
+                                 "client); leave the scenario out with --scenario")
 
 
 def separated(rounds: Mapping[str, Sequence[float]]) -> bool | None:
@@ -393,6 +421,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                              "(min %d)" % (args.reps, MIN_REPS))
         arms = _parse_arms(args.arm)
         scenarios = _pick(args.scenario)
+        _refuse_unrunnable(arms, scenarios)
         bash = args.bash or default_bash()
         if not bash:
             raise ValueError("no bash found to start hook commands with - pass --bash")

@@ -39,11 +39,32 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - hooks/hook_server.py: a stdio MCP server whose one tool, `pretooluse`, answers a PreToolUse
   event through that resident runner, with a commit or push gate and any event that waits too
   long for the runner sent to a `hook_dispatch.py` child process; each answer is recorded in a
-  per-session heartbeat file. Not yet wired into hooks.json.
+  per-session heartbeat file.
 - hooks/hook-server-heartbeat.py, dispatched on UserPromptSubmit and Stop: reports once per call
   every tool call of the turn the hook server did not check (not connected, connection closed,
   cancelled, no heartbeat answer, or an internal error), in the main and the subagent
-  transcripts. Silent until the hook server is registered as an `mcp_tool` hook.
+  transcripts.
+- `.mcp.json` and the launchers `hooks/hook-server` (sh) and `hooks/hook-server.cmd` (Windows,
+  found by cmd.exe through PATHEXT from the same extensionless command) start the hook server
+  once per session. On Windows the .cmd takes Git's bash from `CLAUDE_CODE_GIT_BASH_PATH`, then
+  from beside `git` on PATH, then from the Git for Windows install dirs, never a bare `bash`; with
+  none it says so in one stderr line and exits 1.
+
+### Changed
+
+- PreToolUse runs through the hook server: its one hooks.json registration is now an `mcp_tool`
+  handler (`plugin:bitranox:hooks`, tool `pretooluse`) with the same matcher, so a checked tool
+  call starts no process. A server that cannot start or answer gives the call a non-blocking hook
+  error and the call runs; the heartbeat check reports it.
+- The hook server answers `isError` "answer too large to send" when an answer would take more
+  than 8 MiB in its reply line: Claude Code refuses the checked tool call for a reply line past
+  16 MiB (measured), so an oversized answer would block by accident.
+- `hook_registrations` reads the hook server's `mcp_tool` handler as the dispatch.json list it
+  runs; any other `mcp_tool` handler is reported unreadable. `harness_checks` checks a plugin's
+  `mcp_tool` handlers through its `.mcp.json` (server defined, command and args resolve);
+  `repo-gate` checks that `.mcp.json` is valid JSON; meta-skill-audit credits an `mcp_tool`
+  handler to the files its server starts; compuse-toolbox `hookbench` refuses (exit 2) a
+  scenario that reaches an `mcp_tool` handler instead of timing the command handlers beside it.
 
 ## [11.40.0]
 

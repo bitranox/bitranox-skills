@@ -1,0 +1,11 @@
+#!/bin/sh
+# hook-server - start the bitranox hook server (hook_server.py) for Claude Code on Linux and macOS.
+#
+# The plugin's .mcp.json names "${CLAUDE_PLUGIN_ROOT}/hooks/hook-server" with no extension. Here the
+# kernel runs this script by its shebang; on Windows Claude Code starts the server through cmd.exe,
+# which applies PATHEXT and runs hook-server.cmd beside this file instead (measured: with both
+# files present the .cmd ran, and Claude Code read this shebang only when no .cmd was there).
+# run-python.sh in CLI mode picks the interpreter and reports a missing one loudly (exit 2), so a
+# server that cannot start shows as "not connected" rather than as a silent pass.
+here=$(dirname -- "$0")
+exec bash "$here/run-python.sh" "$here/hook_server.py"

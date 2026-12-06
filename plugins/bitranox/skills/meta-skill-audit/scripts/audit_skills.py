@@ -610,6 +610,9 @@ def doc_anchors(room, rel, kind, limit=6):
 def hook_registration(room, rel):
     """The hooks.json entries that invoke `rel`, as [(event, matcher, command)], or None.
 
+    An mcp_tool entry invokes the files its server's `.mcp.json` command and args name; its
+    command reads `mcp_tool <server>/<tool>`.
+
     The file name must stand as a whole path component: a substring test credits `tell-sweep.py`
     with every entry for `commit-tell-sweep.py` and hands its reviewer the wrong event contract.
     "Whole" means no file-name character (letter, digit, `_`, `-`, `.`) on either side, so shell
@@ -624,6 +627,7 @@ def hook_registration(room, rel):
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception:
         return None
+    servers = _mcp_server_commands(Path(room))
     out = []
     for event, groups in (data.get("hooks") or data).items():
         if not isinstance(groups, list):
@@ -632,10 +636,32 @@ def hook_registration(room, rel):
             if not isinstance(group, dict):
                 continue
             for entry in group.get("hooks") or []:
-                command = str(entry.get("command", ""))
-                if whole.search(command):
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("type") == "mcp_tool":
+                    server = str(entry.get("server", ""))
+                    command = f"mcp_tool {server}/{entry.get('tool', '')}"
+                    searched = servers.get(server.rsplit(":", 1)[-1], "")
+                else:
+                    command = searched = str(entry.get("command", ""))
+                if whole.search(searched):
                     out.append((event, str(group.get("matcher", "*")), command))
     return out or None
+
+
+def _mcp_server_commands(room):
+    """{server name: its command and args as one line} from the room's `.mcp.json`; {} without one.
+
+    An mcp_tool handler names a server, not a file: the files it runs are the ones the server's
+    `.mcp.json` entry starts, so that is the text a registration is credited from."""
+    try:
+        servers = json.loads((room / ".mcp.json").read_text(encoding="utf-8-sig")).get("mcpServers")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    if not isinstance(servers, dict):
+        return {}
+    return {str(name): " ".join(str(part) for part in [spec.get("command", ""), *(spec.get("args") or [])])
+            for name, spec in servers.items() if isinstance(spec, dict)}
 
 
 def mention_block(room, rel, anchors, limit=40):

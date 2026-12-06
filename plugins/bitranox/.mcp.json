@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "hooks": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/hooks/hook-server"
+    }
+  }
+}

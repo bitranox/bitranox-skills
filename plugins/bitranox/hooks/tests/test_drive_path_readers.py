@@ -59,6 +59,11 @@ ALLOWED_PATHLIB_RESOLUTION = {
                                                              "provably_missing, which on Windows "
                                                              "checks only a drive path and leaves "
                                                              "a drive-less root unchecked",
+    ("hooks/harness_checks.py", "mcp_server_problems"): "its `command` is an .mcp.json server "
+                                                        "command, which Claude Code hands to the "
+                                                        "OS (cmd.exe on Windows), never to Git "
+                                                        "Bash: a native path, so no Git Bash "
+                                                        "drive reading applies",
 }
 _PATH_TYPES = {"Path", "PurePath", "PurePosixPath", "PureWindowsPath"}
 _ABSOLUTE_CHECKS = {"is_absolute", "isabs"}

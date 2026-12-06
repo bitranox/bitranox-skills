@@ -252,3 +252,32 @@ def test_on_windows_the_bash_is_never_the_wsl_launcher():
     other = r"D:\tools\msys64\usr\bin\bash.exe"
     assert H.choose_bash("win32", other, lambda p: p == other) == other
     assert H.choose_bash("linux", "/usr/bin/bash", lambda p: False) == "/usr/bin/bash"
+
+
+def _with_mcp_tool(root, event, matcher):
+    """Add an mcp_tool handler group for `event` to the plugin root's hooks.json."""
+    path = root / "hooks" / "hooks.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["hooks"].setdefault(event, []).append({"matcher": matcher, "hooks": [
+        {"type": "mcp_tool", "server": "plugin:p:hooks", "tool": "pretooluse", "input": {}}]})
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_an_arm_whose_scenario_reaches_an_mcp_tool_handler_is_refused_not_measured_as_zero(tmp_path):
+    root = _plugin(tmp_path, "p", {"Stop": [(None, "true")]})
+    _with_mcp_tool(root, "PreToolUse", "Bash|PowerShell")
+    proc = _run("--arm", "p=%s" % root, "--scenario", "PreToolUse Bash", "--json")
+    assert proc.returncode == 2
+    error = json.loads(proc.stdout)["error"]
+    assert "mcp_tool" in error and "plugin:p:hooks" in error and "PreToolUse Bash" in error
+
+
+def test_an_mcp_tool_handler_no_picked_scenario_reaches_does_not_stop_the_run(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    root = _plugin(tmp_path, "p", {"Stop": [(None, _rec_command(out, "p"))]})
+    _with_mcp_tool(root, "PreToolUse", "Bash|PowerShell")
+    proc = _run("--arm", "p=%s" % root, "--scenario", "Stop", "--scenario", "PreToolUse Edit",
+                "--reps", "3", "--json")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert json.loads(proc.stdout)["ok"] is True

@@ -298,6 +298,7 @@ def check_tests_exist(root: Path) -> list[str]:
 def check_json_valid(root: Path) -> list[str]:
     targets = [
         root / "plugins" / "bitranox" / ".claude-plugin" / "plugin.json",
+        root / "plugins" / "bitranox" / ".mcp.json",
         root / ".claude-plugin" / "marketplace.json",
         root / "plugins" / "bitranox" / "hooks" / "hooks.json",
         root / "plugins" / "bitranox" / "hooks" / "dispatch.json",

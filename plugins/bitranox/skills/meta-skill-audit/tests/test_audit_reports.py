@@ -209,6 +209,30 @@ def test_hook_registration_reads_a_hooks_json_that_carries_a_bom(tmp_path):
     assert A.hook_registration(tmp_path, "hooks/gate.py")
 
 
+def _mcp_room(room, server_command, args=()):
+    (room / "hooks").mkdir(parents=True, exist_ok=True)
+    (room / "hooks" / "hooks.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+        {"type": "mcp_tool", "server": "plugin:p:hooks", "tool": "pretooluse", "input": {}}]}]}}),
+        encoding="utf-8")
+    (room / ".mcp.json").write_text(json.dumps({"mcpServers": {"hooks": {
+        "command": server_command, "args": list(args)}}}), encoding="utf-8")
+
+
+def test_hook_registration_credits_an_mcp_tool_handler_to_the_file_its_server_starts(tmp_path):
+    _mcp_room(tmp_path, "${CLAUDE_PLUGIN_ROOT}/hooks/hook-server", ["--x", "${CLAUDE_PLUGIN_ROOT}/hooks/srv.py"])
+    entry = [("PreToolUse", "Bash", "mcp_tool plugin:p:hooks/pretooluse")]
+    assert A.hook_registration(tmp_path, "hooks/hook-server") == entry
+    assert A.hook_registration(tmp_path, "hooks/srv.py") == entry
+
+
+def test_hook_registration_control_an_mcp_tool_handler_is_not_credited_to_an_unnamed_file(tmp_path):
+    _mcp_room(tmp_path, "${CLAUDE_PLUGIN_ROOT}/hooks/hook-server")
+    assert A.hook_registration(tmp_path, "hooks/hook-server.cmd") is None
+    assert A.hook_registration(tmp_path, "hooks/other-hook.py") is None
+    (tmp_path / ".mcp.json").unlink()
+    assert A.hook_registration(tmp_path, "hooks/hook-server") is None
+
+
 # ---- line numbers follow Python's own line breaks -----------------------------------------------
 
 def test_evidence_line_numbers_are_not_shifted_by_a_form_feed(tmp_path):

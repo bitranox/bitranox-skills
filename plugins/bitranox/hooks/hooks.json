@@ -26,8 +26,21 @@
         "matcher": "Bash|PowerShell|Task|Agent|SendMessage|AskUserQuestion|EnterWorktree|Edit|Write|MultiEdit|NotebookEdit|Skill|Monitor",
         "hooks": [
           {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --hook \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_dispatch.py\" \"--event=PreToolUse\""
+            "type": "mcp_tool",
+            "server": "plugin:bitranox:hooks",
+            "tool": "pretooluse",
+            "input": {
+              "hook_event_name": "${hook_event_name}",
+              "tool_name": "${tool_name}",
+              "tool_input": "${tool_input}",
+              "cwd": "${cwd}",
+              "session_id": "${session_id}",
+              "transcript_path": "${transcript_path}",
+              "permission_mode": "${permission_mode}",
+              "tool_use_id": "${tool_use_id}",
+              "agent_id": "${agent_id}",
+              "agent_type": "${agent_type}"
+            }
           }
         ]
       }

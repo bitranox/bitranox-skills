@@ -1,12 +1,16 @@
-"""Every hooks.json registration launches the shim in HOOK mode.
+"""Every hooks.json command registration launches the shim in HOOK mode.
 
 run-python.sh is loud by default (exit 2 when it cannot run the script), which is right for a CLI
 caller and wrong for a hook: a registration that forgets `--hook` turns a missing interpreter into
 a BLOCKED tool call or turn on every PreToolUse/Stop event instead of a silent skip. Nothing else
 would report the omission, so it is pinned here. A registration is either one script or
 hook_dispatch.py followed by the scripts of its matcher group; hook_registrations reads both forms
-and reports any other command as unreadable. This test reads JSON only, so it runs on every
-platform.
+and reports any other command as unreadable. The PreToolUse registration is an mcp_tool handler
+instead: it starts no process per call, and the hook server it calls is started by the plugin's
+`.mcp.json` through `hooks/hook-server`, which runs the shim in CLI mode on purpose: a server that
+cannot start gives each call a non-blocking hook error and the call runs (measured, see the [87]
+spike notes), so the loud exit is what names the cause in the MCP log. This test reads JSON only,
+so it runs on every platform.
 """
 
 import json
@@ -48,3 +52,12 @@ def test_unreadable_names_a_bad_command(tmp_path):
     path.write_text(json.dumps(cfg), encoding="utf-8")
     assert unreadable(path) == [("Stop", bad)]
     assert registrations(path) == []
+
+
+def test_the_hook_server_launcher_runs_the_shim_on_the_server_module():
+    """The one registration without a command: its server's launcher is where the shim is named."""
+    from hook_registrations import HOOKS_JSON
+    launcher = (HOOKS_JSON.parent / "hook-server").read_text(encoding="utf-8")
+    assert 'exec bash "$here/run-python.sh" "$here/hook_server.py"' in launcher
+    windows = (HOOKS_JSON.parent / "hook-server.cmd").read_text(encoding="utf-8")
+    assert '"%BASH_EXE%" "%HOOKS%run-python.sh" "%HOOKS%hook_server.py"' in windows
