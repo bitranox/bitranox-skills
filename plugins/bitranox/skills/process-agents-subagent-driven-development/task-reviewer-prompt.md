@@ -1,7 +1,9 @@
 # Task Reviewer Prompt Template
 
-Use this template when dispatching a task reviewer subagent. The reviewer
-reads the task's diff once and returns two verdicts: spec compliance and
+Neither mode of the plan executor dispatches a task reviewer: see "Choose a Mode" in SKILL.md.
+The page stays because its "Calibration" section is the severity rubric that
+references/reviewer-prompts.md and references/final-review.md cite. As a template it describes
+a reviewer that reads one task's diff once and returns two verdicts: spec compliance and
 code quality.
 
 **Purpose:** Verify one task's implementation matches its requirements (nothing

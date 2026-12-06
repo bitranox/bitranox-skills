@@ -338,9 +338,11 @@ After saving the plan, offer execution choice:
 
 **"Plan complete and saved to `docs/plans/<filename>.md`. Three execution options:**
 
-**1. Subagent-Driven, quality mode (this session, the default)** - I dispatch a fresh subagent per task, review each task, then review the whole branch
+**1. Subagent-Driven, cheap mode (this session, the default)** - I dispatch a fresh subagent per
+task, then review the whole branch at the end
 
-**2. Subagent-Driven, cheap mode (this session)** - the same without the per-task reviews: cheaper, and defects surface at the final review
+**2. Subagent-Driven, quality mode (this session)** - the same plus four dedicated reviews of the
+whole branch (data architecture, performance, refactoring, consistency): costs more
 
 **3. Attended (this session or a new one)** - The tasks are executed without subagents, in batches, with a checkpoint for your review after each
 
@@ -348,13 +350,15 @@ After saving the plan, offer execution choice:
 
 **If Subagent-Driven chosen:**
 - **REQUIRED SUB-SKILL:** Use bitranox:process-agents-subagent-driven-development in the chosen
-  mode (its section "Choose a Mode"); write `Mode: cheap` or `Mode: quality` into the plan's
-  header so a later session runs the same mode
+  mode (its section "Choose a Mode"; cheap mode when they name none); write `Mode: cheap` or
+  `Mode: quality` into the plan's header so a later session runs the same mode (a plan with no
+  such line runs in cheap mode)
 - Stay in this session
-- Both modes: a lens review of the plan, a fresh subagent per task, an 11-lens review of the whole
-  branch; quality mode adds a task review after each task (each reviewer an `opus` subagent at
-  effort `medium`, review dispatch, see bitranox:process-agents-subagent-driven-development
-  "Review dispatches")
+- Both modes: a lens review of the plan, a fresh subagent per task with no reviewer between
+  tasks, an 11-lens review of the whole branch and a failure-modes review; quality mode adds four
+  dedicated skill reviews of the whole branch before the failure-modes review (each reviewer an
+  `opus` subagent at effort `medium`, review dispatch, see
+  bitranox:process-agents-subagent-driven-development "Review dispatches")
 
 **If Attended chosen:**
 - For a new session, guide them to open it in the worktree

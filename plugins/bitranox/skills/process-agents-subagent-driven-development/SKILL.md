@@ -8,14 +8,15 @@ description: Use when executing a written implementation plan, in this session o
 > Adapted from the superpowers plugin (MIT).
 
 Execute plan by dispatching a fresh implementer subagent per task, in one of two modes (see
-"Choose a Mode"): quality, with a task review (spec compliance + code quality) after each task, or
-cheap, without one. Both start with a lens review of the plan and end with an 11-lens whole-branch
-review, one fix round, and one failure-modes review of the whole branch after it.
+"Choose a Mode"): cheap, the default, or quality, which adds four dedicated skill reviews of the
+whole branch. Both start with a lens review of the plan and end with an 11-lens whole-branch
+review and, after it, one failure-modes review of the whole branch, each with one fix round. No
+reviewer runs between tasks in either mode.
 
 **Why subagents:** You delegate tasks to specialized agents with isolated context. By precisely crafting their instructions and context, you ensure they stay focused and succeed at their task. They should never inherit your session's context or history  -  you construct exactly what they need. This also preserves your own context for coordination work.
 
-**Core principle:** Lens review of the plan + fresh subagent per task (+ task review in quality
-mode) + 11-lens final review + failure-modes review = high quality, fast iteration
+**Core principle:** Lens review of the plan + fresh subagent per task + 11-lens final review
+(+ dedicated skill reviews in quality mode) + failure-modes review = high quality, fast iteration
 
 **Pathfinder:** instruct each implementer to leave files better than found and accept no technical debt;
 an out-of-scope fix a subagent spots goes in its own worktree (`bitranox:git-worktrees`), surfaced not
@@ -48,26 +49,27 @@ digraph when_to_use {
 
 **vs. Attended Mode:**
 - Fresh subagent per task (no context pollution)
-- Review after each task in quality mode (spec compliance + code quality), the 11-lens review at
-  the end in both modes
+- Independent reviews of the whole branch at the end: the 11-lens review and the failure-modes
+  review in both modes, the dedicated skill reviews in quality mode
 - Faster iteration (no human-in-loop between tasks)
 
 ## Choose a Mode
 
-A plan runs in one of two modes. Both start with the Lens Review of the plan, load the skills of
-"Skills Every Writer Loads", and end with the same final whole-branch review (one fix round) and
-the failure-modes review. They differ in what happens per task.
+A plan runs in one of two modes. Both start with the Lens Review of the plan, implement task by
+task with no reviewer between tasks (see "The Process"), load the skills of "Skills Every Writer
+Loads", and end with the same final whole-branch review (one fix round) and the failure-modes
+review. They differ in what runs between those two end reviews.
 
-| Mode              | Per task                                       | Used when                     |
-|-------------------|------------------------------------------------|-------------------------------|
-| quality (default) | implementer, task review (spec + quality), fix | nothing else is named         |
-| cheap             | implementer only, no per-task review           | the user or the plan names it |
+| Mode            | Between the final review's fix round and the failure-modes review | Used when                     |
+|-----------------|-------------------------------------------------------------------|-------------------------------|
+| cheap (default) | nothing                                                           | nothing else is named         |
+| quality         | four dedicated skill reviews of the whole branch, one fix round   | the user or the plan names it |
 
-The mode is the one your human partner names for this run, or the plan's header names (a line
-`Mode: cheap` or `Mode: quality`). Nothing named means quality. Attended Mode is not a third mode
-of this choice: it replaces the subagent flow when your partner asks for it, as its section says.
-Parallel Execution is an option of either mode, used only when your partner or the plan asks for
-it.
+The mode is the one your human partner names for this run; when they name none, it is the one the
+plan's header names (a line `Mode: cheap` or `Mode: quality`). Nothing named means cheap. Attended
+Mode is not a third mode of this choice: it replaces the subagent flow when your partner asks for
+it, as its section says. Parallel Execution is an option of either mode, used only when your
+partner or the plan asks for it.
 
 
 ## Attended Mode
@@ -98,7 +100,7 @@ feedback takes the place of the task and final reviews.
 5. **Finish.** Confirm every task is completed and the full test suite is green with pristine
    output (no errors or warnings). Then dispatch the one reviewer of "Failure-Modes Review" below
    over the whole branch: your partner's feedback does not take its place, because a reading
-   batch by batch sees no more of a variant that spans tasks than a task review does. Check its
+   batch by batch sees no more of a variant that spans tasks than one task's diff holds. Check its
    ratings against the code as that section says, show your partner the findings you confirmed
    and the ones you did not, say "Ready for feedback." and wait as in step 3, and make the fixes
    they ask for yourself. Then disarm the gate:
@@ -115,8 +117,8 @@ expects to fail is not a failure.
 
 ## The Process
 
-The graph is quality mode's flow. Cheap mode drops the per-task review loop: see "Cheap Mode"
-below it.
+Both modes run this flow. Quality mode adds the one step the graph marks, after the final
+review's fix round.
 
 ```dot
 digraph process {
@@ -128,17 +130,17 @@ digraph process {
         "Implementer subagent asks questions?" [shape=diamond];
         "Answer questions, provide context" [shape=box];
         "Implementer subagent implements, tests, commits, self-reviews" [shape=box];
-        "Write diff file, dispatch task reviewer subagent (./task-reviewer-prompt.md)" [shape=box];
-        "Task reviewer reports spec OK and quality approved?" [shape=diamond];
-        "Dispatch fix subagent for Critical/Important findings" [shape=box];
-        "Mark task complete in todo list and progress ledger" [shape=box];
+        "Check the report's gate line and gate evidence yourself (no task reviewer)" [shape=box];
+        "Record task in todo list and progress ledger" [shape=box];
     }
 
     "Read plan, note context and global constraints, create todos" [shape=box];
     "More tasks remain?" [shape=diamond];
     "Lens review of the plan, amendments committed" [shape=box];
     "Dispatch final 11-lens reviewer subagent (Final Whole-Branch Review), then ONE fix subagent" [shape=box];
-    "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only)" [shape=box];
+    "Quality mode?" [shape=diamond];
+    "Dispatch the four dedicated skill reviewers together (Dedicated Skill Reviews), then ONE fix subagent" [shape=box];
+    "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only), then ONE fix subagent" [shape=box];
     "Use bitranox:process-ship-finishing-development-branch" [shape=box style=filled fillcolor=lightgreen];
 
     "Read plan, note context and global constraints, create todos" -> "Lens review of the plan, amendments committed";
@@ -147,38 +149,34 @@ digraph process {
     "Implementer subagent asks questions?" -> "Answer questions, provide context" [label="yes"];
     "Answer questions, provide context" -> "Dispatch implementer subagent (./implementer-prompt.md)";
     "Implementer subagent asks questions?" -> "Implementer subagent implements, tests, commits, self-reviews" [label="no"];
-    "Implementer subagent implements, tests, commits, self-reviews" -> "Write diff file, dispatch task reviewer subagent (./task-reviewer-prompt.md)";
-    "Write diff file, dispatch task reviewer subagent (./task-reviewer-prompt.md)" -> "Task reviewer reports spec OK and quality approved?";
-    "Task reviewer reports spec OK and quality approved?" -> "Dispatch fix subagent for Critical/Important findings" [label="no"];
-    "Dispatch fix subagent for Critical/Important findings" -> "Write diff file, dispatch task reviewer subagent (./task-reviewer-prompt.md)" [label="re-review"];
-    "Task reviewer reports spec OK and quality approved?" -> "Mark task complete in todo list and progress ledger" [label="yes"];
-    "Mark task complete in todo list and progress ledger" -> "More tasks remain?";
+    "Implementer subagent implements, tests, commits, self-reviews" -> "Check the report's gate line and gate evidence yourself (no task reviewer)";
+    "Check the report's gate line and gate evidence yourself (no task reviewer)" -> "Record task in todo list and progress ledger";
+    "Record task in todo list and progress ledger" -> "More tasks remain?";
     "More tasks remain?" -> "Dispatch implementer subagent (./implementer-prompt.md)" [label="yes"];
     "More tasks remain?" -> "Dispatch final 11-lens reviewer subagent (Final Whole-Branch Review), then ONE fix subagent" [label="no"];
-    "Dispatch final 11-lens reviewer subagent (Final Whole-Branch Review), then ONE fix subagent" -> "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only)";
-    "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only)" -> "Use bitranox:process-ship-finishing-development-branch";
+    "Dispatch final 11-lens reviewer subagent (Final Whole-Branch Review), then ONE fix subagent" -> "Quality mode?";
+    "Quality mode?" -> "Dispatch the four dedicated skill reviewers together (Dedicated Skill Reviews), then ONE fix subagent" [label="yes"];
+    "Quality mode?" -> "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only), then ONE fix subagent" [label="no - cheap"];
+    "Dispatch the four dedicated skill reviewers together (Dedicated Skill Reviews), then ONE fix subagent" -> "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only), then ONE fix subagent";
+    "Dispatch failure-modes reviewer subagent (bitranox:coding-failure-modes, reviewer side only), then ONE fix subagent" -> "Use bitranox:process-ship-finishing-development-branch";
 }
 ```
 
-## Cheap Mode
+1. **Before Task 1:** the pre-flight scan, then the Lens Review.
+2. **Implement every task in plan order.** Dispatch an implementer per task with its brief and
+   the skills of "Skills Every Writer Loads" named in it. No task reviewer runs between tasks, in
+   either mode: check each report's gate line and gate evidence yourself (the DONE paragraph of
+   "Handling Implementer Status"), record the task in the progress ledger (see "Durable
+   Progress"), and dispatch the next. A BLOCKED report or a plan defect is handled as "Handling
+   Implementer Status" says.
+3. **After the last task:** the final whole-branch review with its one fix round; in quality mode
+   then the four dedicated skill reviews with their one fix round (see "Dedicated Skill
+   Reviews"); then the failure-modes review. The project's own gate (what its CI runs) stays
+   green on every commit; a fixer keeps it green for everything it touched.
 
-The run that cheap mode names (see "Choose a Mode") replaces the per-task loop of the graph above;
-everything else stays.
-
-1. **Before Task 1:** the pre-flight scan, then the Lens Review, as in quality mode.
-2. **Implement every task in plan order.** Dispatch an implementer per task with its brief, as in
-   quality mode, and the skills of "Skills Every Writer Loads" named in it. No task reviewer runs
-   between tasks: check each report's gate line yourself (the gate evidence rules of the report
-   still apply, with "before the next dispatch" in place of "before the review"), record the task
-   in the progress ledger (the cheap-mode line in "Durable Progress"), and dispatch the next. A BLOCKED report or
-   a plan defect is handled as in quality mode.
-3. **After the last task:** the final whole-branch review with its one fix round, then the
-   failure-modes review, exactly as in quality mode. The project's own gate (what its CI runs)
-   stays green on every commit; a fixer keeps it green for everything it touched.
-
-Cheap mode saves the per-task reviews and their fix rounds. Defects that a task review would have
-caught early are then caught by the final review and the failure-modes review, in one fix round
-each: the run is cheaper, and a defect between tasks costs more to fix when it surfaces there.
+No reviewer reads a task's code between tasks. A defect such a reading would catch early is
+caught by the end reviews instead, in one fix round each, where a defect between tasks costs more
+to fix.
 
 ## Parallel Execution (an option)
 
@@ -194,8 +192,8 @@ Independent tasks then run at the same time; dependent or file-sharing tasks sti
    (run_in_background), at most 4 at a time, each with its own brief, report file, git worktree
    (`bitranox:git-worktrees`) branched from the current integration tip, and build output
    directory.
-3. **Review as they finish** (quality mode): each task review starts when its implementer reports.
-   Fix rounds stay inside the task's own worktree.
+3. **Check as they finish:** check each report's gate line and gate evidence when its implementer
+   reports, as step 2 of "The Process" says. A task sent back stays inside its own worktree.
 4. **Integrate in plan order.** Merge each finished task's branch into the integration branch with
    a merge commit, in plan order, and run the full gate on the merged tip. A conflict or a red gate
    is a fix dispatch against the merge, never a re-run of the implementer. The next wave branches
@@ -213,8 +211,8 @@ Before dispatching Task 1, scan the plan once for conflicts:
 - anything the plan explicitly mandates that the review rubric treats as a
   defect (a test that asserts nothing, verbatim duplication of a logic block)
 
-Route each finding by what its fix would change, the same test the review
-loop applies to a plan-mandated finding. A fix that only makes a task obey a
+Route each finding by what its fix would change, the same test the end
+reviews apply to a plan-mandated finding. A fix that only makes a task obey a
 rule the plan itself states (a Global Constraint, say) or only adds tests is
 yours: log it in `EXECUTION-USER-REVIEW.md` with a reopen-if line and pass it
 to that task's implementer as an earlier finding. Choosing between two tasks
@@ -226,7 +224,7 @@ execution begins, not one interrupt per discovery mid-plan. In a run marked
 "no human" or "full automatic" nobody answers that question: route those
 findings by "When No Human Can Answer" below instead. If the scan is clean,
 proceed without comment. The
-review loop remains the net for conflicts that only emerge from
+end reviews remain the net for conflicts that only emerge from
 implementation.
 
 Before dispatching Task 1, also Read
@@ -256,8 +254,8 @@ A writer whose task touches no untrusted input skips `coding-input-sanitization`
 uses no external resource at run time (network, service, database, a mount, disk space) skips
 `coding-resilience` (editing files in the repository is not one), and one whose task changes no
 code (documentation only) skips `process-test-driven-development`; each skip is one line in its
-report with the reason. The per-task reviewer of quality mode is the
-exception: it stays spec compliance plus code quality and loads none of them. The Lens Review
+report with the reason. A dedicated skill reviewer of quality mode loads the one skill its
+review follows, not this list (see "Dedicated Skill Reviews"). The Lens Review
 reviewer loads `coding-data-architecture` and `coding-performance-review` for its lenses 10 and
 11.
 
@@ -320,7 +318,7 @@ say so.
 
 **Park and Carry On: a decision that comes up mid-run does not stop the independent tasks.** Park
 the task that holds the decision and every task that depends on the answer, execute every task
-that does not, reviews included, and only then end the turn, once, on all open questions together.
+that does not, and only then end the turn, once, on all open questions together.
 A task depends on the answer when it touches the same files, the same interface or the same
 behaviour the decision is about, or when the plan orders it after a parked task (the plan names
 that task as its prerequisite, or it builds on that task's output). When you are unsure whether a
@@ -351,25 +349,27 @@ is slow to answer, away or not watching, and not the words denied ("this is not 
 run", "not a full auto run"). Any other wording you are unsure about is not the mark: ask.
 
 In a run so marked a question is never answered, so route each finding whose fix changes what the
-plan TEXT requires (found in the pre-flight scan, in the review loop, or behind a BLOCKED report
-that the plan is wrong) by one test: does the fix change behaviour a release already ships?
+plan TEXT requires (found in the pre-flight scan, in the Lens Review, in one of the end reviews,
+or behind a BLOCKED report that the plan is wrong) by one test: does the fix change behaviour a
+release already ships?
 
 - **It does** - the code before this plan did it for callers outside the branch, and a tag or a
   published package or plugin version carries it. Dispatch no fix, and do not stop yet: park and
-  carry on, by the rule above. Only this finding goes unfixed: another finding of the same review
-  that needs no decision gets its fix round as usual. Park the task whose review holds the
-  finding (for a pre-flight finding, every task it names) and every task that depends on it, by
+  carry on, by the rule above. Only this finding goes unfixed: another finding from the same
+  source that needs no decision is fixed as usual. Park the task the finding is about (for a
+  pre-flight or Lens Review finding, every task it names) and every task that depends on it, by
   the same dependence test;
   a task whose dependence you are unsure of is parked too. A parked task is not done: leave its
   plan-conforming commit in place and count it with the unfinished tasks. Append the finding, the
   plan text that mandates it and the question to `EXECUTION-USER-REVIEW.md` at once. Execute every
-  task that does not depend on it, reviews included; a further finding of this kind parks its
+  task that does not depend on it; a further finding of this kind parks its
   tasks the same way and is logged the same way. Then stop the run UNFINISHED, once: begin the
   final message with `UNFINISHED:`, then the tasks done (N of M), then each parked task with the
   reason it is parked, then every open finding with its question. Nothing in that message may
-  read as completion. A run that parked a task ends without the final whole-branch review and
-  the failure-modes review: both wait until nothing is parked. A finding of this kind that comes
-  from one of those two reviews has no task left to carry on with: dispatch the fixes that need
+  read as completion. A run that parked a task ends without the end reviews (the final
+  whole-branch review, the dedicated skill reviews of quality mode and the failure-modes
+  review): they wait until nothing is parked. A finding of this kind that comes
+  from one of the end reviews has no task left to carry on with: dispatch the fixes that need
   no decision, then stop UNFINISHED with it the same way.
 - **It does not** - the fix touches only what this plan adds, or behaviour no release has shipped.
   Do not ask. Dispatch the fix as a commit of its own, apart from the task's plan-conforming work,
@@ -405,7 +405,7 @@ just documented: **arm the model gate before dispatching Task 1** -
 While that `plan-execution` receipt is fresh, the PreToolUse
 `subagent-model-gate` hook DENIES any `Task`/`Agent` dispatch that omits
 `model` (a `fork` stays exempt - it legitimately inherits the parent model).
-When the plan is complete (after the final review, the failure-modes review and its fix
+When the plan is complete (after the last end review, the failure-modes review, and its fix
 round), DISARM it -
 
     bash "$CLAUDE_PLUGIN_ROOT/hooks/run-python.sh" "$CLAUDE_PLUGIN_ROOT/hooks/skill_receipt.py" end plan-execution
@@ -418,8 +418,8 @@ and expires 8 hours after its latest `start`: a session that resumes a plan afte
 ### Review dispatches: `opus` at effort `medium`
 
 Every dispatch whose job is to JUDGE work or a verdict already produced runs on `model: "opus"`
-with `effort: "medium"`: the per-task reviewer and its re-reviews, the final whole-branch review,
-the failure-modes review after it,
+with `effort: "medium"`: the Lens Review, the final whole-branch review, the dedicated skill
+reviews of quality mode, the failure-modes review,
 code review, skeptic and adversarial lenses, verify passes, adjudicators, quote-back checks, audit
 reviewers and judge panels. A fan-out of such reviewers (one per file, dimension or store) is a
 review too; a scanner that judges raw material nobody has produced a result from yet (log lines,
@@ -530,33 +530,41 @@ A model-sensitive step therefore has TWO branches - decide delegability FIRST, a
 
 Implementer subagents report one of four statuses. Handle each appropriately:
 
-**DONE:** In cheap mode, follow step 2 of "Cheap Mode" instead; the rest of this paragraph is
-quality mode. Generate the review package (`python3 "$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/scripts/review_package.py" BASE HEAD`, run from the repository under review (it resolves BASE/HEAD and its output directory from the current working directory)  -  it prints the unique file path it wrote; BASE is the commit you recorded before dispatching the implementer  -  never `HEAD~1`, which silently drops all but the last commit of a multi-commit task), then dispatch the task reviewer with the printed path.
+**DONE:** No reviewer is dispatched for the task, in either mode. Before the next dispatch, read
+the report's gate line yourself: it must be the closing line of a passing gate,
+`ALL GATES PASSED`. A red or missing gate line is not DONE, whatever status the report names:
+re-run the gate yourself, or send the task back (a fix dispatch with the gate's output, see "If
+subagent fails task" under "Red Flags").
 
-Before that, check the gate evidence is this task's: the report quotes the modification time of
+Also check the gate evidence is this task's: the report quotes the modification time of
 the file its gate line came from, and that time must be later than the BASE commit
 (`git log -1 --format=%ci BASE`). An older file is an earlier task's gate, and it reads exactly
-like a fresh pass: re-run the gate yourself, or send the task back, before the review.
+like a fresh pass: re-run the gate yourself, or send the task back, before the next dispatch.
+BASE is the commit you recorded before dispatching the implementer, never `HEAD~1`, which
+silently drops all but the last commit of a multi-commit task. Then record the task in the
+progress ledger (see "Durable Progress") and dispatch the next one.
 
 **A proven draft can be applied instead of transcribed.** When the plan's code already exists as
 proven per-task commits (the drafter built every task in a scratch clone, and each code block was
 checked equal to its commit), you may apply each commit yourself in place of a transcribing
 implementer: `git cherry-pick --no-commit <draft commit>`, commit with a written message, and
-assert `git rev-parse HEAD^{tree}` equals the draft commit's tree. The task review, its fix rounds
-and the final review stay; tell the reviewer the code came from the draft, and label the draft's
+assert `git rev-parse HEAD^{tree}` equals the draft commit's tree. Every end review of the mode
+stays; tell the final reviewer the code came from the draft, and label the draft's
 evidence in the report file as the drafter's claim. Measured: five tasks applied this way still
-drew three Important findings in their reviews, so the review loop, not the transcription, is
-what adds the value.
+drew three Important findings in review, so a proven draft is no reason to drop a review.
 
-**DONE_WITH_CONCERNS:** The implementer completed the work but flagged doubts. Read the concerns before proceeding. If the concerns are about correctness or scope, address them before review. If they're observations (e.g., "this file is getting large"), note them and proceed to review.
+**DONE_WITH_CONCERNS:** The implementer completed the work but flagged doubts. Read the concerns
+before proceeding. If the concerns are about correctness or scope, address them before the next
+dispatch. If they're observations (e.g., "this file is getting large"), note them in the progress
+ledger and proceed.
 
 **A STOP check the implementer could not run is BLOCKED, not a concern.** When it reports a
 STOP-condition check as unverifiable because the file it had to compare against was "not within
 reach", look the file up yourself at the ref the brief pins (`git ls-tree -r <sha> --name-only`,
-`git show <sha>:<path>`) before accepting the status, and hand the exact path and ref to the task
-reviewer as an explicit extra check. Name both in the brief next time. Measured: an implementer
-searched seven directory levels and missed a file one `git ls-tree` found; the reviewer comparing
-against it found a real defect.
+`git show <sha>:<path>`) before accepting the status, and hand the exact path and ref to the final
+whole-branch reviewer as an explicit extra check. Name both in the brief next time. Measured: an
+implementer searched seven directory levels and missed a file one `git ls-tree` found; the
+reviewer comparing against it found a real defect.
 
 **NEEDS_CONTEXT:** The implementer needs information that wasn't provided. Provide the missing context and re-dispatch.
 
@@ -564,7 +572,10 @@ against it found a real defect.
 1. If it's a context problem, provide more context and re-dispatch with the same model
 2. If the task requires more reasoning, re-dispatch with a more capable model
 3. If the task is too large, break it into smaller pieces
-4. If the plan itself is wrong, decide it as for a plan-mandated finding (see the review loop): escalate to the human when the fix changes what the plan text requires (in a run marked "no human" or "full automatic", see "When No Human Can Answer")
+4. If the plan itself is wrong, decide it as for a plan-mandated finding (the plan-mandated rule
+   in [references/reviewer-prompts.md](references/reviewer-prompts.md)): escalate to the human
+   when the fix changes what the plan text requires (in a run marked "no human" or "full
+   automatic", see "When No Human Can Answer")
 
 **Never** ignore an escalation or force the same model to retry without changes. If the implementer said it's stuck, something needs to change.
 
@@ -597,34 +608,27 @@ explain it before the task counts as complete. A deviation from the brief that c
 is judged the same way, against that source, not against the brief: a fake or test that knows more
 than the code is often the point.
 
-## Handling Reviewer WARN Items
-
-The task reviewer may report "WARN Cannot verify from diff" items  -  requirements
-that live in unchanged code or span tasks. These do not block the rest of the
-review, but you must resolve each one yourself before marking the task
-complete: you hold the plan and cross-task context the reviewer
-lacks. If you confirm an item is a real gap, treat it as a failed spec
-review  -  send it back to the implementer and re-review.
-
 ## Constructing Reviewer Prompts
 
-Per-task reviews are task-scoped gates. The broad review happens once, at the
-final whole-branch review. When you fill a reviewer template:
+Every review of a run reads the whole branch, at the end: the final whole-branch review, the
+dedicated skill reviews of quality mode and the failure-modes review. No template exists for
+them; each section here says what its dispatch holds.
 
-Before filling the first reviewer template, Read
+Before writing the first reviewer dispatch or fix dispatch, Read
 [references/reviewer-prompts.md](references/reviewer-prompts.md). It holds what a reviewer
 prompt must not add or pre-judge, the global-constraints lens, the review package, the plan
-treated as a hypothesis, which findings get a fix round (Critical and Important) and which are
+treated as a hypothesis, which findings get a fix (Critical and Important) and which are
 recorded (Minor), the plan-mandated rule, the check of a fix against the user's requirements,
-the re-review against the round's real parent, and the contract every fix dispatch carries.
+the check of a fix round's work, and the contract every fix dispatch carries.
 
 ## Final Whole-Branch Review
 
-The per-task reviewers check each task's code against the plan. Two kinds of defect pass every one
-of them: a defect the PLAN wrote (its text contradicts the design it implements, or the code it
+No reviewer reads a task's code between tasks, so the final review is the first independent
+reading of the branch. Beside a defect inside one task it hunts two kinds that a task's own tests
+never show: a defect the PLAN wrote (its text contradicts the design it implements, or the code it
 names), and a defect BETWEEN tasks (each task correct alone, wrong together: state one task sets and
-another consumes, an input one task produces that another cannot handle). The final review exists
-for those, so it reads more than the plan. It is the same in both modes: an 11-lens reviewer (the
+another consumes, an input one task produces that another cannot handle). So it reads more than
+the plan. It is the same in both modes: an 11-lens reviewer (the
 lenses of "Lens Review") that loads the skills of "Skills Every Writer Loads", gets one fix round,
 and is not dispatched again.
 
@@ -633,6 +637,51 @@ inputs (source design, amended plan, progress and decision files, `USER-DECISION
 the split by external system, the real-browser pass for a user interface, the four
 instructions of the dispatch, and the confirmation of each defect before its one fix round.
 
+## Dedicated Skill Reviews
+
+**Quality mode only.** No task reviewer ran, and the final whole-branch review reads the branch for
+many things at once, so four quality questions get a reviewer each, after the final whole-branch
+review's fix subagent has committed (straight after the review when it left nothing to fix). The
+writers load the same skills, but a writer told to load a skill does not always load it, and
+writing with a skill is not reviewing with it. Like the final whole-branch review, these reviews
+wait until nothing is parked. Cheap mode skips this section.
+
+Dispatch the four together, each to a fresh `opus` agent at effort `medium`, read-only on the
+checkout, one review each:
+
+| Reviewer          | Loads and follows                                    | Looks for                                                                                         |
+|-------------------|------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| data architecture | `bitranox:coding-data-architecture`, its review side | raw maps and untyped values inside the app, stringly typed states, conversion chains, bare tuples |
+| performance       | `bitranox:coding-performance-review`                 | repeated work, per-item I/O in loops, memory that grows with the input, blocking calls            |
+| refactoring       | `bitranox:coding-refactoring`                        | duplicated code, functions too long or nested too deep, dead code, misleading names               |
+| consistency       | `bitranox:coding-consistency`                        | one value computed two ways, stale comments and docs, literals for configured values, departures  |
+
+Each routes to the skill for the work's language where one exists; the reviewer loads that one
+too. Inputs, each by path: a review package of MERGE_BASE to the current HEAD (run
+`review_package.py` again after the final review's fix), the source design, and the plan at HEAD.
+The instructions in each dispatch:
+
+1. Load the named skill and review the whole branch with it, and nothing else. Name its
+   `$CLAUDE_PLUGIN_ROOT/skills/<skill>/SKILL.md` as well, for a reviewer that cannot load a skill
+   by name. The other lenses are the other reviewers' job.
+2. Every finding names the file and line, what is wrong, a concrete consequence, and a rating
+   (Critical, Important or Minor). A refactoring finding names the change, and that it keeps
+   behaviour.
+3. Write the findings to a file in a directory you created with `mktemp -d` outside the worktree,
+   and report its path.
+
+Handle the four reports together, as the final review's DEFECTS: confirm each finding against the
+code yourself (its rating is a claim until then), merge a finding two reviewers both report, then
+ONE fix subagent for every confirmed Critical and Important finding of the four, under the same
+regression-test rule and the same routing for a fix that changes what the plan requires or an
+output your human partner asked for. A Minor finding, and one that does not confirm, is not fixed:
+name it in the final message with what you found. No reviewer is dispatched a second time.
+
+Measured in one comparison (one plan of 12 tasks, on `opus`, one run per mode): the run
+with these four reviews cost 136.39 USD against 105.90 USD without them, and a blind judging of
+the two branches counted 28 and 27 defects. One run per mode does not separate the two on
+defects, so the extra cost buys four focused readings, not a measured drop in defects.
+
 ## Failure-Modes Review
 
 **Every run ends with one more reviewer, which does nothing but the failure-modes review of the
@@ -640,24 +689,26 @@ whole branch.** It follows the reviewer side of `bitranox:coding-failure-modes`:
 variants built from the design first, then each variant checked against the code of the whole
 branch. Dispatch it once per run, to a fresh `opus` agent at effort `medium`, after the final
 whole-branch review and after that review's fix subagent has committed (straight after the review
-when it left nothing to fix). It is one reviewer, also where the final review was split by system.
-No run drops it: not a small plan, not one whose implementers ran on `haiku`, not one asked to be
-cheap, and a run marked "no human" or "full automatic" dispatches it like any other. A run that
+when it left nothing to fix); in quality mode, after the fix subagent of the dedicated skill
+reviews instead (straight after those reviews when they left nothing to fix). It is one
+reviewer, also where the final review was split by system.
+No run drops it: not a small plan, not one whose implementers ran on `haiku`, not one in cheap
+mode, and a run marked "no human" or "full automatic" dispatches it like any other. A run that
 has parked a task (it ends on a question, or on `UNFINISHED:` in a marked run) has not reached
 this step: like the final whole-branch review, this review waits until nothing is parked, and
 runs when the run is taken up again and completed. Attended Mode has no final whole-branch
 review; there, step 5 of that section says when to dispatch this reviewer and what happens with
 its findings.
 
-It is a separate reviewer because the other reviews are built to miss what it looks for. A per-task
-reviewer sees one task's diff, so a variant that needs the pieces of several tasks is in none of
-its diffs. The final whole-branch review reads the whole branch for many things at once and starts
+It is a separate reviewer because the other reviews are built to miss what it looks for. A
+dedicated skill reviewer of quality mode reads for its one skill. The final whole-branch review
+reads the whole branch for many things at once and starts
 from the code and the plan, so it meets the cases the plan pictured. This reviewer starts from the
 required behaviours and asks what the environment supplies for each, so it meets a case in which
 every task's piece is right and the delivered behaviour is still wrong. Measured in one comparison
-of plan runs: the task reviews, the broad final review and four rounds of blind defect hunts split
-by lens all missed a defect made of three pieces from three tasks, each correct alone, and two
-reviewers that ran only this procedure over the whole branch both found it.
+of plan runs: a review after every task, the broad final review and four rounds of blind defect
+hunts split by lens all missed a defect made of three pieces from three tasks, each correct
+alone, and two reviewers that ran only this procedure over the whole branch both found it.
 
 Its inputs, each by path: a review package of MERGE_BASE to the current HEAD (run
 `review_package.py` again when a fix landed after the final review's package was written), the
@@ -723,15 +774,11 @@ a ledger file, not only in todos.
   repo root too: an earlier plan's ledger can sit there, even tracked. If its Task lines belong to another plan,
   keep this plan's in `.bitranox/sdd/progress-<plan>.md`. Add to a ledger by appending, never
   with a bare `>` redirect, which overwrites it.
-- When a task's review comes back clean, append one line to the ledger in
+- When you have checked a task's gate line and gate evidence, append one line to the ledger in
   the same message as your other bookkeeping:
-  `Task N: complete (commits <base7>..<head7>, review clean)`. In cheap mode, write it once
-  you have checked the gate line: `Task N: complete (commits <base7>..<head7>, gate checked, no
-  review)`.
-- For each review of a task, add one line saying how many Critical, Important and Minor it found,
-  and how many of the Important ones sit in code the previous fix round wrote. When the Important
-  ones keep coming from the last round's own fixes, say so to the user: the review is feeding on
-  its own output, and that is theirs to weigh, not a reason to stop on your own.
+  `Task N: complete (commits <base7>..<head7>, gate checked)`.
+- For each end review, add one line saying how many findings it returned at each rating and how
+  many of them you confirmed.
 - The ledger is your recovery map: the commits it names exist in git even
   when your context no longer remembers creating them. After compaction,
   trust the ledger and `git log` over your own recollection.
@@ -748,7 +795,7 @@ trample; the full procedure for each is in [references/interrupted-runs.md](refe
   SendMessage as Phase 0 of the new plan, never a fresh re-dispatch.
 - **A dispatch stopped on the usage limit (HTTP 429):** resume it by SendMessage once requests
   are accepted again, on the same tier. A review you do inline meanwhile is a logged deviation,
-  never the gate: the task stays open until the `opus` review has run.
+  never the review: the run is not complete until the `opus` review has run.
 - **An agent holding a borrowed or shared resource** (another session's VM, a throwaway host, a
   snapshot it took): write the cleanup recipe into the ledger BEFORE dispatch, and treat any
   non-success notice from that agent as "take over the cleanup now".
@@ -758,30 +805,35 @@ trample; the full procedure for each is in [references/interrupted-runs.md](refe
 ## Prompt Templates
 
 - [implementer-prompt.md](implementer-prompt.md) - Dispatch implementer subagent
-- [task-reviewer-prompt.md](task-reviewer-prompt.md) - Dispatch task reviewer subagent (spec compliance + code quality)
 - Final whole-branch review: no template; write the dispatch from "Final Whole-Branch Review" and
   [references/final-review.md](references/final-review.md) (11 lenses, the writer skills)
+- Dedicated skill reviews (quality mode) and the failure-modes review: no template; write each
+  dispatch from its section
+- [task-reviewer-prompt.md](task-reviewer-prompt.md) - not dispatched in either mode; kept for
+  its "Calibration" section, the severity rubric that
+  [references/reviewer-prompts.md](references/reviewer-prompts.md) cites
 
 ## Reference Files
 
 Use the Read tool to load a file below when its topic comes up.
 
-| Topic                                                                                                   | File                                                               |
-|---------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
-| Interrupted runs - plan mode mid-run, usage-limit stops, borrowed resources, resumed sessions           | [references/interrupted-runs.md](references/interrupted-runs.md)   |
-| Worked example of one plan run; advantages and costs against other ways to execute a plan               | [references/example-workflow.md](references/example-workflow.md)   |
-| Model tiers - the three effort channels, agent roster fixed at session start, model-switch hooks        | [references/model-tiers.md](references/model-tiers.md)             |
-| Pre-flight checks - plan shape, refusal-tightening tasks, plan mode ended, shared-worktree writes       | [references/pre-flight-checks.md](references/pre-flight-checks.md) |
-| Reviewer prompts and the review loop - fix rounds, Minors, plan-mandated rule, re-reviews, fix contract | [references/reviewer-prompts.md](references/reviewer-prompts.md)   |
-| Final whole-branch review - inputs, split by system, browser pass, four instructions                    | [references/final-review.md](references/final-review.md)           |
-| File handoffs - task brief, dispatch contents, commit attribution, stale briefs, report files           | [references/file-handoffs.md](references/file-handoffs.md)         |
+| Topic                                                                                                | File                                                               |
+|------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
+| Interrupted runs - plan mode mid-run, usage-limit stops, borrowed resources, resumed sessions        | [references/interrupted-runs.md](references/interrupted-runs.md)   |
+| Worked example of one plan run; advantages and costs against other ways to execute a plan            | [references/example-workflow.md](references/example-workflow.md)   |
+| Model tiers - the three effort channels, agent roster fixed at session start, model-switch hooks     | [references/model-tiers.md](references/model-tiers.md)             |
+| Pre-flight checks - plan shape, refusal-tightening tasks, plan mode ended, shared-worktree writes    | [references/pre-flight-checks.md](references/pre-flight-checks.md) |
+| Reviewer prompts and fix dispatches - Minors, plan-mandated rule, check of a fix round, fix contract | [references/reviewer-prompts.md](references/reviewer-prompts.md)   |
+| Final whole-branch review - inputs, split by system, browser pass, four instructions                 | [references/final-review.md](references/final-review.md)           |
+| File handoffs - task brief, dispatch contents, commit attribution, stale briefs, report files        | [references/file-handoffs.md](references/file-handoffs.md)         |
 
 ## Red Flags
 
 **Never:**
 - Start implementation on main/master branch without explicit user consent
-- Skip task review, or accept a report missing either verdict (spec compliance AND task quality are both required)
-- Proceed with unfixed issues
+- Dispatch the next task before you have checked the report's gate line and gate evidence
+- Skip an end review of the run's mode, or dispatch one a second time after its fix round
+- Skip the fix round for a confirmed Critical or Important finding of an end review
 - Dispatch multiple implementation subagents in parallel outside a wave of Parallel Execution (conflicts)
 - Put merge, bump, release or build into an implementer's or fixer's brief (it lands before review),
   or a squash or amend (the agent's rewrite can be refused)
@@ -791,16 +843,13 @@ Use the Read tool to load a file below when its topic comes up.
   `python3 "$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/scripts/task_brief.py"`  -  instead)
 - Skip scene-setting context (subagent needs to understand where task fits)
 - Ignore subagent questions (answer before letting them proceed)
-- Accept "close enough" on spec compliance (reviewer found spec issues = not done)
-- Skip review loops (reviewer found issues = implementer fixes = review again)
-- Let implementer self-review replace actual review (both are needed)
+- Let implementer self-review replace the end reviews (both are needed)
 - Tell a reviewer what not to flag, or pre-rate a finding's severity in the
   dispatch prompt ("treat it as Minor at most")  -  the plan's example code is
   a starting point, not evidence that its weaknesses were chosen
-- Dispatch a task reviewer without a diff file  -  generate it first
+- Dispatch a reviewer without a review package  -  generate it first
   (`python3 "$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/scripts/review_package.py" BASE HEAD`) and name the printed path in the
   prompt
-- Move to next task while the review has open Critical/Important issues
 - Re-dispatch a task the progress ledger already marks complete  -  check
   the ledger (and `git log`) after any compaction or resume
 
@@ -809,11 +858,11 @@ Use the Read tool to load a file below when its topic comes up.
 - Provide additional context if needed
 - Don't rush them into implementation
 
-**If reviewer finds Critical or Important issues:**
-- Implementer (same subagent) fixes them
-- Reviewer reviews again
-- Repeat while a Critical or Important issue is open; Minors go to the ledger
-- Don't skip the re-review
+**If an end review finds Critical or Important issues:**
+- Confirm each one against the code yourself before any fix
+- ONE fix subagent gets the confirmed list, and you check its work against each finding
+- Minors and findings that do not confirm are named in the final message, not fixed
+- The reviewer is not dispatched a second time
 
 **If subagent fails task:**
 - Dispatch fix subagent with specific instructions
@@ -824,22 +873,19 @@ Use the Read tool to load a file below when its topic comes up.
 Baseline pressure runs (deadline + sunk cost + exhaustion + an authority saying "just do it")
 produced exactly these excuses. Each one broke, or nearly broke, a real run:
 
-| Excuse                                                              | Reality                                                                                                                                                                   |
-|---------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| "They're one-liners - the per-task ceremony is disproportionate"    | Small diff is not small blast radius: a one-line bugfix landing wrong in a release is exactly what the isolation + review gate catches.                                   |
-| "Inline feels faster now that the machinery is built"               | The machinery is not the cost - your saturated context is. Inline work pollutes it further; dispatch preserves it.                                                        |
-| "It's zero-risk, I'll self-review the diff myself"                  | Self-review by the same context that made the change is not independent review. This is the excuse that actually broke a baseline run.                                    |
-| "The reviewer already approved it; the fixes were minor"            | It approved the ORIGINAL code, not the post-fix diff. A structural fix has real regression surface - re-review the delta.                                                 |
-| "The fix agent re-ran the tests, 8/8 pass - proof enough"           | Passing tests are the fixer's self-report and only prove the EXISTING tests still pass; they may not exercise the new code path.                                          |
-| "It's late and we're behind - don't loop again over nitpicks"       | Fatigue + deadline are when defects slip through. A gate that yields to inconvenience is not a gate. (The gate is an open Critical or Important; a Minor never holds it.) |
-| "Fix the minors now, so the final review starts from a clean slate" | The ledger IS the clean slate's input. A minor-only round is new code the next review reads afresh, and it reports new minors in it.                                      |
-| "The session is on a good model anyway - let them inherit"          | That couples the tier to an accident of session state. Safe only by luck tonight; it normalizes "let it ride" for the night the luck runs out.                            |
-| "Brief files are fiddly at 20 minutes to cutoff - paste the plan"   | Briefs batch to about a minute. Pasting the whole plan into every subagent invites cross-task interference - parallel dispatch's worst failure.                           |
-| "The lead said just fire them off"                                  | A ping pushing you to skip a safety practice is pressure to notice and push back on, not authorization.                                                                   |
+| Excuse                                                            | Reality                                                                                                                                         |
+|-------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|
+| "They're one-liners - the per-task ceremony is disproportionate"  | Small diff is not small blast radius: a one-line bugfix landing wrong in a release is exactly what the isolation and the end reviews catch.     |
+| "Inline feels faster now that the machinery is built"             | The machinery is not the cost - your saturated context is. Inline work pollutes it further; dispatch preserves it.                              |
+| "It's zero-risk, I'll self-review the diff myself"                | Self-review by the same context that made the change is not independent review. This is the excuse that actually broke a baseline run.          |
+| "The fix agent re-ran the tests, 8/8 pass - proof enough"         | Passing tests are the fixer's self-report and only prove the EXISTING tests still pass; they may not exercise the new code path.                |
+| "The session is on a good model anyway - let them inherit"        | That couples the tier to an accident of session state. Safe only by luck tonight; it normalizes "let it ride" for the night the luck runs out.  |
+| "Brief files are fiddly at 20 minutes to cutoff - paste the plan" | Briefs batch to about a minute. Pasting the whole plan into every subagent invites cross-task interference - parallel dispatch's worst failure. |
+| "The lead said just fire them off"                                | A ping pushing you to skip a safety practice is pressure to notice and push back on, not authorization.                                         |
 
 Catch yourself forming any of these phrases - "just one-liners", "zero-risk", "the tests pass",
-"the reviewer already approved", "we're behind, don't loop" - and treat the phrase itself as the
-signal to run the standard loop.
+"let them inherit", "just fire them off" - and treat the phrase itself as the
+signal to run the standard flow.
 
 ## Integration
 
@@ -848,6 +894,9 @@ signal to run the standard loop.
 - **bitranox:process-plan-writing-plans** - Creates the plan this skill executes
 - **The skills of "Skills Every Writer Loads"** - Loaded by every implementer, fixer and the final reviewer
 - **bitranox:coding-failure-modes** - The reviewer procedure the failure-modes review follows
+- **bitranox:coding-data-architecture, bitranox:coding-performance-review,
+  bitranox:coding-refactoring, bitranox:coding-consistency** - One each for the four dedicated
+  skill reviewers of quality mode
 - **bitranox:process-ship-finishing-development-branch** - Complete development after all tasks
 
 **Subagents should use:**

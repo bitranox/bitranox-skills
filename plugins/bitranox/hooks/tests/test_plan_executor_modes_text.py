@@ -1,8 +1,9 @@
 """Text checks for the two executor modes of process-agents-subagent-driven-development.
 
-The modes are prose, so they break silently: a skill dropped from the list every writer loads, a
-lens lost from the lens review, a mode the plan-writing handoff no longer offers, or a final review
-that slides back to the broad code-reviewer template.
+The modes are prose, so they break silently: a default that flips, a task reviewer that creeps
+back between tasks, a dedicated review dropped from quality mode, a skill dropped from the list
+every writer loads, a lens lost from the lens review, a mode the plan-writing handoff no longer
+offers, or a final review that slides back to the broad code-reviewer template.
 """
 
 import re
@@ -35,12 +36,25 @@ def _section(heading):
     return text.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
 
 
+DEDICATED_REVIEW_SKILLS = (
+    "coding-data-architecture",
+    "coding-performance-review",
+    "coding-refactoring",
+    "coding-consistency",
+)
+
+
+def _flat(text):
+    return " ".join(text.split())
+
+
 def test_both_modes_and_the_selection_rule_are_stated():
     choose = _section("## Choose a Mode")
-    assert "quality (default)" in choose
+    assert "| cheap (default) |" in choose
+    assert "quality (default)" not in choose
     assert "`Mode: cheap` or `Mode: quality`" in choose
-    assert "Nothing named means quality." in choose
-    assert "\n## Cheap Mode\n" in _skill_text()
+    assert "Nothing named means cheap." in choose
+    assert "when they name none, it is the one the plan's header names" in _flat(choose)
 
 
 @pytest.mark.parametrize("skill", WRITER_SKILLS)
@@ -91,11 +105,34 @@ def test_the_lens_review_numbers_eleven_lenses_in_order():
     assert numbers == list(range(1, 12))
 
 
-def test_cheap_mode_keeps_the_end_reviews_and_drops_only_the_task_review():
-    cheap = _section("## Cheap Mode")
-    assert "No task reviewer runs" in cheap
-    assert "the final whole-branch review with its one fix round, then the" in cheap
-    assert "failure-modes review" in cheap
+def test_no_mode_runs_a_task_reviewer_and_the_end_reviews_keep_their_order():
+    process = _flat(_section("## The Process"))
+    assert "No task reviewer runs between tasks, in either mode" in process
+    assert ("the final whole-branch review with its one fix round; in quality mode then the four"
+            " dedicated skill reviews with their one fix round") in process
+    assert "then the failure-modes review." in process
+    status = _flat(_section("## Handling Implementer Status"))
+    assert "**DONE:** No reviewer is dispatched for the task, in either mode." in status
+    templates = _section("## Prompt Templates")
+    assert "(task-reviewer-prompt.md) - not dispatched in either mode" in templates
+    assert "Dispatch task reviewer" not in _skill_text()
+    assert "dispatch task reviewer" not in _skill_text()
+
+
+def test_quality_mode_is_the_four_dedicated_skill_reviews():
+    dedicated = _section("## Dedicated Skill Reviews")
+    assert dedicated.lstrip().startswith("**Quality mode only.**")
+    assert "Cheap mode skips this section." in dedicated
+    named = re.findall(r"^\| [a-z ]+\| `bitranox:([a-z-]+)`", dedicated, re.MULTILINE)
+    assert sorted(named) == sorted(DEDICATED_REVIEW_SKILLS)
+    for skill in DEDICATED_REVIEW_SKILLS:
+        assert (SKILLS_DIR / skill / "SKILL.md").is_file()
+    flat = _flat(dedicated)
+    assert "ONE fix subagent for every confirmed Critical and Important finding of the four" in flat
+    assert "No reviewer is dispatched a second time." in flat
+    failure_modes = _flat(_section("## Failure-Modes Review"))
+    assert ("in quality mode, after the fix subagent of the dedicated skill reviews instead"
+            in failure_modes)
 
 
 def test_the_final_review_is_the_eleven_lens_reviewer_not_the_code_reviewer_template():
@@ -109,7 +146,12 @@ def test_the_final_review_is_the_eleven_lens_reviewer_not_the_code_reviewer_temp
 def test_the_plan_writing_handoff_offers_both_modes_and_attended():
     handoff = (SKILLS_DIR / "process-plan-writing-plans" / "SKILL.md").read_text(
         encoding="utf-8").split("## Execution Handoff", 1)[1]
-    assert "Subagent-Driven, quality mode" in handoff
-    assert "Subagent-Driven, cheap mode" in handoff
+    assert "Subagent-Driven, cheap mode (this session, the default)" in handoff
+    assert "Subagent-Driven, quality mode (this session)" in handoff
+    assert handoff.index("Subagent-Driven, cheap mode") < handoff.index(
+        "Subagent-Driven, quality mode")
     assert "Attended" in handoff
     assert '"Choose a Mode"' in handoff
+    assert "a plan with no such line runs in cheap mode" in " ".join(handoff.split())
+    assert "quality mode adds four dedicated skill reviews of the whole branch" in " ".join(
+        handoff.split())

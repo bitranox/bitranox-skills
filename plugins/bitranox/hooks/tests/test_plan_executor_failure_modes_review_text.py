@@ -18,7 +18,11 @@ FINAL_NODE = (
     '(Final Whole-Branch Review), then ONE fix subagent"')
 FAILURE_MODES_NODE = (
     '"Dispatch failure-modes reviewer subagent '
-    '(bitranox:coding-failure-modes, reviewer side only)"')
+    '(bitranox:coding-failure-modes, reviewer side only), then ONE fix subagent"')
+MODE_NODE = '"Quality mode?"'
+DEDICATED_NODE = (
+    '"Dispatch the four dedicated skill reviewers together '
+    '(Dedicated Skill Reviews), then ONE fix subagent"')
 FINISH_NODE = '"Use bitranox:process-ship-finishing-development-branch"'
 QUOTED_SECTION = re.compile(r'follow its section "([^"]+)"')
 
@@ -58,7 +62,7 @@ def test_every_run_dispatches_it_once_on_opus_at_medium_after_the_final_review()
 
 def test_no_kind_of_run_drops_it():
     section = _section()
-    for kind in ("not a small plan", "ran on `haiku`", "asked to be cheap",
+    for kind in ("not a small plan", "ran on `haiku`", "not one in cheap mode",
                  'marked "no human" or "full automatic" dispatches it'):
         assert kind in section, f"the section no longer says a run {kind!r} keeps the review"
 
@@ -117,7 +121,7 @@ def test_the_table_is_built_from_design_and_whole_plan_before_the_diff():
 def test_it_says_why_the_reviewer_is_separate():
     section = _section()
     assert "It is a separate reviewer because" in section
-    assert "is in none of its diffs" in section
+    assert "A dedicated skill reviewer of quality mode reads for its one skill." in section
     assert "every task's piece is right and the delivered behaviour is still wrong" in section
 
 
@@ -144,9 +148,13 @@ def test_the_cost_sentence_claims_no_measurement_inside_a_run():
 
 def test_the_flowchart_puts_it_between_the_final_review_and_finishing():
     text = _executor()
-    assert f"{FINAL_NODE} -> {FAILURE_MODES_NODE};" in text
+    assert f"{FINAL_NODE} -> {MODE_NODE};" in text
+    assert f'{MODE_NODE} -> {FAILURE_MODES_NODE} [label="no - cheap"];' in text
+    assert f'{MODE_NODE} -> {DEDICATED_NODE} [label="yes"];' in text
+    assert f"{DEDICATED_NODE} -> {FAILURE_MODES_NODE};" in text
     assert f"{FAILURE_MODES_NODE} -> {FINISH_NODE};" in text
-    assert f"{FINAL_NODE} -> {FINISH_NODE};" not in text
+    for early in (FINAL_NODE, MODE_NODE, DEDICATED_NODE):
+        assert f"{early} -> {FINISH_NODE}" not in text
 
 
 def test_attended_mode_dispatches_it_before_the_gate_is_disarmed():
@@ -159,7 +167,7 @@ def test_attended_mode_dispatches_it_before_the_gate_is_disarmed():
 
 
 def test_the_gate_stays_armed_through_the_fix_round():
-    assert "(after the final review, the failure-modes review and its fix round)" in _flat(
+    assert "(after the last end review, the failure-modes review, and its fix round)" in _flat(
         _executor())
 
 
@@ -167,5 +175,5 @@ def test_it_is_listed_as_a_review_dispatch():
     text = _executor()
     start = text.index("### Review dispatches")
     paragraph = _flat(text[start:text.index("\n\n", text.index("\n\n", start) + 2)])
-    assert "the failure-modes review after it" in paragraph
+    assert "the dedicated skill reviews of quality mode, the failure-modes review," in paragraph
 

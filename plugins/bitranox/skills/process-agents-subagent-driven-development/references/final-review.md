@@ -10,7 +10,7 @@ an 11-lens reviewer (the lenses of "Lens Review" in SKILL.md) that first loads t
 "Skills Every Writer Loads" with the Skill tool; say so in the dispatch.
 
 Dispatch it to a fresh `opus` agent (or one per system, as below; effort `medium`, like every
-review) after the last task's review is approved (in cheap mode, after the last task is recorded),
+review) after the last task is recorded in the progress ledger,
 with the review package and these inputs, each by path:
 
 - the SOURCE DESIGN the plan implements: the document its header or Global Constraints names as
@@ -19,7 +19,7 @@ with the review package and these inputs, each by path:
   the branch against it, not against the plan as it stood at the start.
 - `.bitranox/sdd/progress.md` (or this plan's `progress-<plan>.md`), `.bitranox/sdd/decisions.md`
   when present, and `EXECUTION-USER-REVIEW.md` when present: the decisions and amendments, and
-  the Minor findings the task reviews deferred to this review.
+  the Minor findings recorded during the tasks for this review to triage.
 - `USER-DECISIONS.jsonl` at the main checkout's root, when present: the user's recorded answers,
   verbatim. If there is none, say so in the dispatch.
 
@@ -54,7 +54,7 @@ Its instructions, in the dispatch:
    against itself and against every other writer of the same state, existing ones included.
    Compare what the state holds afterwards with what the same writes leave when run one after the
    other, from the same starting state, in either order; a state neither order gives is a DEFECT.
-   Per-task reviews run a single process and cannot see a race between one writer's plan and
+   A task's own tests run a single process and cannot see a race between one writer's plan and
    another's writes, and such a race leaves every command at rc 0.
 2. Report in two parts. DEFECTS: each with severity (Critical, Important, Minor), the failing input,
    the lines, the lens, and whether the plan's own text caused it. PLAN CHANGES: every way the
@@ -62,7 +62,8 @@ Its instructions, in the dispatch:
    recorded (plan amendment, decisions file, review log, nowhere), and whether the design supports
    it. A departure recorded nowhere is also a DEFECT.
 3. Triage the deferred Minor list: fix before merge, or keep as recorded debt, one line each.
-   Re-judge each item labeled plan-mandated at the rubric's severity, not the one it was filed at.
+   Re-judge each item labeled plan-mandated at the rubric's severity, not the one it was filed at
+   (the rubric is the "Calibration" section of task-reviewer-prompt.md).
 4. Check every decision the PLAN took (an accepted exception, a narrowed scope, a numbered
    decision entry in the plan or the decisions file) against the user's recorded answers in
    `USER-DECISIONS.jsonl`. A plan decision that narrows a user decision, or adds an exception the
@@ -72,10 +73,10 @@ Its instructions, in the dispatch:
    every recorded answer, the plan aside: quote each answer verbatim beside what the branch does
    for it, defaults and pre-filled values included; a behaviour that departs from an answer is a
    DEFECT even where the plan prescribes it. With no such file, report this check as not made.
-   The task reviews judge code against the plan, so they approve code that follows such a
+   A reading of the code against the plan approves code that follows such a
    decision. Measured: a plan accepted one error path that named less than the user's answer
-   required, six task reviews approved the code, and only a final review that read the user's
-   answers found it.
+   required, six reviews of single tasks approved the code, and only a final review that read
+   the user's answers found it.
 
 Then, before fixing anything, confirm each Critical and Important defect yourself: run its failing
 input, or read the code path it names far enough to see it fail (a decision defect from instruction

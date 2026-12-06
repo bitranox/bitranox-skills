@@ -29,6 +29,31 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.0.0]
+
+### Changed
+
+- `process-agents-subagent-driven-development`: cheap mode is the default. A run whose user and
+  plan header name no mode runs in cheap mode (it ran in quality mode before).
+- `process-agents-subagent-driven-development`: quality mode now means cheap mode plus four
+  dedicated skill reviews of the whole branch (data architecture, performance, refactoring,
+  consistency), dispatched together after the final review's fix round, with ONE fix subagent
+  for their confirmed Critical and Important findings, before the failure-modes review. Measured
+  in one comparison (one plan of 12 tasks, one run per mode): 136.39 USD against 105.90 USD in
+  cheap mode, with 28 and 27 blind-judged defects.
+- `process-agents-subagent-driven-development`: no mode dispatches a task reviewer between
+  tasks. The controller reads each report's gate line and gate evidence itself. The per-task
+  review, its fix rounds and re-reviews and the "Handling Reviewer WARN Items" section are
+  removed; `task-reviewer-prompt.md` stays as the source of the severity rubric. A plan header
+  with `Mode: quality` written for the earlier flow now runs the dedicated skill reviews
+  instead of a review after each task.
+- `process-plan-writing-plans`: the execution handoff offers cheap mode first as the default and
+  describes quality mode as the four dedicated reviews; a plan with no `Mode:` line runs in
+  cheap mode.
+- `process-review-requesting-code-review`: a review is no longer mandatory after each task of a
+  plan run with subagents; the plan executor reviews the whole branch after the last task and
+  owns which reviews run. Attended plan execution is unchanged.
+
 ## [11.41.0]
 
 ### Added

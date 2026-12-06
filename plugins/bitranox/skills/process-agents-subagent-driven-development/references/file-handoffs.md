@@ -31,11 +31,12 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   cases) appear only in the brief; the policy line is the one the dispatch repeats. Never add a
   merge, version bump, release or build step to an implementer or fixer dispatch: the agent does
   it before any independent review, and a defect the review finds is already on the main branch.
-  You merge once the task review is clean and the commit messages pass the attribution check
-  below; a release or build is a dispatch of its own after that. Nor ask an agent to squash or
-  amend: have it leave plain new commits and hand back the exact squash command and message file,
-  and run the squash yourself. In auto mode the permission classifier judges each subagent's
-  history rewrite on its own and refuses some, and a rewrite refused for the subagent is not yours
+  You merge once the end reviews of the run's mode are done and the commit messages pass the
+  attribution check below; a release or build is a dispatch of its own after that. Nor ask an
+  agent to squash or amend: have it leave plain new commits and hand back the exact squash
+  command and message file, and run the squash yourself. In auto mode the permission classifier
+  judges each subagent's history rewrite on its own and refuses some, and a rewrite refused for
+  the subagent is not yours
   to run on its behalf: that one goes to your human partner.
 - **Commit attribution is a stated policy, never the subagent's default.** A subagent's harness
   can carry a system reminder telling it to append attribution lines to every commit (a
@@ -79,14 +80,15 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   lengthen it until it names one. Quote words of the question or the option label as recorded:
   the question's short header chip and a paraphrase of the decision match nothing. A decision
   given as a plain chat message has no record at all, so write it into the plan's Global
-  Constraints. The reviewer reads the same brief, so it judges against the same words. A plan's
+  Constraints. A reviewer reads the same plan text, so it judges against the same words. A plan's
   one-line summary of an option drops qualifiers, and code built and reviewed against the summary
   passes review while contradicting the decision.
 - **A requirement you add from a source document** (the design, a spec section) quotes its
   sentence verbatim with the section it comes from, never your restatement: the implementer builds
   to your wording, so a restatement that shifts one word ("the connection is marked broken"
-  restated as "that direction is broken") becomes the design. Tell the task reviewer to check each
-  requirement the dispatch adds against the text it cites, not against the dispatch.
+  restated as "that direction is broken") becomes the design. Record each requirement a dispatch
+  adds in the progress ledger, and tell the final reviewer to check it against the text it cites,
+  not against the dispatch.
 - **A test you require beyond the brief names the defect it must catch, never its shape.** For a
   test of a wiring or a choice (which collaborator gets built, which branch runs), state the mutant
   it must kill ("with the stand-in still wired, the test fails") and leave the method to the
@@ -130,18 +132,17 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   full authority. Before generating or dispatching any task after the first,
   re-read it and the plan's Global Constraints against the shipped code when
   any of these happened since the plan was written:
-  - a review round changed behaviour (removed or reshaped a mechanism), not
+  - a fix or a sent-back task changed behaviour (removed or reshaped a mechanism), not
     just fixed a bug: later tasks still describe the old behaviour, in prose,
     docs and CHANGELOG lines alike;
   - a fix changed code the plan pins verbatim as a code block: a regenerated
     brief, even for the same task's next fix round, hands the old block back;
-  - a task review ACCEPTED a deviation from its brief (a keyword not added, a
+  - a task's report names a deviation from its brief that you ACCEPT (a keyword not added, a
     renamed function, a different signature): before marking the task
     complete (or, once it is complete, now), grep the remaining tasks and the
-    plan for the planned name, then either have the deviation fixed in the
-    task's own fix round or correct every later task that depends on it - a
-    deviation the review rated Minor gets no fix round of its own, so for it
-    correct the later tasks - and record the deviation in the progress ledger
+    plan for the planned name, then either send the task back to have the deviation fixed
+    or correct every later task that depends on it,
+    and record the deviation in the progress ledger
     beside the task;
   - a fix round ADDED something a later task must consume or carry on (a new counter or field, a
     new session rule): write it into that later task's plan section in the same turn the fix
@@ -157,18 +158,18 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   Amend the PLAN, then regenerate the brief. When a correction cannot wait, put
   it in the dispatch as governing over the brief and name the brief text it
   supersedes. Check by grep that each symbol the Files list names lives where
-  the plan says. When an earlier task needed fix rounds, forward the review
+  the plan says. When an earlier task was sent back, forward the
   findings that apply to later tasks as short rules under dispatch item (3),
   never as that task's history.
 - **Agents already running are a bet on the plan.** Every dispatched brief
   freezes the plan's assumptions into a fresh context, so a plan defect voids
   every agent in flight at once, not only the next brief, and their tokens are
   already spent. Dispatch no further ahead than the plan is validated: the next
-  task's implementer waits for the current task's review, and no background
-  queue of later-task implementers, reviewers or fixers runs ahead of it, however
+  task's implementer waits for your check of the current task's report, and no background
+  queue of later-task implementers or fixers runs ahead of it, however
   much spare capacity there is (one more reason for the Never rule against
   parallel implementers). Two signals are an order to stop dispatching, not to
-  backfill the queue: a review round that changes behaviour, and a pending user
+  backfill the queue: a fix that changes behaviour, and a pending user
   decision that later tasks depend on. When the plan is being rewritten, stop
   new dispatches first, then decide what to do with what is already running.
 - **Report file:** name the implementer's report file after the brief
@@ -176,8 +177,8 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   `<plan8>` is the plan-path digest `task_brief.py` puts in the brief's name) and put it in
   the dispatch prompt. The implementer writes the full report there and
   returns only status, commits, a one-line test summary, and concerns.
-- **Reviewer inputs:** the task reviewer gets three paths  -  the same brief
-  file, the report file, and the review package  -  plus the global
-  constraints that bind the task.
-- Fix dispatches append their fix report (with test results) to the same
-  report file and return a short summary; re-reviews read the updated file.
+- **Reviewer inputs:** every reviewer gets its inputs as paths: the review package and the
+  documents its section in SKILL.md names (for the final review, the list in
+  [final-review.md](final-review.md)), plus the global constraints that bind the plan.
+- Fix dispatches write their fix report (with test results) to a report file of their own and
+  return a short summary; you read that file when you check the fixer's work.

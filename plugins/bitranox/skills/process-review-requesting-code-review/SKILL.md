@@ -14,7 +14,6 @@ Dispatch a code reviewer subagent to catch issues before they cascade. The revie
 ## When to Request Review
 
 **Mandatory:**
-- After each task in subagent-driven development
 - After completing major feature
 - Before merge to main
 
@@ -22,6 +21,11 @@ Dispatch a code reviewer subagent to catch issues before they cascade. The revie
 - When stuck (fresh perspective)
 - Before refactoring (baseline check)
 - After fixing complex bug
+
+**Not between the tasks of a plan run with subagents:** a plan executed with
+bitranox:process-agents-subagent-driven-development gets no review after a task. That skill
+reviews the whole branch after the last task and owns which reviews run (its section "Choose a
+Mode").
 
 ## How to Request
 
@@ -81,7 +85,7 @@ separated the fifth was purely WHERE the gate lived - not effort, not code quali
 ## Example
 
 ```
-[Just completed Task 2: Add verification function]
+[Attended plan execution - just completed Task 2: Add verification function]
 
 You: Let me request code review before proceeding.
 
@@ -107,10 +111,10 @@ You: [Fix progress indicators]
 
 ## Integration with Workflows
 
-**Subagent-Driven Development:**
-- Review after EACH task
-- Catch issues before they compound
-- Fix before moving to next task
+**Subagent-Driven Development (bitranox:process-agents-subagent-driven-development):**
+- No review between tasks
+- The whole branch is reviewed after the last task, by the reviews that skill names
+- Do not add a review of your own per task
 
 **Attended plan execution (bitranox:process-agents-subagent-driven-development, Attended Mode):**
 - Review after each task or at natural checkpoints

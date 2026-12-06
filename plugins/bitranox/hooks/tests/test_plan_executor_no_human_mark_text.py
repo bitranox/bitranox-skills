@@ -139,10 +139,10 @@ def _released_case():
 def test_a_released_behaviour_finding_parks_and_carries_on_in_a_marked_run():
     case = _released_case()
     assert "Dispatch no fix, and do not stop yet: park and carry on, by the rule above." in case
-    assert ("Park the task whose review holds the finding (for a pre-flight finding, every task "
-            "it names) and every task that depends on it, by the same dependence test") in case
+    assert ("Park the task the finding is about (for a pre-flight or Lens Review finding, every "
+            "task it names) and every task that depends on it, by the same dependence test") in case
     assert "a task whose dependence you are unsure of is parked too" in case
-    assert "Execute every task that does not depend on it, reviews included" in case
+    assert "Execute every task that does not depend on it;" in case
     assert "dispatch neither the fix nor the next task" not in case
     assert "nothing is parked, so route" not in _section()
 
@@ -163,10 +163,11 @@ def test_each_parked_finding_is_logged_at_once():
     assert "a further finding of this kind parks its tasks the same way" in case
 
 
-def test_a_marked_run_that_parked_ends_without_the_two_whole_branch_reviews():
+def test_a_marked_run_that_parked_ends_without_the_end_reviews():
     case = _released_case()
-    assert ("A run that parked a task ends without the final whole-branch review and the "
-            "failure-modes review: both wait until nothing is parked.") in case
+    assert ("A run that parked a task ends without the end reviews (the final whole-branch "
+            "review, the dedicated skill reviews of quality mode and the failure-modes review): "
+            "they wait until nothing is parked.") in case
     assert "has no task left to carry on with" in case
 
 

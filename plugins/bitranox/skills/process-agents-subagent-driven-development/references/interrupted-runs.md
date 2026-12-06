@@ -38,8 +38,8 @@ stop at once.
 - No tier substitution: a stopped `opus` reviewer is resumed or re-dispatched on `opus`. No
   cheaper tier stands in for it, and `haiku` may not judge (see "Concrete tiers" in SKILL.md).
 - A review YOU do inline while the reviewer is stopped is a deviation, never the gate. Log it in
-  `EXECUTION-USER-REVIEW.md` and keep the task open: it counts as complete only after the resumed
-  or freshly dispatched `opus` review has run and come back clean.
+  `EXECUTION-USER-REVIEW.md` and keep the review owed: the run counts as complete only after the
+  resumed or freshly dispatched `opus` review has run.
 - Keep each stopped agent unticked in the ledger (stopped, not finished) until its work is
   resumed, taken over, or dropped by decision.
 

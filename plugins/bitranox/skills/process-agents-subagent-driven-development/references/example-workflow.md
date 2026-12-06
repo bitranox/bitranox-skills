@@ -26,11 +26,8 @@ Implementer: "Got it. Implementing now..."
   - Self-review: Found I missed --force flag, added it
   - Committed
 
-[Run review_package.py, dispatch task reviewer with the printed path]
-Task reviewer: Spec OK - all requirements met, nothing extra.
-  Strengths: Good test coverage, clean. Issues: None. Task quality: Approved.
-
-[Mark Task 1 complete]
+[Read the report file: gate line ALL GATES PASSED, gate file newer than BASE]
+[Record Task 1 in the progress ledger: gate checked]
 
 Task 2: Recovery modes
 
@@ -43,25 +40,24 @@ Implementer:
   - Self-review: All good
   - Committed
 
-[Run review_package.py, dispatch task reviewer with the printed path]
-Task reviewer: Spec NO:
-  - Missing: Progress reporting (spec says "report every 100 items")
-  - Extra: Added --json flag (not requested)
-  Issues (Important): Magic number (100)
-
-[Dispatch fix subagent with all findings]
-Fixer: Removed --json flag, added progress reporting, extracted PROGRESS_INTERVAL constant
-
-[Task reviewer reviews again]
-Task reviewer: Spec OK. Task quality: Approved.
-
-[Mark Task 2 complete]
+[Read the report file: gate line ALL GATES PASSED, gate file newer than BASE]
+[Record Task 2 in the progress ledger: gate checked]
 
 ...
 
 [After all tasks]
-[Dispatch final code-reviewer]
-Final reviewer: All requirements met, ready to merge
+[Run review_package.py MERGE_BASE HEAD, dispatch the final 11-lens reviewer with the printed path]
+Final reviewer: DEFECTS:
+  - Important: Missing progress reporting (design says "report every 100 items")
+  - Important: --json flag added, not in the plan and recorded nowhere
+  - Minor: magic number (100)
+[Run each Important finding's input: both confirmed]
+[Dispatch ONE fix subagent with the confirmed list]
+Fixer: added progress reporting, removed --json flag, each with a test that fails without the fix
+[Check the fixer's diff against each finding; name the Minor in the final message]
+
+[Quality mode only: dispatch the four dedicated skill reviewers together, confirm their
+ findings, ONE fix subagent for the confirmed Critical and Important ones]
 
 [Dispatch failure-modes reviewer over the whole branch]
 Failure-modes reviewer: variant table (path), one finding rated Medium
@@ -82,7 +78,7 @@ Done!
 
 **vs. Attended Mode:**
 - Continuous progress (no waiting between batches)
-- Review automatic after every task, not only at checkpoints
+- Independent reviews of the whole branch at the end, without your partner reading every batch
 
 **Efficiency gains:**
 - Controller curates exactly what context is needed; bulk artifacts move
@@ -92,13 +88,12 @@ Done!
 
 **Quality gates:**
 - Self-review catches issues before handoff
-- Task review carries two verdicts: spec compliance and code quality
-- Review loops ensure fixes actually work
-- Spec compliance prevents over/under-building
-- Code quality ensures implementation is well-built
+- You check every report's gate line and gate evidence before the next dispatch
+- The final review checks the whole branch against the design and the plan, on 11 lenses
+- Quality mode adds four dedicated skill reviews of the whole branch
+- The failure-modes review finds variants that span tasks
 
 **Cost:**
-- More subagent invocations (implementer + reviewer per task)
+- More subagent invocations (an implementer per task, the reviewers and fixers at the end)
 - Controller does more prep work (extracting all tasks upfront)
-- Review loops add iterations
-- But catches issues early (cheaper than debugging later)
+- No reviewer reads a task before the next one starts, so a defect surfaces at the end reviews
