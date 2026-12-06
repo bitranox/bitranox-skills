@@ -10,6 +10,7 @@ hooks dir or a copy of it (parity, a real helper edited, `__main__` kept, memory
 `dispatch_event` itself.
 """
 
+import importlib
 import json
 import os
 import shutil
@@ -359,6 +360,31 @@ def test_a_change_to_the_dispatcher_keeps_main_and_the_dispatcher_and_asks_for_a
     assert second["changed"] and second["restart"]
     assert kept == {"main_kept": True, "dispatcher_kept": True}
     assert second["stdout"] == first["stdout"]
+
+
+def test_modules_a_process_loaded_before_the_runner_are_kept_and_their_change_asks_for_a_restart(
+        tmp_path, monkeypatch):
+    """What hook_server passes as `keep`: its own hooks-dir modules, computed from sys.modules
+    before any script loads. A module loaded after that is evicted as usual."""
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    for name in ("own_helper_m3", "later_helper_m3"):
+        (hooks / f"{name}.py").write_text("VALUE = 1\n", encoding="utf-8", newline="\n")
+    monkeypatch.syspath_prepend(str(hooks))
+    monkeypatch.delitem(sys.modules, "own_helper_m3", raising=False)
+    monkeypatch.delitem(sys.modules, "later_helper_m3", raising=False)
+    own = importlib.import_module("own_helper_m3")
+    keep = D.RESIDENT_KEEP | D.modules_loaded_from(hooks)
+    assert keep - D.RESIDENT_KEEP == {"own_helper_m3"}
+    runner = ResidentRunner(hooks_dir=hooks, keep=keep)
+    importlib.import_module("later_helper_m3")
+    target = hooks / "own_helper_m3.py"
+    stat = target.stat()
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+    result = runner.refresh()
+    assert result.changed and result.restart
+    assert sys.modules.get("own_helper_m3") is own
+    assert "later_helper_m3" not in sys.modules
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="peak RSS is read through resource.getrusage, which Windows lacks")

@@ -132,9 +132,12 @@ The resident runner (tests/test_hook_dispatch_resident.py pins each entry below)
   ::test_a_broken_helper_fails_only_its_importers_each_named_and_they_recover_after_the_fix.
 - Reload is by fingerprint: one scandir of the hooks directory per event. A change evicts every
   loaded script and every module whose `__file__` is in the hooks directory, except the stems in
-  RESIDENT_KEEP (this module and the server) and the running `__main__`'s own stem; when one of
-  those changed, `refresh()` reports `restart`, since only a new process loads them. A listing
-  that fails keeps what is loaded and reports the error. Pinned by
+  the runner's `keep` (default RESIDENT_KEEP, this module and the server; hook_server passes its
+  whole hooks-dir import closure, `modules_loaded_from` taken before any script loads) and the
+  running `__main__`'s own stem; when one of those changed, `refresh()` reports `restart`, since
+  only a new process loads them. A listing that fails keeps what is loaded and reports the error.
+  Pinned by
+  ::test_modules_a_process_loaded_before_the_runner_are_kept_and_their_change_asks_for_a_restart,
   ::test_editing_a_real_helper_in_a_copy_of_the_hooks_dir_changes_the_next_answer,
   ::test_a_change_to_the_dispatcher_keeps_main_and_the_dispatcher_and_asks_for_a_restart,
   ::test_an_unchanged_hooks_dir_reports_no_change,
@@ -172,8 +175,8 @@ from types import CodeType, ModuleType
 from typing import Final
 
 __all__ = ["DISPATCH_LIST", "HOOK_MODULE_PREFIX", "RESIDENT_KEEP", "Answer", "HookRun", "RefreshResult",
-           "ResidentRunner", "Runner", "dispatch_event", "listed_scripts", "main", "merge_runs", "run_script",
-           "when_matches"]
+           "ResidentRunner", "Runner", "dispatch_event", "listed_scripts", "main", "merge_runs",
+           "modules_loaded_from", "run_script", "when_matches"]
 
 BLOCK_RC: Final = 2
 _HERE: Final = Path(__file__).resolve().parent
@@ -181,8 +184,9 @@ _HERE: Final = Path(__file__).resolve().parent
 # `main()` does not start on load, and prefixed, so `sibling-ledger.py` cannot take the name of
 # the helper `sibling_ledger` it imports.
 HOOK_MODULE_PREFIX: Final = "_bitranox_hook_"
-# The modules a fingerprint change never evicts: the process that hosts the runner. A change to
-# one of them is reported as a restart, since only a new process runs their new code.
+# The default keep set: the modules a fingerprint change never evicts, the process that hosts the
+# runner. A change to one of them is reported as a restart, since only a new process runs their new
+# code. hook_server adds its whole hooks-dir import closure (`modules_loaded_from`).
 RESIDENT_KEEP: Final = frozenset({"hook_dispatch", "hook_server"})
 # Events whose plain (non-JSON) stdout Claude Code adds to the model's context.
 _PLAIN_STDOUT_IS_CONTEXT: Final = frozenset({"SessionStart", "UserPromptSubmit"})
@@ -333,8 +337,8 @@ class RefreshResult:
     """What one fingerprint check of the hooks dir found.
 
     changed: a *.py file was added, removed or touched; every cached script and helper was dropped.
-    restart: one of the changed files is a module the runner never evicts (the dispatcher, the
-        server, the running __main__), so only a new process runs its new code.
+    restart: one of the changed files is a module the runner never evicts (its keep set and the
+        running __main__), so only a new process runs its new code.
     error: the directory could not be listed; the cached modules stay in use.
     """
 
@@ -460,6 +464,21 @@ def _fingerprint(directory: Path) -> frozenset[tuple[str, int]]:
 def _dir_spellings(directory: Path) -> frozenset[str]:
     """The forms a module's `__file__` directory takes when it lies in ``directory``."""
     return frozenset(os.path.normcase(p) for p in (os.path.abspath(directory), os.path.realpath(directory)))
+
+
+def modules_loaded_from(directory: Path) -> frozenset[str]:
+    """The file stems of every module in sys.modules whose `__file__` lies in ``directory``.
+
+    Called by a process before it loads any hook script, this is that process's own import
+    closure inside the hooks dir: the keep set a ResidentRunner hosted there needs.
+    """
+    spellings = _dir_spellings(directory)
+    stems: set[str] = set()
+    for module in list(sys.modules.values()):
+        file = getattr(module, "__file__", None)
+        if isinstance(file, str) and os.path.normcase(os.path.dirname(os.path.abspath(file))) in spellings:
+            stems.add(Path(file).stem)
+    return frozenset(stems)
 
 
 class ResidentRunner:

@@ -667,17 +667,38 @@ def test_an_event_that_cannot_take_the_lock_in_time_runs_in_a_child_process(prob
     probe_server.reply(slow, timeout=30)
 
 
-def test_a_changed_server_module_answers_then_exits(tmp_path, world):
+def _touch(path):
+    stat = path.stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+
+
+@pytest.mark.parametrize("module", ["hook_server.py", "hook_dispatch.py", "claude_paths.py", "hook_registrations.py"])
+def test_a_changed_server_module_or_server_helper_answers_then_exits(tmp_path, world, module):
+    """hook_server.py, hook_dispatch.py and the helpers the server process itself imports: none is
+    evicted on a change, so only a new process runs the new code."""
     cwd, home = world
     hooks = _hooks_copy(tmp_path)
     server = _start(hooks, _server_env(home, cwd, tmp_path), cwd)
     try:
         assert _text(server.call(_project(_event("echo hi", cwd, home)))) == "{}"
-        target = hooks / "hook_server.py"
-        stat = target.stat()
-        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+        _touch(hooks / module)
         assert _text(server.call(_project(_event("echo hi", cwd, home)))) == "{}"
         assert server.proc.wait(timeout=15) == 0
+    finally:
+        server.close()
+
+
+def test_a_changed_helper_only_the_scripts_import_reloads_without_a_restart(tmp_path, world):
+    cwd, home = world
+    hooks = _hooks_copy(tmp_path)
+    server = _start(hooks, _server_env(home, cwd, tmp_path), cwd)
+    try:
+        assert _text(server.call(_project(_event("echo hi", cwd, home)))) == "{}"
+        _touch(hooks / "shell_text.py")
+        assert _text(server.call(_project(_event("echo hi", cwd, home)))) == "{}"
+        time.sleep(1)  # a restart-flagged answer exits within the grace period; one call was in flight
+        assert server.proc.poll() is None
+        assert _text(server.call(_project(_event("echo hi", cwd, home)))) == "{}"
     finally:
         server.close()
 

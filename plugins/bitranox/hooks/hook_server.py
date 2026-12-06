@@ -95,9 +95,18 @@ Decisions:
   ::test_the_heartbeat_parser_refuses_a_record_of_another_shape.
 - The server exits on stdin EOF (within 2 s, abandoning answers in flight and killing the child
   dispatches it started), on SIGTERM and on KeyboardInterrupt (Claude Code ends a server with
-  SIGINT). A change to hook_server.py or hook_dispatch.py makes it exit after answering, so Claude
-  Code starts the new code on the next call. Pinned by ::test_closing_stdin_ends_the_process_within_2_s
-  and ::test_a_changed_server_module_answers_then_exits.
+  SIGINT). A change to a module the server process itself runs makes it exit after answering, so
+  Claude Code starts the new code on the next call. That set is computed in main(), before any
+  script loads, as every hooks-dir module in sys.modules (hook_server, hook_dispatch and their
+  import closure: claude_paths and hook_registrations today), never a hand list; it is the
+  runner's keep set, so those modules are also never evicted under the running server. The answer
+  that sees the change still runs on the old copies; only the next process loads the new ones.
+  Pinned by ::test_closing_stdin_ends_the_process_within_2_s,
+  ::test_a_changed_server_module_or_server_helper_answers_then_exits (one case per module of the
+  closure) and ::test_a_changed_helper_only_the_scripts_import_reloads_without_a_restart.
+- Rejected: a hand-listed keep set ({hook_dispatch, hook_server} was one): a helper the server
+  imports (hook_registrations, claude_paths) was evicted on a change while the server kept running
+  its old copy, and no restart was flagged.
 - A malformed line, a notification and a message that is not a request get no reply; an unknown
   method gets JSON-RPC error -32601 (Claude Code sends `server/discover` before `initialize` and
   connects normally on that error, measured). Pinned by
@@ -139,7 +148,14 @@ from types import ModuleType
 from typing import BinaryIO, Final
 
 import claude_paths
-from hook_dispatch import Answer, ResidentRunner, dispatch_event, listed_scripts
+from hook_dispatch import (
+    RESIDENT_KEEP,
+    Answer,
+    ResidentRunner,
+    dispatch_event,
+    listed_scripts,
+    modules_loaded_from,
+)
 from hook_registrations import TOOL_NAME
 
 __all__ = ["HEARTBEAT_VERSION", "INPUT_FIELDS", "LOCK_WAIT_SECONDS", "MAX_ANSWERED_IDS", "MAX_ANSWER_BYTES",
@@ -470,12 +486,13 @@ def _kill(proc: subprocess.Popen[bytes]) -> None:
 class ResidentDispatcher:
     """Answer an event through the ResidentRunner under one lock, or as a child dispatcher process."""
 
-    def __init__(self, *, neutral: Path, hooks_dir: Path = _HERE, lock_wait: float = LOCK_WAIT_SECONDS) -> None:
+    def __init__(self, *, neutral: Path, hooks_dir: Path = _HERE, lock_wait: float = LOCK_WAIT_SECONDS,
+                 keep: frozenset[str] = RESIDENT_KEEP) -> None:
         self._neutral = neutral
         self._hooks_dir = hooks_dir
         self._lock_wait = lock_wait
         self._lock = threading.Lock()
-        self._runner = ResidentRunner(hooks_dir=hooks_dir)
+        self._runner = ResidentRunner(hooks_dir=hooks_dir, keep=keep)
         self._children = _Children(hooks_dir, os.environ)
         self._gate: ModuleType | None = None
         self._restart = False
@@ -853,7 +870,9 @@ def _guarded(step: Callable[[], None], log: _Log) -> Callable[[], None]:
 def main() -> int:
     """Start the server for the hooks dir this file is in."""
     neutral = neutral_dir()
-    dispatcher = ResidentDispatcher(neutral=neutral)
+    # Before any script loads, the hooks-dir modules in sys.modules are this process's own: kept
+    # resident, and a change to one of them restarts the server (see Decisions).
+    dispatcher = ResidentDispatcher(neutral=neutral, keep=RESIDENT_KEEP | modules_loaded_from(_HERE))
     return run_server(dispatcher, neutral_dir=neutral, on_start=dispatcher.preload, on_stop=dispatcher.close)
 
 
