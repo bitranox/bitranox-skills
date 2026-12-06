@@ -227,9 +227,11 @@ no matched tool since last prompt -> silent; unreadable transcript -> silent (ne
 subagent's unanswered Bash call in this turn's subagent transcript -> systemMessage; a 50 MB
 transcript stays within bounded time and memory (byte cap); a session_id that is not a plain
 name builds no path; heartbeat files older than 7 days are pruned.
-Open for the user (asked when this task starts, not before): whether the same check also runs
-from the Stop dispatch, so a long autonomous turn or a `-p` run shows the warning at turn end
-(one warning per turn, not repeated on the next prompt). Lens finding L6-1.
+User decision 2026-12-06 (AskUserQuestion, L6-1): "Auch am Turn-Ende (Empf.)": the same
+check also runs from the Stop dispatch (second dispatch.json entry), so a long autonomous turn or
+a `-p` run shows the warning at turn end. Each unchecked tool call is reported once: a call the
+Stop check reported is not reported again on the next prompt (test). The heartbeat record and
+its parser live in hook_server.py (Task 2): import them from there, never a second parser.
 
 ### Task 4: Wire it up
 Files: plugins/bitranox/.mcp.json (new), plugins/bitranox/hooks/hooks.json,
@@ -241,6 +243,9 @@ every registration launches the shim.
 Replace the PreToolUse command group with the mcp_tool handler; teach `hook_registrations.py` an
 mcp_tool handler (server/tool instead of command) and update every test that assumed a command;
 the one-registration-per-event rule still holds.
+A test pins that the hooks.json mcp_tool `input` keys equal `hook_server.INPUT_FIELDS` (Task 2).
+Task 2 found that newer upstream docs say an MCP answer that is too large, or carries no text,
+makes Claude Code refuse the PreToolUse call: probe it once and bound the answer size if so.
 Launcher (user decision 2026-12-05, AskUserQuestion "Launcher-Paar (Empf.)"; Task 0 measured
 that Windows starts an MCP stdio server through cmd.exe, where a bare `bash` does not resolve):
 `.mcp.json` sets `command: "${CLAUDE_PLUGIN_ROOT}/hooks/hook-server"` (no extension). On Linux
