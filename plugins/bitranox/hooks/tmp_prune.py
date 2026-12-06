@@ -34,6 +34,15 @@ Which files a process holds is read from `/proc` on Linux (fd, cwd, root and mem
 mmapped file holds no fd) and from `lsof` on macOS. Windows has neither, so there a dir is renamed
 before it is deleted: Windows refuses to rename a directory while a process has a file inside it
 open, so a failed rename means "in use" and the dir is left alone.
+
+No walk here follows a link: neither a symlink nor a Windows junction. A junction is a directory
+link that `os.lstat` and `DirEntry.is_dir(follow_symlinks=False)` both report as a plain
+directory, so it has to be asked for by name (`is_junction`). Followed, a junction that points
+back up its own tree makes the scan run for ever at full CPU, and one that points out of the tree
+would let the age of an unrelated directory keep a dead one alive, or `_make_removable` change
+modes outside it. A junction inside a candidate counts as one entry and is removed with it, its
+target untouched (`shutil.rmtree` removes a junction without entering it); a junction directly
+in the temp dir is never a candidate.
 """
 
 import argparse
@@ -71,9 +80,11 @@ __all__ = [
     "apply",
     "claim_slot",
     "device_of_stat",
+    "dirs_below",
     "main",
     "plan",
     "release_slot",
+    "scan_tree",
     "scratch_bases",
     "scratch_dir_names",
 ]
@@ -208,7 +219,7 @@ def scan_tree(path: Path, device_of: Callable[[str, os.stat_result], int] = devi
             inodes += 1
             newest = max(newest, info.st_mtime)
             has_ipc = has_ipc or stat.S_ISSOCK(info.st_mode) or stat.S_ISFIFO(info.st_mode)
-            if not stat.S_ISDIR(info.st_mode):
+            if not stat.S_ISDIR(info.st_mode) or entry.is_junction():
                 continue
             # On Windows DirEntry.stat() leaves st_dev at 0 while the top's os.lstat carries the
             # real volume serial, so every subdir would read as a mount and nothing would prune.
@@ -376,7 +387,7 @@ def _child_dirs(path: Path) -> list[Path]:
         entries = list(os.scandir(path))
     except OSError:
         return []
-    return sorted(Path(e.path) for e in entries if e.is_dir(follow_symlinks=False))
+    return sorted(Path(e.path) for e in entries if e.is_dir(follow_symlinks=False) and not e.is_junction())
 
 
 def _is_oneoff(cfg: PruneConfig, path: Path) -> bool:
@@ -533,9 +544,19 @@ def _make_removable(path: Path) -> None:
     Top-down, so each directory is opened up before the walk tries to list it.
     """
     _grant_owner_rwx(str(path))
+    for name in dirs_below(path):
+        _grant_owner_rwx(name)
+
+
+def dirs_below(path: Path) -> Iterator[str]:
+    """Every directory under `path`, parents before children, entering no symlink and no junction.
+
+    `os.walk` declines a symlinked dir but enters a junction, so junctions are dropped from `dirs`
+    before it descends; a dir is yielded before the walk lists it, so a caller can open it up first.
+    """
     for root, dirs, _files in os.walk(path, topdown=True):
-        for name in (os.path.join(root, d) for d in dirs):
-            _grant_owner_rwx(name)
+        dirs[:] = [d for d in dirs if not os.path.isjunction(os.path.join(root, d))]
+        yield from (os.path.join(root, d) for d in dirs)
 
 
 def _grant_owner_rwx(name: str) -> None:

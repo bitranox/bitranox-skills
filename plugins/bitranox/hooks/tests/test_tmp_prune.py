@@ -308,6 +308,62 @@ def test_a_symlinked_dir_is_never_followed(machine: Machine, tmp_path: Path) -> 
     assert link not in decisions(machine.config())
 
 
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="directory junctions exist only on Windows")
+
+
+def _junction(target: Path, link: Path) -> None:
+    """A directory junction at `link` pointing at `target`."""
+    import _winapi  # noqa: PLC0415 - Windows-only module, imported where only a Windows test calls it
+
+    _winapi.CreateJunction(str(target), str(link))
+
+
+@windows_only
+def test_a_junction_in_the_temp_dir_is_never_a_candidate(machine: Machine, tmp_path: Path) -> None:
+    target = make_dir(tmp_path / "elsewhere", days=30)
+    link = machine.base / "junction"
+    _junction(target, link)
+    assert link not in decisions(machine.config())
+
+
+@windows_only
+def test_the_scan_does_not_count_what_a_junction_points_at(tmp_path: Path) -> None:
+    target = make_dir(tmp_path / "elsewhere", days=0, files=5)
+    candidate = make_dir(tmp_path / "candidate", days=30)
+    _junction(target, candidate / "link")
+    assert tmp_prune.scan_tree(candidate).inodes == 4  # the dir, its two files and the junction
+
+
+@windows_only
+def test_the_scan_ends_on_a_junction_that_points_back_up_its_own_tree(tmp_path: Path) -> None:
+    candidate = make_dir(tmp_path / "candidate", days=30)
+    (candidate / "sub").mkdir()
+    _junction(candidate, candidate / "sub" / "loop")
+    assert tmp_prune.scan_tree(candidate).inodes == 5  # the dir, two files, sub and the junction
+
+
+@windows_only
+def test_opening_up_a_dir_for_removal_never_enters_a_junction(tmp_path: Path) -> None:
+    target = make_dir(tmp_path / "elsewhere", days=0)
+    (target / "inner").mkdir()
+    candidate = make_dir(tmp_path / "candidate", days=30)
+    (candidate / "sub").mkdir()
+    _junction(target, candidate / "sub" / "link")
+    assert list(tmp_prune.dirs_below(candidate)) == [str(candidate / "sub")]
+
+
+@windows_only
+def test_removing_a_dir_removes_its_junctions_and_leaves_their_targets(tmp_path: Path) -> None:
+    target = make_dir(tmp_path / "elsewhere", days=0)
+    candidate = make_dir(tmp_path / "candidate", days=30)
+    _junction(target, candidate / "link")
+    _junction(candidate, candidate / "loop")
+    result = tmp_prune.ApplyResult()
+    assert tmp_prune._remove(candidate, result), result.failures
+    assert not candidate.exists()
+    assert sorted(p.name for p in target.iterdir()) == ["f0.txt", "f1.txt"]
+
+
 _COMPARES: list[int] = [0]
 
 

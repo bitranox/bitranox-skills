@@ -29,6 +29,19 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.0.4]
+
+### Fixed
+
+- Temp-dir pruning on Windows: the detached prune that SessionStart and Stop start no longer runs
+  for hours at full CPU when the temp dir holds a directory junction that points back up its own
+  tree. `tmp_prune.py` now never enters a junction: its tree scan counts one as a single entry,
+  a junction directly in the temp dir is never a candidate, and the walk that opens up a dir for
+  removal skips junctions (`os.walk` enters them although it skips symlinks). A junction inside
+  a pruned dir is removed with it; its target is left alone. Measured on the Windows dev VM: the
+  dry run over a temp dir with such a loop had not finished after 8 min 20 s, and finishes in
+  71 s with the fix.
+
 ## [12.0.3]
 
 ### Fixed
