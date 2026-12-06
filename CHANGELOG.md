@@ -36,6 +36,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - hook_dispatch: a resident runner that loads each PreToolUse script once and runs only its
   `if __name__ == "__main__":` block per event, with the same answers as a fresh process, plus
   `dispatch_event(payload, runner=...)`, the stream-free entry the coming hook server uses.
+- hooks/hook_server.py: a stdio MCP server whose one tool, `pretooluse`, answers a PreToolUse
+  event through that resident runner, with a commit or push gate and any event that waits too
+  long for the runner sent to a `hook_dispatch.py` child process; each answer is recorded in a
+  per-session heartbeat file. Not yet wired into hooks.json.
 
 ## [11.40.0]
 
