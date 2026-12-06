@@ -10,7 +10,8 @@
     {"script": "recall-memory.py"},
     {"script": "skill-router.py"},
     {"script": "sibling-ledger.py"},
-    {"script": "forgotten-backstop-nudge.py"}
+    {"script": "forgotten-backstop-nudge.py"},
+    {"script": "hook-server-heartbeat.py"}
   ],
   "PreToolUse": [
     {"script": "block-pgrep-self-match.py", "when": "Bash|PowerShell"},
@@ -96,7 +97,8 @@
     {"script": "ci-watch-gate.py"},
     {"script": "tmp-prune-hook.py"},
     {"script": "sibling-ledger.py"},
-    {"script": "user-decision-log.py"}
+    {"script": "user-decision-log.py"},
+    {"script": "hook-server-heartbeat.py"}
   ],
   "PostToolBatch": [
     {"script": "sibling-ledger.py"},

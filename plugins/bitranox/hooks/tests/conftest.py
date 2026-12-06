@@ -95,6 +95,7 @@ _HOOK_MODULES = {
     "unbuffered-python-nudge": "unbuffered_python_nudge",
     "sibling-ledger": "sibling_ledger_hook",
     "publish-after-failed-edit-note": "publish_after_failed_edit_note",
+    "hook-server-heartbeat": "hook_server_heartbeat",
 }
 
 # Registered BEFORE exec_module: a module that builds a dataclass at import time (string

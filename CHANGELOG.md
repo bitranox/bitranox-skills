@@ -40,6 +40,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   event through that resident runner, with a commit or push gate and any event that waits too
   long for the runner sent to a `hook_dispatch.py` child process; each answer is recorded in a
   per-session heartbeat file. Not yet wired into hooks.json.
+- hooks/hook-server-heartbeat.py, dispatched on UserPromptSubmit and Stop: reports once per call
+  every tool call of the turn the hook server did not check (not connected, connection closed,
+  cancelled, no heartbeat answer, or an internal error), in the main and the subagent
+  transcripts. Silent until the hook server is registered as an `mcp_tool` hook.
 
 ## [11.40.0]
 

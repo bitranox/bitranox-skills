@@ -26,8 +26,8 @@ from typing import Final
 from hook_dispatch import listed_scripts
 
 __all__ = [
-    "DISPATCHER", "DISPATCH_JSON", "DispatchGroup", "Registration", "dispatch_groups", "filtered_scripts_of", "registrations",
-    "scripts_of", "unreadable",
+    "DISPATCHER", "DISPATCH_JSON", "DispatchGroup", "McpToolHook", "Registration", "dispatch_groups", "filtered_scripts_of",
+    "mcp_tool_hooks", "registrations", "scripts_of", "unreadable",
 ]
 
 DISPATCHER: Final = "hook_dispatch.py"
@@ -157,3 +157,56 @@ def unreadable(path: Path = HOOKS_JSON) -> list[tuple[str, str]]:
     dispatch = path.parent / "dispatch.json"
     return [(event, command) for event, _, command in _commands(path)
             if scripts_of(command, event=event, dispatch=dispatch) is None]
+
+
+# Claude Code reads a matcher of only these characters as an exact name or a `|` list; any other
+# character makes it an unanchored regex.
+_PLAIN_MATCHER: Final = re.compile(r"[A-Za-z0-9_\-|, ]*")
+
+
+@dataclass(frozen=True, slots=True)
+class McpToolHook:
+    """One `type: "mcp_tool"` handler: its event, its group's matcher, the server and the tool it calls."""
+
+    event: str
+    matcher: str
+    server: str
+    tool: str
+
+    def matches(self, tool_name: str) -> bool:
+        """True when the group's matcher sends a call of ``tool_name`` to this handler.
+
+        Examples:
+            >>> McpToolHook("PreToolUse", "Bash|Edit", "s", "t").matches("Edit")
+            True
+            >>> McpToolHook("PreToolUse", "Edit.*", "s", "t").matches("NotebookEdit")
+            True
+        """
+        if self.matcher in ("", "*"):
+            return True
+        if _PLAIN_MATCHER.fullmatch(self.matcher):
+            return tool_name in {part.strip() for part in self.matcher.split("|")}
+        try:
+            return re.search(self.matcher, tool_name) is not None
+        except re.error:
+            return False
+
+
+def mcp_tool_hooks(path: Path = HOOKS_JSON) -> list[McpToolHook]:
+    """Every `mcp_tool` handler hooks.json registers, in file order.
+
+    A handler without a string `server` and `tool` yields no row: it names no tool to call.
+
+    Raises:
+        OSError: hooks.json could not be read.
+        ValueError: hooks.json is not JSON.
+    """
+    rows = []
+    for event, groups in _load(path).items():
+        for group in groups:
+            matcher = str(group.get("matcher") or "")
+            for handler in group["hooks"]:
+                server, tool = handler.get("server"), handler.get("tool")
+                if handler.get("type") == "mcp_tool" and isinstance(server, str) and isinstance(tool, str):
+                    rows.append(McpToolHook(event, matcher, server, tool))
+    return rows

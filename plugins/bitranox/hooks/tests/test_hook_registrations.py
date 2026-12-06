@@ -8,8 +8,10 @@ import json
 
 from hook_registrations import (
     DISPATCHER,
+    McpToolHook,
     Registration,
     dispatch_groups,
+    mcp_tool_hooks,
     registrations,
     unreadable,
 )
@@ -112,3 +114,35 @@ def test_an_event_command_without_a_usable_list_is_unreadable(tmp_path):
     # The list is read, but a command registered under another event than it names is still refused.
     assert unreadable(path) == commands[1:]
     assert registrations(path) == [Registration("Stop", "", "a.py", True)]
+
+
+def _mcp(server="plugin:bitranox:hooks", tool="pretooluse"):
+    return {"type": "mcp_tool", "server": server, "tool": tool, "input": {"tool_name": "${tool_name}"}}
+
+
+def test_mcp_tool_hooks_lists_each_mcp_tool_handler_with_its_group_matcher(tmp_path):
+    path = _write(tmp_path, {
+        "PreToolUse": [{"matcher": "Bash|Edit", "hooks": [_mcp(), _handler("a.py")]},
+                       {"matcher": "Task", "hooks": [_mcp("plugin:other:srv", "check")]}],
+        "Stop": [{"hooks": [_handler("d.py")]}],
+    })
+    assert mcp_tool_hooks(path) == [
+        McpToolHook("PreToolUse", "Bash|Edit", "plugin:bitranox:hooks", "pretooluse"),
+        McpToolHook("PreToolUse", "Task", "plugin:other:srv", "check"),
+    ]
+
+
+def test_an_mcp_tool_handler_without_a_server_or_tool_name_yields_no_row(tmp_path):
+    broken = [{"type": "mcp_tool", "tool": "pretooluse"}, {"type": "mcp_tool", "server": "s", "tool": 7}]
+    path = _write(tmp_path, {"PreToolUse": [{"matcher": "Bash", "hooks": broken}]})
+    assert mcp_tool_hooks(path) == []
+
+
+def test_an_mcp_tool_hook_matches_tool_names_the_way_claude_code_reads_its_matcher():
+    def hook(matcher):
+        return McpToolHook("PreToolUse", matcher, "s", "t")
+    assert hook("Bash|Edit").matches("Edit") and not hook("Bash|Edit").matches("NotebookEdit")
+    assert hook("").matches("Read") and hook("*").matches("Read")
+    # A character outside letters, digits, `_`, `-`, space, `,` and `|` makes it an unanchored regex.
+    assert hook("Edit.*").matches("NotebookEdit") and not hook("Edit.*").matches("Bash")
+    assert not hook("Edit(").matches("Edit(")  # an invalid regex matches nothing

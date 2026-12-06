@@ -1,0 +1,453 @@
+"""hook-server-heartbeat: warn once when a PreToolUse call ran without the hook server checking it.
+
+Transcripts are built from the record shapes Claude Code writes (measured in the [87] spike and in
+real sessions): an assistant tool_use, the user tool_result answering it, a typed prompt with
+`origin.kind == "human"`, and the hook attachments `hook_success`, `hook_non_blocking_error` and
+`hook_cancelled`. Heartbeats are written through hook_server's own writer, so the check reads what
+the server writes.
+"""
+
+import io
+import json
+import os
+import time
+import tracemalloc
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+import hook_server
+import hook_server_heartbeat as H
+
+SERVER = "plugin:bitranox:hooks"
+SESSION = "sess-1"
+# Real time, so a subagent file written now has an mtime after the prompt, as in a live turn.
+T0 = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=30)
+
+
+def _hooks_json(tmp_path, *, matcher="Bash|PowerShell|Edit", extra_mcp=False):
+    handlers = [{"type": "mcp_tool", "server": SERVER, "tool": hook_server.TOOL_NAME,
+                 "input": {"tool_name": "${tool_name}"}}]
+    if extra_mcp:
+        handlers.append({"type": "mcp_tool", "server": "plugin:other:srv", "tool": "check", "input": {}})
+    path = tmp_path / "hooks.json"
+    path.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": matcher, "hooks": handlers}]}}),
+                    encoding="utf-8")
+    return path
+
+
+class Transcript:
+    """A transcript file written one record at a time, each a second after the one before."""
+
+    def __init__(self, path, start=T0):
+        self.path = path
+        self.clock = start
+        self._n = 0
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+
+    def _stamp(self):
+        self.clock += timedelta(seconds=1)
+        return self.clock.isoformat().replace("+00:00", "Z")
+
+    def _add(self, record):
+        record.setdefault("timestamp", self._stamp())
+        with self.path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+
+    def prompt(self, text="do the thing"):
+        self._add({"type": "user", "origin": {"kind": "human"},
+                   "message": {"role": "user", "content": text}})
+
+    def queued(self, text="also this"):
+        self._add({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text,
+                                                        "origin": {"kind": "human"}}})
+
+    def text(self, text="ok"):
+        self._add({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+
+    def call(self, name="Bash", result="done"):
+        self._n += 1
+        tid = "toolu_%04d" % self._n
+        self._add({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": tid, "name": name, "input": {"command": "ls"}}]}})
+        if result is not None:
+            self._add({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": tid, "content": result}]}})
+        return tid
+
+    def hook(self, kind, tid, name="Bash", **fields):
+        attachment = {"type": kind, "hookName": "PreToolUse:" + name, "toolUseID": tid,
+                      "hookEvent": "PreToolUse"}
+        attachment.update(fields)
+        self._add({"type": "attachment", "attachment": attachment})
+
+    def checked(self, tid, name="Bash"):
+        self.hook("hook_success", tid, name, stdout="{}", stderr="", exitCode=0,
+                  command=SERVER + "/" + hook_server.TOOL_NAME)
+
+
+def _beat(config, ids, status=hook_server.HeartbeatStatus.OK, pid=4242, session=SESSION):
+    path = hook_server.heartbeat_path(session, config)
+    beat = hook_server.Heartbeat(hook_server.HEARTBEAT_VERSION, pid, time.time(), status, tuple(ids))
+    hook_server.write_atomically(path, beat.to_json())
+
+
+@pytest.fixture
+def env(tmp_path):
+    config = tmp_path / "config"
+    transcript = Transcript(tmp_path / "project" / (SESSION + ".jsonl"))
+    hooks_json = _hooks_json(tmp_path)
+
+    def check(event_name="UserPromptSubmit", session=SESSION, path=None, hooks=None):
+        event = {"hook_event_name": event_name, "session_id": session,
+                 "transcript_path": str(path or transcript.path)}
+        return H.check(event, hooks_json=hooks or hooks_json, config=config, now=time.time())
+
+    return config, transcript, check
+
+
+def _assert_warns(message, count):
+    assert message is not None
+    assert message.startswith("bitranox guards inactive:")
+    assert "%d tool call" % count in message
+    assert SERVER in message
+    assert message.isascii()
+
+
+# --- per-tool_use evidence: the failure attachments -----------------------------------------------
+
+
+def test_a_not_connected_attachment_warns_even_when_the_heartbeat_names_the_call(env):
+    config, t, check = env
+    t.prompt()
+    tid = t.call("Bash")
+    t.hook("hook_non_blocking_error", tid, stderr="MCP server '%s' not connected" % SERVER,
+           stdout="", exitCode=1)
+    t.text()
+    _beat(config, [tid])
+    _assert_warns(check(), 1)
+
+
+def test_a_connection_closed_attachment_warns_when_the_plugin_has_no_other_mcp_tool_hook(env, tmp_path):
+    config, t, check = env
+    t.prompt()
+    tid = t.call("Bash")
+    t.hook("hook_non_blocking_error", tid, stderr="Connection closed", stdout="", exitCode=1)
+    t.text()
+    _beat(config, [tid])
+    _assert_warns(check(), 1)
+
+
+def test_a_connection_closed_attachment_is_not_attributed_when_another_mcp_tool_hook_could_own_it(env, tmp_path):
+    config, t, check = env
+    t.prompt()
+    tid = t.call("Bash")
+    t.hook("hook_non_blocking_error", tid, stderr="Connection closed", stdout="", exitCode=1)
+    t.text()
+    _beat(config, [tid])
+    other = tmp_path / "other"
+    other.mkdir()
+    assert check(hooks=_hooks_json(other, extra_mcp=True)) is None
+
+
+def test_a_cancelled_call_to_the_server_warns_and_a_cancelled_command_hook_does_not(env):
+    config, t, check = env
+    t.prompt()
+    ours, theirs = t.call("Bash"), t.call("Bash")
+    t.hook("hook_cancelled", ours, command=SERVER + "/" + hook_server.TOOL_NAME, durationMs=600059,
+           timedOut=True, timeoutMs=600000)
+    t.hook("hook_cancelled", theirs, command='bash "${CLAUDE_PLUGIN_ROOT}/hooks/x.py"', durationMs=600059,
+           timedOut=True, timeoutMs=600000)
+    t.text()
+    _beat(config, [ours, theirs])
+    _assert_warns(check(), 1)
+
+
+# --- the heartbeat -------------------------------------------------------------------------------
+
+
+def test_a_matched_call_missing_from_answered_ids_warns(env):
+    config, t, check = env
+    t.prompt()
+    answered, missed = t.call("Bash"), t.call("Edit")
+    t.text()
+    _beat(config, [answered])
+    message = check()
+    _assert_warns(message, 1)
+    assert "Edit" in message
+
+
+def test_a_heartbeat_with_status_error_warns(env):
+    config, t, check = env
+    t.prompt()
+    tid = t.call("Bash")
+    t.text()
+    _beat(config, [tid], status=hook_server.HeartbeatStatus.ERROR)
+    message = check()
+    assert message is not None and message.startswith("bitranox guards inactive:")
+    assert "internal error" in message
+
+
+def test_every_matched_call_answered_is_silent(env):
+    config, t, check = env
+    t.prompt()
+    ids = [t.call("Bash"), t.call("Edit"), t.call("Read")]
+    t.text()
+    _beat(config, ids[:2])  # Read is not matched: the server is never asked about it
+    assert check() is None
+
+
+def test_a_server_killed_between_calls_and_restarted_is_silent(env):
+    config, t, check = env
+    t.prompt()
+    first = t.call("Bash")
+    t.checked(first)
+    _beat(config, [first], pid=100)
+    second = t.call("Bash")
+    t.checked(second)
+    _beat(config, [first, second], pid=200)  # the new server carried the old ids over
+    t.text()
+    assert check() is None
+
+
+def test_a_hook_success_naming_the_server_counts_as_answered_without_a_heartbeat(env):
+    config, t, check = env
+    t.prompt()
+    tid = t.call("Bash")
+    t.checked(tid)
+    t.text()
+    assert check() is None
+
+
+def test_a_call_that_failed_validation_never_ran_and_is_not_reported(env):
+    config, t, check = env
+    t.prompt()
+    t.call("Edit", result="<tool_use_error>File has not been read yet. Read it first</tool_use_error>")
+    t.text()
+    _beat(config, [])
+    assert check() is None
+
+
+def test_no_matched_call_since_the_last_prompt_is_silent(env):
+    config, t, check = env
+    t.prompt("first")
+    t.call("Bash")  # unanswered, but in the turn before
+    t.text()
+    t.prompt("second")
+    t.call("Read")
+    t.text()
+    _beat(config, [], status=hook_server.HeartbeatStatus.ERROR)
+    assert check() is None
+
+
+# --- where the turn starts ----------------------------------------------------------------------
+
+
+def test_the_new_prompt_already_on_disk_does_not_hide_the_turn_before_it(env):
+    config, t, check = env
+    t.prompt("first")
+    t.call("Bash")
+    t.text()
+    t.prompt("second")  # UserPromptSubmit of "second": the record is written already
+    _beat(config, [])
+    _assert_warns(check(), 1)
+
+
+def test_a_prompt_queued_mid_turn_does_not_cut_the_turn(env):
+    config, t, check = env
+    t.prompt()
+    t.call("Bash")
+    t.queued()
+    t.call("Read")
+    t.text()
+    _beat(config, [])
+    _assert_warns(check("Stop"), 1)
+
+
+# --- subagents ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("layout", ["agent-a1.jsonl", "workflows/wf_1/agent-a1.jsonl"])
+def test_an_unanswered_bash_call_in_a_subagent_of_this_turn_warns(env, layout):
+    config, t, check = env
+    t.prompt()
+    t.call("Agent")
+    sub = Transcript(t.path.with_suffix("") / "subagents" / layout, start=t.clock)
+    sub.prompt("the brief")
+    sub.call("Bash")
+    sub.text()
+    t.text()
+    _beat(config, [])
+    _assert_warns(check("Stop"), 1)
+
+
+def test_a_subagent_call_from_an_earlier_turn_is_silent(env):
+    config, t, check = env
+    sub = Transcript(t.path.with_suffix("") / "subagents" / "agent-old.jsonl", start=T0 - timedelta(hours=1))
+    sub.call("Bash")
+    old = time.time() - 2 * 3600
+    os.utime(sub.path, (old, old))
+    t.prompt()
+    t.text()
+    _beat(config, [])
+    assert check("Stop") is None
+
+
+# --- reported once --------------------------------------------------------------------------------
+
+
+def test_a_call_the_stop_check_reported_is_not_reported_again_on_the_next_prompt(env):
+    config, t, check = env
+    t.prompt("first")
+    t.call("Bash")
+    t.text()
+    _beat(config, [])
+    _assert_warns(check("Stop"), 1)
+    t.prompt("second")
+    assert check("UserPromptSubmit") is None
+    t.call("Bash")  # a new unchecked call in the new turn is still reported, alone
+    t.text()
+    _assert_warns(check("Stop"), 1)
+
+
+def test_a_status_error_is_reported_once(env):
+    config, t, check = env
+    t.prompt()
+    tid = t.call("Bash")
+    t.text()
+    _beat(config, [tid], status=hook_server.HeartbeatStatus.ERROR)
+    assert check("Stop") is not None
+    assert check("Stop") is None
+
+
+def test_the_reported_record_is_bounded_and_keeps_the_newest_keys(env):
+    config, t, check = env
+    record = hook_server.heartbeat_dir(config) / (SESSION + ".reported.json")
+    full = H.Reported(tuple("old-%d" % i for i in range(H.MAX_REPORTED)))
+    hook_server.write_atomically(record, full.to_json())
+    t.prompt()
+    tid = t.call("Bash")
+    t.text()
+    _beat(config, [])
+    assert check("Stop") is not None
+    kept = H.Reported.parse(record.read_text(encoding="utf-8"))
+    assert kept is not None
+    assert len(kept.keys) == H.MAX_REPORTED
+    assert kept.keys[-1] == tid and "old-0" not in kept.keys
+
+
+# --- never wedge, never build a path from an odd id ---------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["missing", "directory", "binary"])
+def test_an_unreadable_transcript_is_silent(env, tmp_path, kind):
+    config, _t, check = env
+    path = tmp_path / "odd"
+    if kind == "directory":
+        path.mkdir()
+    elif kind == "binary":
+        path.write_bytes(bytes(range(256)) * 64)
+    _beat(config, [])
+    assert check(path=path) is None
+
+
+def test_a_session_id_that_is_not_a_plain_name_builds_no_path(env):
+    config, t, check = env
+    t.prompt()
+    t.call("Bash")
+    t.text()
+    for odd in ("../escape", "a/b", "", "x" * 200):
+        assert check("Stop", session=odd) is None
+    assert not (config / "bitranox").exists()
+    assert not (config.parent / "escape.reported.json").exists()
+
+
+def test_heartbeat_files_older_than_7_days_are_pruned(env):
+    config, t, check = env
+    directory = hook_server.heartbeat_dir(config)
+    directory.mkdir(parents=True)
+    old, fresh = directory / "old.json", directory / "fresh.reported.json"
+    old.write_text("{}", encoding="utf-8")
+    fresh.write_text("{}", encoding="utf-8")
+    eight_days = time.time() - 8 * 86400
+    os.utime(old, (eight_days, eight_days))
+    t.prompt()
+    t.text()
+    check()
+    assert not old.exists()
+    assert fresh.exists()
+
+
+def test_a_50_mb_transcript_is_read_in_bounded_time_and_memory(env):
+    config, t, check = env
+    t.prompt()
+    filler = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "x" * 4000}]}})
+    with t.path.open("a", encoding="utf-8") as handle:
+        handle.write((filler + "\n") * (50 * 1024 * 1024 // len(filler)))
+    t.call("Bash")
+    t.text()
+    _beat(config, [])
+    check(session="warm")  # warm imports and caches under another session: no record of SESSION's
+    tracemalloc.start()
+    started = time.perf_counter()
+    try:
+        message = check()
+        elapsed = time.perf_counter() - started
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert message is None  # the prompt lies past the byte cap: not known, so silent
+    assert elapsed < 10
+    assert peak < 3 * H.READ_BLOCK + 4 * 1024 * 1024
+
+
+def test_a_single_50_mb_line_is_read_in_bounded_memory(env):
+    config, t, check = env
+    t.prompt()
+    with t.path.open("a", encoding="utf-8") as handle:
+        handle.write('{"type": "assistant", "pad": "' + "y" * (50 * 1024 * 1024) + '"}\n')
+    t.call("Bash")
+    _beat(config, [])
+    tracemalloc.start()
+    try:
+        assert check() is None
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # Measured 16 MiB: the line's pieces up to the cap. A literal, so a raised cap cannot raise the
+    # bound with it; reading the whole 50 MB line would hold it twice.
+    assert peak < 40 * 1024 * 1024
+
+
+# --- the hook entry --------------------------------------------------------------------------------
+
+
+def test_main_prints_one_system_message_and_exits_0(env, tmp_path, monkeypatch):
+    config, t, _check = env
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    t.prompt()
+    t.call("Bash")
+    t.text()
+    _beat(config, [])
+    event = {"hook_event_name": "Stop", "session_id": SESSION, "transcript_path": str(t.path)}
+    out = io.StringIO()
+    assert H.main(stdin=io.BytesIO(json.dumps(event).encode()), stdout=out, hooks_json=_hooks_json(tmp_path)) == 0
+    assert out.getvalue().endswith("\n")
+    answer = json.loads(out.getvalue())
+    assert set(answer) == {"systemMessage"}
+    _assert_warns(answer["systemMessage"], 1)
+
+
+@pytest.mark.parametrize("payload", [b"", b"not json", b"[1, 2]", b'{"session_id": 7}'])
+def test_main_is_silent_on_input_it_cannot_read(tmp_path, payload):
+    out = io.StringIO()
+    assert H.main(stdin=io.BytesIO(payload), stdout=out, hooks_json=_hooks_json(tmp_path)) == 0
+    assert out.getvalue() == ""
+
+
+def test_the_check_is_dispatched_on_user_prompt_submit_and_on_stop():
+    path = H.HOOKS_JSON.parent / "dispatch.json"
+    dispatch = json.loads(path.read_text(encoding="utf-8"))
+    for event in ("UserPromptSubmit", "Stop"):
+        assert {"script": "hook-server-heartbeat.py"} in dispatch[event], event

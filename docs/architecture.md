@@ -103,6 +103,7 @@ read hooks.json, with every registration form expanded.
 | `UserPromptSubmit` | `recall-memory.py` | Per-prompt recall (path 3 above) |
 | `UserPromptSubmit` | `skill-router.py` | Nudge up to 2 skills whose triggers match the prompt, once per session |
 | `UserPromptSubmit` | `forgotten-backstop-nudge.py` | On a task notification, name the deadline-only background shells whose guarded tasks have all reported, so they are stopped before they fire |
+| `UserPromptSubmit`, `Stop` | `hook-server-heartbeat.py` | Say once per call when the hook server registered as an `mcp_tool` PreToolUse hook did not check a tool call of the turn (not connected, closed, cancelled, unanswered, or answered with an internal error), main and subagent transcripts read backward to the last typed prompt |
 | `PreToolUse` Bash | `repo-gate-hook.py` | This repo's shipping rules (version bump, skill artifacts, CSO lint, taxonomy): passes a command that cannot commit or push, and loads `repo-gate.py` only for one that can |
 | `PreToolUse` Bash | `block-pgrep-self-match.py`, `git-footgun-guard.py`, `git-commit-branch-guard.py`, `commit-tell-sweep.py`, `block-sed-structured-files.py` | Guards against classic shell/git footguns, non-ASCII tells in commits, and AI attribution lines in commits and `gh pr` bodies |
 | `PreToolUse` Bash | `block-env-dump.py` | Refuses a command that prints secret-bearing output (an environment dump, `git remote -v`, `git config --list`, a `.env` or credentials file) not narrowed by a filter |
