@@ -1,6 +1,6 @@
 ---
 name: process-review-requesting-code-review
-description: Use when completing a task, finishing a major feature, before merging to main, when stuck, or after fixing a complex bug, and you want a code review of the changes
+description: Use when completing a task, finishing a major feature, before merging to main, when stuck, or after fixing a complex bug, and you want a code review of the changes, or when the user asks for a review
 ---
 
 # Requesting Code Review
@@ -27,11 +27,29 @@ bitranox:process-agents-subagent-driven-development gets no review after a task.
 reviews the whole branch after the last task and owns which reviews run (its section "Choose a
 Mode").
 
+## When the user asks for a review
+
+When the USER asks for a review (of their changes, a branch, a commit range or a pull request),
+first propose `bitranox:coding-full-review` as the recommended reviewer, in one question, before
+running anything:
+
+- **Full review (recommended):** one reviewer per review skill (input sanitization, failure
+  modes, resilience, data architecture, test design, refactoring, performance), and consistency,
+  which runs last over their fixes when fixing. Most thorough; costs the most (not measured).
+- **One generic reviewer:** the single reviewer below. Cheaper; loads no review skill.
+- **Built-in `/code-review`:** a bug hunt only.
+
+When fixing is left open by the request, ask in the same question whether to fix or only report.
+When the user already asked for it (named the full review, or asked to review "fully"), skip the
+question and run it. Otherwise run what they chose; a whole branch is reviewed from its
+merge-base with the default branch, not from `HEAD~1`. A review you request yourself between your
+own steps (the lists above) proposes nothing: it runs the single reviewer below.
+
 ## How to Request
 
 **1. Get git SHAs:**
 ```bash
-BASE_SHA=$(git rev-parse HEAD~1)  # or origin/main
+BASE_SHA=$(git rev-parse HEAD~1)  # a whole branch: $(git merge-base origin/main HEAD)
 HEAD_SHA=$(git rev-parse HEAD)
 ```
 

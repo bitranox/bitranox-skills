@@ -29,6 +29,22 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.1.0]
+
+### Added
+
+- `coding-full-review`: a full review of a change, branch or pull request. Each review skill
+  gets its own reviewer: input sanitization, failure modes, resilience, data architecture, test
+  design, refactoring and performance, in that priority order. Consistency runs last, in a second
+  stage that also reads the first stage's fix commits. Report only by default; with fixes, one
+  fixer per stage, and a fix is accepted only after its covering test run.
+
+### Changed
+
+- `process-review-requesting-code-review`: when the user asks for a review, it first proposes
+  `coding-full-review` as the recommended reviewer, with the single generic reviewer and the
+  built-in `/code-review` as alternatives, and asks fix or report in the same question.
+
 ## [12.0.3]
 
 ### Fixed

@@ -1,0 +1,126 @@
+"""Text checks for the coding-full-review skill and the proposal that routes a review request to it.
+
+The skill is a fixed reviewer table, two stages and an order. Each test pins one of them, so an
+edit that drops a reviewer, moves consistency back into the first stage, points at a script or
+rubric that no longer exists, or stops the requesting skill from proposing the full review fails
+here instead of reaching readers. The router test checks that a user's review request surfaces
+the skill from the shipped trigger map.
+"""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+import skill_router as R
+
+yaml = pytest.importorskip("yaml")
+
+PLUGIN = Path(__file__).resolve().parents[2]
+SKILLS_DIR = PLUGIN / "skills"
+SKILL = "coding-full-review"
+REQUESTING = "process-review-requesting-code-review"
+REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
+TABLE_ROW = re.compile(r"^\| ([0-9]+) +\| ([0-9]+) +\| `bitranox:([a-z0-9-]+)` +\|", re.MULTILINE)
+PLUGIN_PATH = re.compile(r"\$CLAUDE_PLUGIN_ROOT/(skills/[A-Za-z0-9_./-]+)")
+
+EXPECTED_ORDER = [
+    (1, 1, "coding-input-sanitization"),
+    (2, 1, "coding-failure-modes"),
+    (3, 1, "coding-resilience"),
+    (4, 1, "coding-data-architecture"),
+    (5, 1, "process-test-design"),
+    (6, 1, "coding-refactoring"),
+    (7, 1, "coding-performance-review"),
+    (8, 2, "coding-consistency"),
+]
+
+
+def _raw(skill=SKILL):
+    return (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+
+
+def _flat(skill=SKILL):
+    return " ".join(_raw(skill).split())
+
+
+def _front_matter(skill=SKILL):
+    lines = _raw(skill).split("\n")
+    assert lines[0] == "---", "SKILL.md does not open with front matter"
+    return yaml.safe_load("\n".join(lines[1 : lines.index("---", 1)]))
+
+
+def test_front_matter_parses_to_name_and_description_only():
+    meta = _front_matter()
+    assert sorted(meta) == ["description", "name"]
+    assert meta["name"] == SKILL
+    assert meta["description"].startswith("Use when the user asks for a review")
+    assert len(meta["description"]) <= 1024
+
+
+def test_the_reviewer_table_lists_the_eight_skills_in_order_and_stage():
+    rows = [(int(n), int(stage), skill) for n, stage, skill in TABLE_ROW.findall(_raw())]
+    assert rows == EXPECTED_ORDER
+
+
+def test_consistency_alone_in_stage_two_reads_the_stage_one_fix_commits():
+    stage_two = [skill for _, stage, skill in EXPECTED_ORDER if stage == 2]
+    assert stage_two == ["coding-consistency"]
+    flat = _flat()
+    assert "over the whole range including the stage 1 fix commits" in flat
+    assert "read each stage 1 fix commit against the finding it answers" in flat
+
+
+def test_every_cross_reference_names_an_existing_skill():
+    refs = sorted(set(REFERENCE.findall(_raw())))
+    assert len(refs) >= len(EXPECTED_ORDER), "fewer references than reviewers: the check is blind"
+    missing = [ref for ref in refs if not (SKILLS_DIR / ref / "SKILL.md").is_file()]
+    assert missing == [], f"{SKILL} points at skills that do not exist: {missing}"
+
+
+def test_every_plugin_path_it_names_exists():
+    paths = sorted(set(PLUGIN_PATH.findall(_raw())))
+    concrete = [p for p in paths if "<" not in p]
+    assert any(p.endswith("review_package.py") for p in concrete), "review_package.py not named"
+    missing = [p for p in concrete if not (PLUGIN / p).exists()]
+    assert missing == [], f"{SKILL} names plugin paths that do not exist: {missing}"
+
+
+def test_the_severity_rubric_it_cites_is_a_heading_of_reviewer_prompts():
+    assert '"Severity rubric" section' in _flat()
+    prompts = (
+        SKILLS_DIR
+        / "process-agents-subagent-driven-development"
+        / "references"
+        / "reviewer-prompts.md"
+    ).read_text(encoding="utf-8")
+    assert re.search(r"^## Severity rubric$", prompts, re.MULTILINE)
+
+
+def test_each_stage_has_one_fixer_and_no_reviewer_runs_twice():
+    flat = _flat()
+    assert flat.count("ONE fixer") == 2
+    assert "No reviewer is dispatched a second time." in flat
+
+
+def test_requesting_code_review_proposes_the_full_review_for_a_user_request():
+    flat = _flat(REQUESTING)
+    assert "## When the user asks for a review" in _raw(REQUESTING)
+    assert "first propose `bitranox:coding-full-review` as the recommended reviewer" in flat
+    assert "in one question, before running anything" in flat
+    assert "A review you request yourself between your own steps" in flat
+    assert "proposes nothing" in flat
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "review this branch",
+        "can you review my changes",
+        "do a code review of PR 12",
+        "please review my pull request",
+    ],
+)
+def test_a_user_review_request_surfaces_the_skill_from_the_shipped_map(prompt):
+    triggers = json.loads((PLUGIN / "hooks" / "skill_triggers.json").read_text(encoding="utf-8"))
+    assert SKILL in [name for name, _ in R.match(prompt, triggers)]
