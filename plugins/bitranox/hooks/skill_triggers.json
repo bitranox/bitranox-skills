@@ -106,6 +106,22 @@
   "half-written",
   "hand-over"
  ],
+ "coding-full-review": [
+  "user",
+  "review",
+  "code",
+  "full",
+  "changes",
+  "branch",
+  "commit",
+  "range",
+  "pull",
+  "request",
+  "language",
+  "generic",
+  "enough",
+  "because"
+ ],
  "coding-input-sanitization": [
   "handling",
   "untrusted",
