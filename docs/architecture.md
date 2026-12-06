@@ -79,7 +79,9 @@ PreToolUse is the exception: its one registration is an `mcp_tool` handler that 
 PATHEXT, which finds Git's bash), so a tool call starts no process for PreToolUse. The server runs
 the same dispatch.json list in one resident interpreter and gives the same answers; a server that
 cannot start or answer gives the call a non-blocking hook error and the call runs, and
-`hook-server-heartbeat.py` tells the user which calls went unchecked.
+`hook-server-heartbeat.py` tells the user which calls went unchecked. The tool serves a
+PreToolUse event only: since it sits in the model's tool list, arguments naming any other event
+are refused with an error and run nothing.
 
 The server can be kept from starting from outside the plugin: `--strict-mcp-config`, or a managed
 `allowedMcpServers` / `deniedMcpServers` policy that does not allow `plugin:bitranox:hooks`. The

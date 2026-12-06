@@ -38,6 +38,13 @@ Decisions:
   template, ::test_every_sample_event_projected_through_the_template_answers_as_the_process_path.
   The list carries every key a PreToolUse script or helper reads: pinned by
   ::test_every_event_key_a_pretooluse_script_reads_is_in_the_input_list and its planted control.
+- Only a call whose hook_event_name is PreToolUse is served. The tool sits in the model's tool
+  list, so its arguments can name any event, and dispatch.json's list for Stop or
+  UserPromptSubmit would then run inside the server. Any other value, a case variant and an
+  absent field included (hooks.json always sends it), answers isError with the fixed line
+  "bitranox hook server: only PreToolUse is served": nothing is dispatched, no heartbeat is
+  written, and the refused input never reaches the answer or stderr. Pinned by
+  ::test_a_call_naming_an_event_other_than_pretooluse_is_refused_without_running_anything.
 - "{}" means only "no opinion" (or hooks off). An internal failure answers isError with the one
   line "bitranox hook server: <ExceptionType> in <stage>", which Claude Code records as a
   non-blocking hook error: still fail-open, but visible. Pinned by
@@ -169,6 +176,7 @@ _PLAIN_NAME: Final = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _JSON_ID: Final = rb'(-?[0-9]{1,18}|"(?:[^"\\]|\\.){0,200}")'
 _ID_AT_START: Final = re.compile(rb'\A\s*\{\s*(?:"jsonrpc"\s*:\s*"2\.0"\s*,\s*)?"id"\s*:\s*' + _JSON_ID)
 _ID_AT_END: Final = re.compile(rb'"id"\s*:\s*' + _JSON_ID + rb"\s*\}\s*\Z")
+_SERVED_EVENT: Final = "PreToolUse"
 _METHOD_NOT_FOUND: Final = -32601
 _INVALID_PARAMS: Final = -32602
 
@@ -321,7 +329,7 @@ class _HeartbeatBook:
         Raises:
             OSError: the record could not be written.
         """
-        if call.hook_event_name != "PreToolUse" or not call.tool_use_id or call.session_id is None:
+        if call.hook_event_name != _SERVED_EVENT or not call.tool_use_id or call.session_id is None:
             return
         path = heartbeat_path(call.session_id, self._config)
         if path is None:
@@ -475,7 +483,7 @@ class ResidentDispatcher:
     def preload(self) -> None:
         """Load every PreToolUse script now, so the first event does not pay for it."""
         try:
-            scripts = [self._hooks_dir / name for name, _ in listed_scripts("PreToolUse")]
+            scripts = [self._hooks_dir / name for name, _ in listed_scripts(_SERVED_EVENT)]
         except ValueError:
             return  # each event reports the unusable list itself
         with self._lock:
@@ -725,14 +733,24 @@ class _Server:
                 self._active -= 1
             self._slots.release()
 
-    def _tool_call(self, request_id: int | str, params: object) -> tuple[dict[str, object], bool]:
+    def _parse_call(self, request_id: int | str, params: object) -> HookCallInput | dict[str, object]:
+        """The call a tools/call request carries, or the reply refusing it (nothing runs for a refusal)."""
         if not isinstance(params, dict) or params.get("name") != TOOL_NAME:
-            return _error(request_id, _INVALID_PARAMS, f"unknown tool; this server offers {TOOL_NAME}"), False
+            return _error(request_id, _INVALID_PARAMS, f"unknown tool; this server offers {TOOL_NAME}")
         try:
             call = HookCallInput.from_arguments(params.get("arguments"))
         except ValueError as exc:
             return _result(request_id, _tool_text(self.log.failure(type(exc).__name__, "arguments", str(exc)),
-                                                  is_error=True)), False
+                                                  is_error=True))
+        if call.hook_event_name != _SERVED_EVENT:
+            refused = self.log.failure(f"only {_SERVED_EVENT} is served", "arguments").replace(" in arguments", "")
+            return _result(request_id, _tool_text(refused, is_error=True))
+        return call
+
+    def _tool_call(self, request_id: int | str, params: object) -> tuple[dict[str, object], bool]:
+        call = self._parse_call(request_id, params)
+        if not isinstance(call, HookCallInput):
+            return call, False
         if self.settings.hooks_off:
             return _result(request_id, _tool_text("{}")), False
         try:

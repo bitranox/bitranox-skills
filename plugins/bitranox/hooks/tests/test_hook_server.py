@@ -388,6 +388,31 @@ def test_a_raising_dispatch_answers_is_error_and_one_stderr_line_without_the_pay
         server.close()
 
 
+@pytest.mark.parametrize("event_name", ["Stop", "PostToolUse", "UserPromptSubmit", "pretooluse", ""])
+def test_a_call_naming_an_event_other_than_pretooluse_is_refused_without_running_anything(
+        tmp_path, world, event_name):
+    """The tool is in the model's tool list: arguments naming Stop would run Stop's scripts in the
+    server. The raising driver answers "RuntimeError in dispatch" whenever the dispatch runs; "" is
+    an absent hook_event_name (hooks.json always sends it)."""
+    cwd, home = world
+    driver = tmp_path / "raising_driver.py"
+    driver.write_text(_RAISING_DRIVER, encoding="utf-8", newline="\n")
+    server = Server([sys.executable, str(driver), str(HOOKS_DIR)], _server_env(home, cwd, tmp_path), cwd)
+    try:
+        event = _event("echo hunter2-SECRET-TOKEN", cwd, home, use_id="toolu_other_event",
+                       session="other-event", hook_event_name=event_name)
+        result = server.call(_project(event))
+        assert result["isError"] is True
+        assert _text(result) == "bitranox hook server: only PreToolUse is served"
+        server.proc.stdin.close()
+        server.proc.wait(timeout=10)
+        lines = [line for line in server.stderr_text().splitlines() if line.strip()]
+        assert lines == ["bitranox hook server: only PreToolUse is served in arguments"]  # stderr names the stage
+        assert not (home / ".claude/bitranox/hook-server/other-event.json").exists()
+    finally:
+        server.close()
+
+
 def test_an_answer_over_the_cap_answers_is_error_instead_of_a_message_claude_code_refuses(tmp_path, world):
     cwd, home = world
     driver = tmp_path / "large_driver.py"
