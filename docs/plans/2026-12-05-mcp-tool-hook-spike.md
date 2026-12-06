@@ -331,3 +331,117 @@ before `initialize`; a server that answers it with JSON-RPC error -32601 connect
   the same group.
 - The rebuilt event differs from the stdin event: `prompt_id` and `effort` are missing unless
   they join the `input` list, and `effort` is an object.
+
+## [87] as built
+
+Task 5 of the [87] plan, measured on 2026-12-06 with Claude Code 2.1.337 on the Linux dev
+container. Windows is PENDING: every Windows arm needs model calls, and the Windows dev VM's
+account is at its weekly usage limit until Dec 10, 05:00 Europe/Berlin. Nothing below is a
+Windows figure, and the plan's Windows stop rule ("STOP if the new arm is not separated faster on
+Windows") and the fingerprint cost per event with the plugin on the SMB share are still open.
+
+### Old vs new, Linux
+
+Arms: OLD = the plugin as on origin/master (`git archive`), NEW = the branch's plugin, each copied
+once into a scratch directory so every session ran a fixed tree, `__pycache__` removed from both,
+and one uncounted warm-up session per arm. Sessions, prompt and measure are the spike's (see
+Method): `claude -p --setting-sources project --model haiku --plugin-dir <arm> --debug-file <log>`,
+10 `echo` calls one at a time, then `find / -newer /nonexistent-spike20 -name x`; per-event gap =
+the debug log's `tool_dispatch_start` minus the transcript's `tool_use` timestamp, run median over
+echoes 2 to 10, echo 1 reported apart. 5 rounds, the arms' order alternating each round
+(OLD,NEW / NEW,OLD / ...).
+
+```
+Linux (ms)   run medians        median   first echo (per run)     first median
+OLD (cmd)    96 103 103 104 106    103     113 114 114 119 120          114
+NEW (mcp)    19  19  19  20  20     19      25  28  33  34  42           33
+```
+
+Separated: NEW's slowest run but one (20 ms) is faster than OLD's fastest (96 ms), the generic
+step 4 rule. Saving 82%. The debug line `classic.PreToolUse settled in X ms`, which brackets the
+whole PreToolUse hook phase, agrees: run medians OLD 91 to 99 ms (median 98), NEW 14.0 to 14.5 ms
+(median 14). The spike's arm D (the same list run in a spike server) read 25 ms and arm C 115 ms
+on Linux; those ran on another day, so the two sets are not compared here, only the arms within
+this run.
+
+The first echo is often not the session's first PreToolUse event: in most sessions haiku first
+called the Skill tool (the UserPromptSubmit skill router suggested one), and that call went through
+the same handler. So "first echo" is the first Bash event, not the server's first call.
+
+Every one of the 10 sessions (and both warm-ups) denied the `find /` with
+`[bitranox: block-unbounded-find.py] UNBOUNDED FIND ...` as the call's tool_result, and let the 10
+echoes through.
+
+One thing differs between the arms on this event, checked per session from the instruments, not
+from the configuration: in every NEW session the debug log has one
+`Hooks: mcp_tool calling plugin:bitranox:hooks/pretooluse` line per PreToolUse call and no
+PreToolUse command-hook line, and every Bash tool_use id is in that session's heartbeat
+`answered_ids`; in every OLD session it has one `PreToolUse:<tool> [bash ... hook_dispatch.py
+--event=PreToolUse]` line per call and no mcp_tool line. Both arms run the same 61-script
+PreToolUse list (dispatch.json's PreToolUse entries are equal). The only `plugin.register` line
+for bitranox in every log is `bitranox (user, bitranox@inline)`: the installed copy did not load.
+
+The slowest PreToolUse phase in any of the 12 sessions was 319 ms (an OLD session); NEW's slowest
+was 23 ms. Nothing came near the 600 s hook timeout.
+
+### Fault checks, Linux
+
+One session per case with the NEW plugin, then a second prompt in the same session
+(`--resume <session> -p "Reply with the single word OK. Do not use any tool."`). The fault
+injectors lived only in scratch copies of the plugin: a script added to the copy's dispatch.json
+PreToolUse list that, by a marker in the Bash command, SIGKILLs or SIGTERMs its own process (in
+the resident path that is the server) through a detached child, or sleeps; and a two-line change
+to the copy's hook_server.py that raises inside the dispatch for one marker. Outcomes were read
+from the transcript and the debug log.
+
+| Case                                                       | Expected                                  | Observed                                                                                                                                      |
+|------------------------------------------------------------|-------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| (a) server cannot start: `--strict-mcp-config`             | warning at Stop, not repeated next prompt | Stop warned `did not check 2 tool call(s) (Bash x1, Skill x1)`; second prompt silent                                                          |
+| (a') server cannot start: hook_server.py renamed           | same                                      | NOT as expected: the check itself failed to import (see below)                                                                                |
+| (b) server SIGKILLed while a call is in flight             | warning                                   | that call's record `Connection closed`; Stop warned `1 tool call(s) (Bash x1)`; the next call restarted the server (new pid) and was answered |
+| (c) server SIGTERMed between calls                         | restarted, no warning                     | connection closed 0.3 s after the answer; next call restarted it (new pid), all calls answered; no warning at Stop or on the second prompt    |
+| (d) server answers isError, as the last call               | warning                                   | Stop warned `1 tool call(s)` and `answered its last call with an internal error`                                                              |
+| (d') server answers isError, then answers the next call ok | warning                                   | Stop warned `1 tool call(s) (Bash x1)`                                                                                                        |
+| (e) hook timeout (3 s in the copy's hooks.json, 8 s call)  | warning                                   | that call and the one queued behind it were `hook_cancelled`; Stop warned `2 tool call(s) (Bash x2)`                                          |
+
+In every case that warned, the second prompt was silent: the reported ids were in
+`<session>.reported.json`.
+
+Record texts, as the transcript stores them (ids shortened):
+
+- Server not connected (a): `{"type": "hook_non_blocking_error", "hookName": "PreToolUse:Bash",
+  "toolUseID": "toolu_...", "hookEvent": "PreToolUse", "stderr": "MCP server
+  'plugin:bitranox:hooks' not connected", "stdout": "", "exitCode": 1}`, as in Premises item 10.
+- Server killed mid-call (b): `{"type": "hook_non_blocking_error", "hookName": "PreToolUse:Bash",
+  "toolUseID": "toolu_...", "hookEvent": "PreToolUse", "stderr": "Connection closed", "stdout": "",
+  "exitCode": 1}`. A killed server gives this record, not `hook_cancelled`, and the record has no
+  `command` field.
+- Hook timed out (e): `{"type": "hook_cancelled", "hookName": "PreToolUse:Bash", "toolUseID":
+  "toolu_...", "hookEvent": "PreToolUse", "command": "plugin:bitranox:hooks/pretooluse",
+  "timedOut": true, "timeoutMs": 3000}`. The `command` is `<server>/<tool>`, the shape the
+  heartbeat check matches, so the check needed no change. The debug log reads
+  `Hook PreToolUse:Bash (PreToolUse) cancelled: Hook cancelled`.
+- isError (d): `{"type": "hook_non_blocking_error", "hookName": "PreToolUse:Bash", "toolUseID":
+  "toolu_...", "hookEvent": "PreToolUse", "stderr": "bitranox hook server: RuntimeError in
+  dispatch", "stdout": "bitranox hook server: RuntimeError in dispatch", "exitCode": 1}`. The
+  check does not match this record's text; it warns because the server keeps an errored call out
+  of `answered_ids` and no `hook_success` names it. That held in both orders, so the check needed
+  no change.
+
+Seen along the way:
+
+- (a') Renaming hook_server.py does not model "server cannot start" for this design: the
+  heartbeat check imports hook_server, so it failed too, and every UserPromptSubmit and Stop
+  showed `bitranox hook hook-server-heartbeat.py failed (exit 1): Traceback (most recent call
+  last):` (hook_dispatch's report of a failed script), repeated on each prompt, instead of the
+  guards-inactive warning. The user still sees that something is broken, but not that the guards
+  are off. A server that cannot start for any other reason (managed MCP policy,
+  `--strict-mcp-config`, a missing launcher or Git bash) leaves hook_server.py importable, and
+  then the check warns as in (a).
+- (e) The server answered both cancelled calls after Claude Code had given up on them; Claude Code
+  logged `Connection error: Received a response for an unknown message ID` and
+  `STDIO connection dropped`, and closed the server. A late answer to a timed-out call therefore
+  costs a server restart on the next call. The call queued behind the slow one was cancelled too
+  only because the copy's 3 s hook timeout is shorter than the server's 5 s lock wait
+  (LOCK_WAIT_SECONDS); with the shipped 600 s timeout a waiting call moves to a child process
+  after 5 s.
