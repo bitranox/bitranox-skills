@@ -208,8 +208,9 @@ Independent tasks then run at the same time; dependent or file-sharing tasks sti
 Before dispatching Task 1, scan the plan once for conflicts:
 
 - tasks that contradict each other or the plan's Global Constraints
-- anything the plan explicitly mandates that the review rubric treats as a
-  defect (a test that asserts nothing, verbatim duplication of a logic block)
+- anything the plan explicitly mandates that the severity rubric (the "Severity rubric" section
+  of [references/reviewer-prompts.md](references/reviewer-prompts.md)) treats as a defect (a test
+  that asserts nothing, verbatim duplication of a logic block)
 
 Route each finding by what its fix would change, the same test the end
 reviews apply to a plan-mandated finding. A fix that only makes a task obey a
@@ -619,7 +620,21 @@ Before writing the first reviewer dispatch or fix dispatch, Read
 prompt must not add or pre-judge, the global-constraints lens, the review package, the plan
 treated as a hypothesis, which findings get a fix (Critical and Important) and which are
 recorded (Minor), the plan-mandated rule, the check of a fix against the user's requirements,
-the check of a fix round's work, and the contract every fix dispatch carries.
+the check of a fix round's work, the contract every fix dispatch carries, and the severity
+rubric every rating follows.
+
+Every reviewer this skill dispatches (the lens review, the final whole-branch review, the
+dedicated skill reviews and the failure-modes review) is read-only on the checkout, and its
+dispatch says so in these words: change no file, index entry, HEAD or branch; write every file
+you make (findings, probe trees, `.out` logs) into a directory you created with `mktemp -d`
+outside the worktree; run `git status --porcelain` when you start and again at the end, and
+report any line the second run shows that the first did not; make a RED-proof mutation only
+with compuse-toolbox's `mutation_arm`, never by hand. The fix subagent commits in the same
+worktree, so a file a reviewer leaves there rides into its commit.
+
+A reviewer that rates findings (the final whole-branch review and the dedicated skill reviews)
+runs in the project's worktree, where reviewer-prompts.md does not exist: paste its "Severity
+rubric" section into that dispatch.
 
 ## Final Whole-Branch Review
 
@@ -634,8 +649,9 @@ and is not dispatched again.
 
 Before dispatching it, Read [references/final-review.md](references/final-review.md): its
 inputs (source design, amended plan, progress and decision files, `USER-DECISIONS.jsonl`),
-the split by external system, the real-browser pass for a user interface, the four
-instructions of the dispatch, and the confirmation of each defect before its one fix round.
+the split by external system, the real-browser pass for a user interface, the five
+instructions of the dispatch and the rubric pasted below them, and the confirmation of each
+defect before its one fix round.
 
 ## Dedicated Skill Reviews
 
@@ -665,8 +681,8 @@ The instructions in each dispatch:
    `$CLAUDE_PLUGIN_ROOT/skills/<skill>/SKILL.md` as well, for a reviewer that cannot load a skill
    by name. The other lenses are the other reviewers' job.
 2. Every finding names the file and line, what is wrong, a concrete consequence, and a rating
-   (Critical, Important or Minor). A refactoring finding names the change, and that it keeps
-   behaviour.
+   (Critical, Important or Minor) on the severity rubric pasted into the dispatch. A refactoring
+   finding names the change, and that it keeps behaviour.
 3. Write the findings to a file in a directory you created with `mktemp -d` outside the worktree,
    and report its path.
 
@@ -821,7 +837,7 @@ Use the Read tool to load a file below when its topic comes up.
 | Model tiers - the three effort channels, agent roster fixed at session start, model-switch hooks                      | [references/model-tiers.md](references/model-tiers.md)             |
 | Pre-flight checks - plan shape, refusal-tightening tasks, plan mode ended, shared-worktree writes                     | [references/pre-flight-checks.md](references/pre-flight-checks.md) |
 | Reviewer prompts and fix dispatches - Minors, plan-mandated rule, check of a fix round, fix contract, severity rubric | [references/reviewer-prompts.md](references/reviewer-prompts.md)   |
-| Final whole-branch review - inputs, split by system, browser pass, four instructions                                  | [references/final-review.md](references/final-review.md)           |
+| Final whole-branch review - inputs, split by system, browser pass, five instructions                                  | [references/final-review.md](references/final-review.md)           |
 | File handoffs - task brief, dispatch contents, commit attribution, stale briefs, report files                         | [references/file-handoffs.md](references/file-handoffs.md)         |
 
 ## Red Flags

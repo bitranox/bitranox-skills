@@ -148,8 +148,10 @@ SKILL.md holds the procedure; this page holds the detail it points at.
 
 ## Severity rubric
 
-The severity scale the plan-mandated rule above and the final review's triage of plan-mandated
-findings (final-review.md) refer to.
+The severity scale every rating in a run follows: the plan-mandated rule above, the pre-flight
+plan scan, the final review's DEFECTS and its triage of plan-mandated findings (final-review.md),
+and the dedicated skill reviews. The reviewer runs in the project's worktree, where this page does
+not exist, so paste the section from the next paragraph down into each dispatch that rates.
 
 Categorize issues by actual severity. Not everything is Critical. Important means the change
 cannot be trusted until it is fixed: incorrect or fragile behavior, a missed requirement, or
@@ -163,12 +165,9 @@ Minor unless it loses data or opens a security hole; name that path in the findi
 that asserts less than it could while the behaviour is correct, and doc wording that misleads no
 caller. Important is wrong behaviour a caller using the change's documented entry points can get.
 
-If the plan or brief explicitly mandates something this rubric calls a defect (a test that
+If the plan explicitly mandates something this rubric calls a defect (a test that
 asserts nothing, verbatim duplication of a logic block), that IS a finding - report it as
 Important, labeled plan-mandated. The plan's authorship does not grade its own work, and tests
 written from the plan share its assumptions, so their passing is no evidence the plan is right.
 Report it; the controller decides who settles it (a fix that changes what the plan text requires
 goes to the human).
-
-Acknowledge what was done well before listing issues - accurate praise helps the implementer
-trust the rest of the feedback.

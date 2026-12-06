@@ -32,20 +32,23 @@ built-in `/code-review`); a 0-10 rating of a whole project
 
 ## The reviewers, in order
 
-| # | Stage | Reviewer loads                       | Runs                                                                                                   |
-|---|-------|--------------------------------------|--------------------------------------------------------------------------------------------------------|
-| 1 | 1     | `bitranox:coding-input-sanitization` | when the change reads untrusted input or writes into a sink (SQL, HTML, a shell, a path)               |
-| 2 | 1     | `bitranox:coding-failure-modes`      | always, its "When you review the change" steps                                                         |
-| 3 | 1     | `bitranox:coding-resilience`         | when the change depends on a network, a service, a database, a mount or the disk                       |
-| 4 | 1     | `bitranox:coding-data-architecture`  | always                                                                                                 |
-| 5 | 1     | `bitranox:process-test-design`       | when the change adds or edits tests                                                                    |
-| 6 | 1     | `bitranox:coding-refactoring`        | always; each finding names the change and says it keeps behaviour                                      |
-| 7 | 1     | `bitranox:coding-performance-review` | always                                                                                                 |
-| 8 | 2     | `bitranox:coding-consistency`        | always, its "When you review the change" steps, over the whole range including the stage 1 fix commits |
+| # | Stage | Reviewer loads                       | Runs                                                                                                     |
+|---|-------|--------------------------------------|----------------------------------------------------------------------------------------------------------|
+| 1 | 1     | `bitranox:coding-input-sanitization` | when the change reads untrusted input or writes into a sink (SQL, HTML, a shell, a path)                 |
+| 2 | 1     | `bitranox:coding-failure-modes`      | always, its "When you review the change" steps                                                           |
+| 3 | 1     | `bitranox:coding-resilience`         | when the change depends on a network, a service, a database, a mount or the disk                         |
+| 4 | 1     | `bitranox:coding-data-architecture`  | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it |
+| 5 | 1     | `bitranox:process-test-design`       | when the change adds or edits tests                                                                      |
+| 6 | 1     | `bitranox:coding-refactoring`        | always; each finding names the change and says it keeps behaviour                                        |
+| 7 | 1     | `bitranox:coding-performance-review` | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it |
+| 8 | 2     | `bitranox:coding-consistency`        | always, its "When you review the change" steps, over the whole range including the stage 1 fix commits   |
 
 A conditional reviewer that does not run is named in the report with its reason, in one line
 ("no untrusted input: the change reads only its own config file"). Each of these skills routes to
 its Python or Rust companion where the change's language has one; the reviewer loads that one too.
+Data architecture and performance judge code that ships, so a range of only prose, Markdown or
+tests gives them nothing to read; refactoring and consistency still run on it, since a move, a
+duplicated paragraph or a stale sentence is theirs.
 
 **Why this order.** The number is the priority when two stage 1 findings touch the same lines,
 and the order the fixer applies them in.

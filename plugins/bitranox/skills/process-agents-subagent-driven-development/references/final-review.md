@@ -56,14 +56,15 @@ Its instructions, in the dispatch:
    other, from the same starting state, in either order; a state neither order gives is a DEFECT.
    A task's own tests run a single process and cannot see a race between one writer's plan and
    another's writes, and such a race leaves every command at rc 0.
-2. Report in two parts. DEFECTS: each with severity (Critical, Important, Minor), the failing input,
-   the lines, the lens, and whether the plan's own text caused it. PLAN CHANGES: every way the
+2. Report in two parts. DEFECTS: each with severity (Critical, Important, Minor) on the severity
+   rubric pasted into the dispatch, the failing input, the lines, the lens, and whether the
+   plan's own text caused it. PLAN CHANGES: every way the
    branch extends or departs from the plan as it stood at MERGE_BASE - what changed, where it is
    recorded (plan amendment, decisions file, review log, nowhere), and whether the design supports
    it. A departure recorded nowhere is also a DEFECT.
 3. Triage the deferred Minor list: fix before merge, or keep as recorded debt, one line each.
    Re-judge each item labeled plan-mandated at the rubric's severity, not the one it was filed at
-   (the rubric is the "Severity rubric" section of [reviewer-prompts.md](reviewer-prompts.md)).
+   (the rubric pasted below the instructions).
 4. Check every decision the PLAN took (an accepted exception, a narrowed scope, a numbered
    decision entry in the plan or the decisions file) against the user's recorded answers in
    `USER-DECISIONS.jsonl`. A plan decision that narrows a user decision, or adds an exception the
@@ -77,6 +78,16 @@ Its instructions, in the dispatch:
    decision. Measured: a plan accepted one error path that named less than the user's answer
    required, six reviews of single tasks approved the code, and only a final review that read
    the user's answers found it.
+5. Stay read-only on the checkout: change no file, index entry, HEAD or branch; write every file
+   you make, the probe tree and `.out` logs of instruction 1's concurrency check included, into
+   a directory you created with `mktemp -d` outside the worktree; run `git status --porcelain`
+   when you start and again at the end, and report any line the second run shows that the first
+   did not; make a RED-proof mutation only with compuse-toolbox's `mutation_arm`, which restores
+   the file, so the second status run still shows no new line.
+
+Paste into the dispatch, below the instructions, the "Severity rubric" section of
+[reviewer-prompts.md](reviewer-prompts.md): the reviewer runs in the project's worktree, where
+that page does not exist, so a link to it does not reach the reviewer.
 
 Then, before fixing anything, confirm each Critical and Important defect yourself: run its failing
 input, or read the code path it names far enough to see it fail (a decision defect from instruction

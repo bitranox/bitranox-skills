@@ -29,6 +29,28 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.2.1]
+
+### Changed
+
+- `coding-full-review`: the data-architecture and performance reviewers run only when the change
+  adds or edits code outside its tests; a range of only prose, Markdown or tests skips them with
+  a one-line reason. Refactoring and consistency still run on such a range.
+
+### Fixed
+
+- `process-agents-subagent-driven-development`: every reviewer it dispatches (lens, final
+  whole-branch, dedicated skill, failure-modes) is now told to stay read-only on the checkout,
+  keep every file it makes in a `mktemp -d` directory outside the worktree, compare
+  `git status --porcelain` at start and end, and mutate only through `mutation_arm`. The final
+  review's dispatch carries this as instruction 5. Before, only the dedicated and failure-modes
+  reviewers were, so the final reviewer's concurrency-check files could ride into the fix commit.
+- The severity rubric reaches every reviewer that rates: the controller pastes its section into
+  the final review's and the dedicated reviews' dispatches, instead of a relative link the
+  reviewer's worktree cannot resolve. The pre-flight scan and the reference-page stub name it.
+- The rubric loses its per-task-reviewer wording ("plan or brief", the praise line addressed to
+  an implementer), and its test now pins the rubric's definitions inside its own section.
+
 ## [12.2.0]
 
 ### Added

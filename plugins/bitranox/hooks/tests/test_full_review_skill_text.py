@@ -63,6 +63,16 @@ def test_the_reviewer_table_lists_the_eight_skills_in_order_and_stage():
     assert rows == EXPECTED_ORDER
 
 
+@pytest.mark.parametrize("skill", ["coding-data-architecture", "coding-performance-review"])
+def test_data_architecture_and_performance_run_only_when_code_outside_tests_changed(skill):
+    row = next(line for line in _raw().split("\n") if f"`bitranox:{skill}`" in line)
+    runs = row.rstrip(" |").rsplit("|", 1)[1].strip()
+    assert runs == (
+        "when the change adds or edits code outside its tests; a change of only prose, Markdown"
+        " or tests skips it"
+    )
+
+
 def test_consistency_alone_in_stage_two_reads_the_stage_one_fix_commits():
     stage_two = [skill for _, stage, skill in EXPECTED_ORDER if stage == 2]
     assert stage_two == ["coding-consistency"]
