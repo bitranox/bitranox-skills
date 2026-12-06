@@ -81,6 +81,18 @@ the same dispatch.json list in one resident interpreter and gives the same answe
 cannot start or answer gives the call a non-blocking hook error and the call runs, and
 `hook-server-heartbeat.py` tells the user which calls went unchecked.
 
+The server can be kept from starting from outside the plugin: `--strict-mcp-config`, or a managed
+`allowedMcpServers` / `deniedMcpServers` policy that does not allow `plugin:bitranox:hooks`. The
+hooks still load, so every PreToolUse call then runs unchecked and the heartbeat check warns at
+the end of the turn. Two answers fail open too: one larger than 8 MiB is sent as an error (Claude
+Code refuses a reply line past 16 MiB, which would block by accident), and one that arrives after
+Claude Code's hook timeout makes Claude Code drop the connection, so the next call starts the
+server again. The server writes one heartbeat per session under
+`<config>/bitranox/hook-server/`; the check deletes files there after 7 days without a write. The
+check imports `hook_server.py` only when it runs, so a server module that cannot be loaded gives
+the guards-off warning, naming the exception type, rather than a crash of the check. A running
+session keeps the server it started with until the session restarts, plugin update or not.
+
 Every event with two or more scripts has exactly one registration:
 [`hook_dispatch.py`](../plugins/bitranox/hooks/hook_dispatch.py) called with `--event=<Event>`,
 which reads that event's ordered script list from

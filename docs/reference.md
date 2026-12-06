@@ -211,6 +211,16 @@ top there, and a level without a pointer block is scaffolded.
   its version until `/reload-plugins`. Details in [installation.md](installation.md).
 - **Windows without Git Bash**: hooks are skipped silently (never an error); skills still work
   when invoked. Details in [installation.md](installation.md).
+- **The PreToolUse guards run in an MCP server**: `/mcp` shows it as `plugin:bitranox:hooks`.
+  When it is not connected, tool calls run unchecked (fail-open) and the heartbeat check says
+  "bitranox guards inactive: ..." once at the end of the turn. `--strict-mcp-config` or a managed
+  `allowedMcpServers` / `deniedMcpServers` policy that does not allow the server keeps it from
+  starting; a running session keeps the server it started with until the session restarts. An
+  answer over 8 MiB comes back as an error (the call runs, the check reports it); an answer that
+  arrives after Claude Code's hook timeout makes Claude Code drop the connection, and the next
+  call starts the server again. Its per-session heartbeat files live under
+  `<config>/bitranox/hook-server/` (`<config>` is `CLAUDE_CONFIG_DIR`, else `~/.claude`) and are
+  deleted after 7 days without a write.
 - **Guards judge the command they see**: a PreToolUse guard evaluates repo state when a command
   is submitted. A compound command that prepares state AND commits in one line is judged on the
   pre-command state - run the preparation as its own command first.

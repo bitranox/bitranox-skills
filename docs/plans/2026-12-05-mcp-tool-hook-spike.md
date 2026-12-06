@@ -438,6 +438,11 @@ Seen along the way:
   are off. A server that cannot start for any other reason (managed MCP policy,
   `--strict-mcp-config`, a missing launcher or Git bash) leaves hook_server.py importable, and
   then the check warns as in (a).
+  Fixed after this run (Task 6): the check imports hook_server only when it runs, and
+  hook_registrations no longer imports it, so a missing or broken hook_server.py now gives
+  `bitranox guards inactive: the hook server module hook_server.py cannot be loaded (<type>)`,
+  once per session (tests/test_hook_server_heartbeat.py, run through hook_dispatch.py; not
+  re-run in a live session).
 - (e) The server answered both cancelled calls after Claude Code had given up on them; Claude Code
   logged `Connection error: Received a response for an unknown message ID` and
   `STDIO connection dropped`, and closed the server. A late answer to a timed-out call therefore

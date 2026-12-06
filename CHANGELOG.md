@@ -43,7 +43,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - hooks/hook-server-heartbeat.py, dispatched on UserPromptSubmit and Stop: reports once per call
   every tool call of the turn the hook server did not check (not connected, connection closed,
   cancelled, no heartbeat answer, or an internal error), in the main and the subagent
-  transcripts.
+  transcripts. When hook_server.py itself is missing or cannot be imported, the check says once
+  per session that the guards are off because the hook server module cannot be loaded, naming
+  the exception type; it imports the server module only when it runs, so a broken one no longer
+  crashes the check.
 - `.mcp.json` and the launchers `hooks/hook-server` (sh) and `hooks/hook-server.cmd` (Windows,
   found by cmd.exe through PATHEXT from the same extensionless command) start the hook server
   once per session. On Windows the .cmd takes Git's bash from `CLAUDE_CODE_GIT_BASH_PATH`, then
@@ -60,11 +63,30 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   than 8 MiB in its reply line: Claude Code refuses the checked tool call for a reply line past
   16 MiB (measured), so an oversized answer would block by accident.
 - `hook_registrations` reads the hook server's `mcp_tool` handler as the dispatch.json list it
-  runs; any other `mcp_tool` handler is reported unreadable. `harness_checks` checks a plugin's
-  `mcp_tool` handlers through its `.mcp.json` (server defined, command and args resolve);
-  `repo-gate` checks that `.mcp.json` is valid JSON; meta-skill-audit credits an `mcp_tool`
-  handler to the files its server starts; compuse-toolbox `hookbench` refuses (exit 2) a
-  scenario that reaches an `mcp_tool` handler instead of timing the command handlers beside it.
+  runs; any other `mcp_tool` handler is reported unreadable. It now defines `TOOL_NAME`, which
+  hook_server imports, so reading hooks.json never needs the server module. `harness_checks`
+  checks a plugin's `mcp_tool` handlers through its `.mcp.json` (server defined, command and args
+  resolve); `repo-gate` checks that `.mcp.json` is valid JSON; meta-skill-audit credits an
+  `mcp_tool` handler to the files its server starts; compuse-toolbox `hookbench` refuses (exit 2)
+  a scenario that reaches an `mcp_tool` handler instead of timing the command handlers beside it.
+
+### Notes
+
+- The hook server shows in `/mcp` as `plugin:bitranox:hooks`. If it is not connected there, the
+  PreToolUse guards are off for that session: tool calls run unchecked, and the heartbeat check
+  says so at the end of the turn.
+- `--strict-mcp-config`, or a managed `allowedMcpServers` / `deniedMcpServers` policy that does
+  not allow the server, keeps it from starting. The plugin's hooks still load, every PreToolUse
+  call runs unchecked, and the warning appears at the end of the turn.
+- After a plugin update a running session keeps the hook server it started with until the
+  session restarts; a new session starts the new one.
+- A hook answer that arrives after Claude Code's hook timeout makes Claude Code drop the
+  connection to the server; the next call starts it again. The shipped registration sets no
+  timeout, so this needs a hook that runs longer than Claude Code's default of 600 s.
+- An answer larger than 8 MiB comes back as an error instead: the call runs unchecked (fail-open)
+  and the heartbeat check reports it.
+- Heartbeat files live under `<config>/bitranox/hook-server/` (`<config>` is `CLAUDE_CONFIG_DIR`,
+  else `~/.claude`) and are deleted after 7 days without a write.
 
 ## [11.40.0]
 

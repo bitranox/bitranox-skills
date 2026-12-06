@@ -99,6 +99,10 @@ The marketplace clone and the plugin cache are machine-global, so one
 - **New sessions** pick up the new version automatically.
 - **A session that is already running** keeps the version it started with until you run
   `/reload-plugins` in it (or restart it). Updating alone does not change a live session.
+- **The hook server** (the MCP server `plugin:bitranox:hooks` that answers the PreToolUse
+  guards) is started once per session. A running session keeps the server it started with until
+  the session restarts; whether `/reload-plugins` restarts it has not been measured, so restart
+  the session after an update that changes the guards.
 
 ## Python 3.14 or newer
 
@@ -140,5 +144,10 @@ set) points at Git Bash. The shim refuses to run under an unexpected shell rathe
 - Ask Claude to "view my memory settings": the knob table it prints (see
   [reference.md](reference.md)) proves the skills and their Python helpers run on your machine.
 - Skills answer as `/bitranox:<skill>` - try `/bitranox:meta-memory-settings`.
+- `/mcp` lists `plugin:bitranox:hooks` as connected. That server runs the PreToolUse guards; when
+  it is missing or failed, tool calls run unchecked and the plugin says so at the end of the
+  turn ("bitranox guards inactive: ..."). Starting Claude Code with `--strict-mcp-config`, or a
+  managed `allowedMcpServers` / `deniedMcpServers` policy that does not allow the server, keeps it
+  from starting.
 
 Next: [setup.md](setup.md) for the first-session decisions.
