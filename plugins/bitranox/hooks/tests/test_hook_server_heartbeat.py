@@ -239,6 +239,61 @@ def test_a_call_that_failed_validation_never_ran_and_is_not_reported(env):
     assert check() is None
 
 
+# The tool_result texts Claude Code 2.1.337 writes for a call that did not run, copied from the
+# CLI binary (grep -a for '"[Tool call ' and '"[Request interrupted by user'), each in full.
+_NOT_RUN_RESULTS = [
+    "[Tool call skipped: the turn ended to deliver the message that follows before this call ran."
+    " Nothing refused it; re-run it if still needed.]",
+    "[Tool call skipped: the turn paused before this call ran. Nothing refused it and it had no"
+    " effects; re-run it if still needed.]",
+    "[Tool call skipped: the turn was stopped before this call ran, by the check whose denial is on"
+    " another call in this batch. Nothing refused this call and it had no effects; re-run it if"
+    " still needed.]",
+    "[Request interrupted by user for tool use]",
+    "[Tool call not run: a message from the user arrived first, so the user was not asked about"
+    " this call. The call had no effects.]",
+    "[Tool call not completed: an approval request expired with no answer, so the action awaiting"
+    " approval did not run. Nobody refused it, so this is not the user's decision; ask again if it"
+    " is still needed.]",
+    "[Tool call not completed: an approval request was still unanswered when the message that"
+    " follows arrived and was closed, so the action awaiting approval did not run. Nobody refused"
+    " it, so this is not the user's decision; ask again if it is still needed.]",
+    "[Tool call not completed: an approval request was still unanswered when the message that"
+    " follows arrived, so the action awaiting approval has not run. Nobody refused it. The request"
+    " is still open; a newer approval request in this conversation would replace it.]",
+    "[Tool call not completed: a safety check did not clear the action awaiting approval and left"
+    " the decision to a person. The approval request was closed with no answer, so the action did"
+    " not run.]",
+]
+
+
+@pytest.mark.parametrize("result", _NOT_RUN_RESULTS, ids=range(len(_NOT_RUN_RESULTS)))
+def test_a_call_claude_code_records_as_not_run_is_not_reported(env, result):
+    config, t, check = env
+    t.prompt()
+    t.call("Bash", result=result)
+    t.call("Bash", result=[{"type": "text", "text": result}])  # the list form of a tool_result
+    t.text()
+    _beat(config, [])
+    assert check() is None
+
+
+@pytest.mark.parametrize("result", [
+    "[Tool call did not complete: the turn was ended to deliver the message that follows. Nothing"
+    " refused it; re-run it if still needed.]",
+    "[Tool call interrupted: the session ended before this call's result was recorded, so its"
+    " outcome is unknown. Check whether it took effect before relying on it or running it again.]",
+    "output\n[Tool call skipped: quoted later in a result that ran]",
+], ids=["did-not-complete", "interrupted-unknown", "not-at-start"])
+def test_a_call_that_may_have_run_is_still_reported(env, result):
+    config, t, check = env
+    t.prompt()
+    t.call("Bash", result=result)
+    t.text()
+    _beat(config, [])
+    _assert_warns(check(), 1)
+
+
 def test_no_matched_call_since_the_last_prompt_is_silent(env):
     config, t, check = env
     t.prompt("first")
@@ -249,6 +304,62 @@ def test_no_matched_call_since_the_last_prompt_is_silent(env):
     t.text()
     _beat(config, [], status=hook_server.HeartbeatStatus.ERROR)
     assert check() is None
+
+
+# --- a heartbeat directory that cannot be written ------------------------------------------------
+
+
+def _unwritable_state_dir(config):
+    """The heartbeat directory made unwritable for every user, root included: a FILE in its place."""
+    path = H.state_dir(config)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("not a directory\n", encoding="utf-8")
+    return path
+
+
+def _check_with_fallback(transcript, config, fallback, session=SESSION, event_name="UserPromptSubmit"):
+    event = {"hook_event_name": event_name, "session_id": session, "transcript_path": str(transcript.path)}
+    return H.check(event, hooks_json=_hooks_json(fallback.parent), config=config, now=time.time(),
+                   fallback=fallback)
+
+
+def test_an_unwritable_heartbeat_dir_is_named_once_per_session_instead_of_a_did_not_check_warning(env, tmp_path):
+    config, t, _check = env
+    state = _unwritable_state_dir(config)
+    fallback = tmp_path / "fallback"
+    t.prompt()
+    t.call("Bash", result="[bitranox: block-unbounded-find.py] UNBOUNDED FIND")  # a deny: no hook_success
+    t.text()
+    message = _check_with_fallback(t, config, fallback, event_name="Stop")
+    assert message is not None and message.startswith("bitranox guards state unknown:"), message
+    assert str(state) in message and "cannot be written" in message, message
+    assert "did not check" not in message, message
+    assert message.isascii()
+    assert _check_with_fallback(t, config, fallback) is None  # the next prompt reads the same turn
+    t.prompt("next")
+    t.call("Bash", result="denied again")
+    t.text()
+    assert _check_with_fallback(t, config, fallback) is None  # a later turn of the same session
+    other = Transcript(tmp_path / "project" / "sess-2.jsonl", first_id=100)
+    other.prompt()
+    other.call("Bash", result="denied")
+    other.text()
+    assert "cannot be written" in (_check_with_fallback(other, config, fallback, session="sess-2") or "")
+
+
+def test_an_unwritable_heartbeat_dir_still_reports_a_failure_record_once(env, tmp_path):
+    config, t, _check = env
+    _unwritable_state_dir(config)
+    fallback = tmp_path / "fallback"
+    t.prompt()
+    tid = t.call("Bash")
+    t.hook("hook_non_blocking_error", tid, stderr="MCP server '%s' not connected" % SERVER, stdout="",
+           exitCode=1)
+    t.text()
+    message = _check_with_fallback(t, config, fallback, event_name="Stop")
+    _assert_warns(message, 1)
+    assert "cannot be written" in message, message
+    assert _check_with_fallback(t, config, fallback) is None
 
 
 # --- where the turn starts ----------------------------------------------------------------------

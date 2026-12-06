@@ -49,7 +49,11 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   is reported from its newest 16 MiB rather than not at all. When hook_server.py itself is
   missing or cannot be imported, the check says once per session that the guards are off because
   the hook server module cannot be loaded, naming the exception type; it imports the server module
-  only when it runs, so a broken one no longer crashes the check.
+  only when it runs, so a broken one no longer crashes the check. A call whose result Claude Code
+  records as not run (`[Tool call skipped: ...`, `[Request interrupted by user for tool use]`,
+  `[Tool call not run: ...`, `[Tool call not completed: ...`) is not reported. When the heartbeat
+  directory cannot be written (read-only, full), the check says so once per session, naming the
+  directory, instead of reporting the calls the server did check as unchecked on every prompt.
 - `.mcp.json` and the launchers `hooks/hook-server` (sh) and `hooks/hook-server.cmd` (Windows,
   found by cmd.exe through PATHEXT from the same extensionless command) start the hook server
   once per session. On Windows the .cmd takes Git's bash from `CLAUDE_CODE_GIT_BASH_PATH`, then

@@ -42,6 +42,18 @@ Decisions:
 - A call whose tool_result starts `<tool_use_error>` never ran (a validation failure fires no
   PreToolUse hook at all), so it is never reported. Pinned by
   ::test_a_call_that_failed_validation_never_ran_and_is_not_reported.
+- So is a call whose tool_result starts with one of the other texts Claude Code 2.1.337 writes for
+  a call that did not run (read from the CLI binary, _NOT_RUN_PREFIXES): `[Tool call skipped: `
+  (three texts: the turn ended to deliver a message, the turn paused, another call's denial
+  stopped the batch), `[Request interrupted by user for tool use]`, `[Tool call not run: ` and
+  `[Tool call not completed: ` (four texts, an approval request left unanswered; each says the
+  action did not run). Reporting them warned "did not check" for calls that never ran. Excluding
+  one loses nothing: when PreToolUse did fire for it, the server's answer is in answered_ids or a
+  failure attachment names it (failure attachments are counted whatever the result says), and
+  when it did not fire, nothing ran. Texts that leave open whether the call ran (`[Tool call did
+  not complete: `, `[Tool call interrupted: `) stay counted. Pinned by
+  ::test_a_call_claude_code_records_as_not_run_is_not_reported (one case per text, string and
+  list form) and ::test_a_call_that_may_have_run_is_still_reported.
 - Status error is reported only for a turn that ran a matched call, and once per heartbeat write
   (keyed by its at_epoch): the status is the server's last outcome, not this turn's. Pinned by
   ::test_a_heartbeat_with_status_error_warns, ::test_no_matched_call_since_the_last_prompt_is_silent
@@ -83,6 +95,22 @@ Decisions:
   next prompt after a Stop that warned stays silent. Pinned by
   ::test_a_call_the_stop_check_reported_is_not_reported_again_on_the_next_prompt and
   ::test_the_reported_record_is_bounded_and_keeps_the_newest_keys.
+- When the heartbeat directory cannot be written (read-only, full, or a file in its place), the
+  server can record no answer there, so a call it denied (a deny leaves no `hook_success` record)
+  looked unchecked and was warned about on every prompt, since reported.json could not be written
+  either. The check learns this when its own reported.json write fails, on a turn that has
+  something to report: it then reports only the calls a failure record names (they need no
+  heartbeat) and says once per session "bitranox guards state unknown: the directory <dir> cannot
+  be written (<type>) ...", instead of "did not check". Its records then go to a per-user
+  fallback directory in the temp dir (fallback_dir): the reported keys as
+  `<session>.reported.json` and the once-per-session marker `<session>.unwritable`. The silent
+  path reads no fallback file. Pinned by
+  ::test_an_unwritable_heartbeat_dir_is_named_once_per_session_instead_of_a_did_not_check_warning
+  and ::test_an_unwritable_heartbeat_dir_still_reports_a_failure_record_once.
+- Rejected for that case: the server recording its write failure for the check to read (it would
+  need a second writable place shared by two processes; the check's own failed write is the same
+  evidence, measured where the warning is decided), and an os.access test (it says writable for a
+  full disk).
 - A hook never wedges a turn: every read failure (missing, unreadable or odd transcript, hooks.json,
   heartbeat) answers silence, and main() exits 0. Pinned by ::test_an_unreadable_transcript_is_silent
   and ::test_main_is_silent_on_input_it_cannot_read.
@@ -124,10 +152,12 @@ Decisions:
 
 from __future__ import annotations
 
+import contextlib
 import enum
 import json
 import os
 import sys
+import tempfile
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -145,7 +175,7 @@ if TYPE_CHECKING:
     import hook_server  # imported by _import_hook_server at run time (see Decisions)
 
 __all__ = ["HOOKS_JSON", "MAX_REPORTED", "PRUNE_AFTER_SECONDS", "READ_BLOCK", "SUBAGENT_BYTE_CAP",
-           "TRANSCRIPT_BYTE_CAP", "Reported", "check", "main", "prune", "state_dir"]
+           "TRANSCRIPT_BYTE_CAP", "Reported", "check", "fallback_dir", "main", "prune", "state_dir"]
 
 READ_BLOCK: Final = 1024 * 1024
 TRANSCRIPT_BYTE_CAP: Final = 16 * 1024 * 1024
@@ -155,8 +185,18 @@ MAX_REPORTED: Final = 1000
 REPORTED_VERSION: Final = 1
 _REPORTED_SUFFIX: Final = ".reported.json"
 _UNLOADABLE_SUFFIX: Final = ".unloadable"
+_UNWRITABLE_SUFFIX: Final = ".unwritable"
 _CONNECTION_CLOSED: Final = "Connection closed"
 _TOOL_USE_ERROR: Final = "<tool_use_error>"
+# The starts of the tool_result texts Claude Code 2.1.337 writes for a call that did not run
+# (read from the CLI binary; the full texts are in the tests). See Decisions.
+_NOT_RUN_PREFIXES: Final = (
+    _TOOL_USE_ERROR,
+    "[Tool call skipped: ",
+    "[Request interrupted by user for tool use]",
+    "[Tool call not run: ",
+    "[Tool call not completed: ",
+)
 _PRE_TOOL_USE: Final = "PreToolUse"
 
 
@@ -233,7 +273,7 @@ class _Turn:
     """What the records of one turn show; filled while reading backwards."""
 
     calls: dict[str, str] = field(default_factory=dict)  # matched tool_use id -> tool name
-    not_run: set[str] = field(default_factory=set)  # ids whose result is a tool_use_error
+    not_run: set[str] = field(default_factory=set)  # ids whose result says the call did not run
     answered: set[str] = field(default_factory=set)  # ids a hook_success for the server names
     failed: dict[str, str] = field(default_factory=dict)  # ids a failure record names -> tool name
 
@@ -370,7 +410,7 @@ def _note(record: dict[str, object], server: _Server, turn: _Turn) -> None:
                 turn.calls[tid] = name
         elif kind == "user" and block.get("type") == "tool_result":
             tid = block.get("tool_use_id")
-            if isinstance(tid, str) and _result_text(block).lstrip().startswith(_TOOL_USE_ERROR):
+            if isinstance(tid, str) and _result_text(block).lstrip().startswith(_NOT_RUN_PREFIXES):
                 turn.not_run.add(tid)
 
 
@@ -465,6 +505,10 @@ class _Finding:
         return _Finding({tid: name for tid, name in self.calls.items() if tid not in done},
                         self.status_error if self.status_error not in done else None)
 
+    def only_failed(self, turn: _Turn) -> _Finding:
+        """The calls a failure record names; what needs no heartbeat to judge."""
+        return _Finding({tid: name for tid, name in self.calls.items() if tid in turn.failed}, None)
+
 
 def _heartbeat(session_id: str, config: Path) -> hook_server.Heartbeat | None:
     path = hook_server.heartbeat_path(session_id, config)
@@ -500,6 +544,12 @@ def _message(finding: _Finding, server: _Server) -> str:
             f"claude --debug, its errors are in the debug log as 'MCP server \"{names}\" Server stderr'.")
 
 
+def _unwritable_text(directory: Path, error: OSError) -> str:
+    return (f"the directory {directory} cannot be written ({type(error).__name__}), so the hook server "
+            "cannot record which tool calls it checked and this check cannot tell checked calls from "
+            "unchecked ones. Make that directory writable or free disk space; the guards themselves still run.")
+
+
 def _reported_path(session_id: str, config: Path) -> Path | None:
     beat = hook_server.heartbeat_path(session_id, config)
     return None if beat is None else beat.with_name(session_id + _REPORTED_SUFFIX)
@@ -510,6 +560,36 @@ def _read_reported(path: Path) -> Reported:
         return Reported.parse(path.read_text(encoding="utf-8")) or Reported(())
     except (OSError, UnicodeDecodeError):
         return Reported(())
+
+
+def fallback_dir() -> Path:
+    """Where the check keeps its own records when the heartbeat directory cannot be written.
+
+    Per user: the temp dir is shared on Linux and macOS, and another user's directory of the same
+    name would refuse every write.
+    """
+    user = str(os.getuid()) if hasattr(os, "getuid") else "user"
+    return Path(tempfile.gettempdir()) / f"bitranox-hook-server-{user}"
+
+
+def _session_key(session_id: str) -> str:
+    """A file name for ``session_id`` that needs no plain-name rule (that rule lives in hook_server)."""
+    import hashlib  # noqa: PLC0415 - only this failure branch needs it; at module top it cost ~1.5 ms per prompt
+
+    return hashlib.sha256(session_id.encode("utf-8", "surrogatepass")).hexdigest()[:32]
+
+
+def _create_marker(marker: Path, text: str) -> bool:
+    """Create ``marker`` exclusively; False when it already existed (the message was shown before)."""
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        with marker.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    except FileExistsError:
+        return False
+    except OSError:
+        pass  # the message still shows; it may show again next time
+    return True
 
 
 def state_dir(config: Path) -> Path:
@@ -565,18 +645,9 @@ def _unloadable(error: Exception, session_id: str, config: Path, hooks_json: Pat
     server = _load_server(hooks_json)
     if server is None or not session_id:
         return None
-    import hashlib  # noqa: PLC0415 - only this failure branch needs it; at module top it cost ~1.5 ms per prompt
-
-    digest = hashlib.sha256(session_id.encode("utf-8", "surrogatepass")).hexdigest()[:32]
-    marker = state_dir(config) / (digest + _UNLOADABLE_SUFFIX)
-    try:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        with marker.open("x", encoding="utf-8", newline="\n") as handle:
-            handle.write(type(error).__name__ + "\n")
-    except FileExistsError:
+    marker = state_dir(config) / (_session_key(session_id) + _UNLOADABLE_SUFFIX)
+    if not _create_marker(marker, type(error).__name__ + "\n"):
         return None
-    except OSError:
-        pass  # the warning still shows; it may show again next time
     joined = ", ".join(sorted(server.names))
     return (f"bitranox guards inactive: the hook server module hook_server.py cannot be loaded "
             f"({type(error).__name__}), so the hook server {joined} cannot start and tool calls run "
@@ -593,7 +664,7 @@ def _load_server(hooks_json: Path) -> _Server | None:
 
 
 def check(event: object, *, hooks_json: Path = HOOKS_JSON, config: Path | None = None,
-          now: float | None = None) -> str | None:
+          now: float | None = None, fallback: Path | None = None) -> str | None:
     """The systemMessage for the calls of this turn the hook server did not check, or None.
 
     ``event`` is the hook's stdin event (UserPromptSubmit or Stop). A call reported here is recorded
@@ -617,11 +688,33 @@ def check(event: object, *, hooks_json: Path = HOOKS_JSON, config: Path | None =
     fresh = _finding(turn, _heartbeat(session_id, config)).without(reported)
     if not fresh.keys():
         return None
+    # Only a turn with something to report reads the spare record (see Decisions): the silent path
+    # stays as cheap as before.
+    spare = (fallback or fallback_dir()) / (session_id + _REPORTED_SUFFIX)  # a plain name: reported_path is set
+    reported = reported.adding(list(_read_reported(spare).keys))
+    fresh = fresh.without(reported)
+    if not fresh.keys():
+        return None
     try:
         hook_server.write_atomically(reported_path, reported.adding(fresh.keys()).to_json())
-    except OSError:
-        pass  # the warning still shows; it may show again next time
+    except OSError as exc:
+        return _unwritable(fresh.only_failed(turn), server, exc, reported_path.parent, spare,
+                           reported.adding(fresh.keys()))
     return _message(fresh, server)
+
+
+def _unwritable(failed: _Finding, server: _Server, error: OSError, directory: Path, spare: Path,
+                reported: Reported) -> str | None:
+    """The message when the heartbeat directory cannot be written (see Decisions)."""
+    prune(spare.parent, time.time())
+    with contextlib.suppress(OSError):
+        hook_server.write_atomically(spare, reported.to_json())
+    marker = spare.with_name(spare.name.removesuffix(_REPORTED_SUFFIX) + _UNWRITABLE_SUFFIX)
+    notice = _create_marker(marker, type(error).__name__ + "\n")
+    text = _unwritable_text(directory, error)
+    if failed.calls:
+        return _message(failed, server) + (" Also, " + text if notice else "")
+    return "bitranox guards state unknown: " + text if notice else None
 
 
 def main(*, stdin: BinaryIO | None = None, stdout: TextIO | None = None, hooks_json: Path = HOOKS_JSON) -> int:
