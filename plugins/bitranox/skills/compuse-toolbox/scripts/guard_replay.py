@@ -689,7 +689,9 @@ def _corpus_files(base: Path, skipped: list):
     def unreadable(exc: OSError) -> None:
         skipped.append("%s: %s" % (exc.filename, exc.strerror or exc))
 
-    for dirpath, _dirs, names in os.walk(base, onerror=unreadable):
+    for dirpath, dirs, names in os.walk(base, onerror=unreadable):
+        # a junction is a directory to os.walk on Windows (os.path.islink is False): never enter one
+        dirs[:] = [d for d in dirs if not os.path.isjunction(os.path.join(dirpath, d))]
         found.extend(Path(dirpath) / n for n in names if fnmatch.fnmatch(n, "*.jsonl"))
     return sorted(found)
 

@@ -19,6 +19,8 @@ Exit codes:
      it and run again (stderr says which)
 """
 import glob
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -105,6 +107,45 @@ def _tolerate_unencodable_output():
                 pass
 
 
+_SEPS = re.compile("[" + re.escape(os.sep + (os.altsep or "")) + "]")
+
+
+def _glob_no_junction(pattern):
+    """What glob.glob(pattern, recursive=True) returns, without descending into a Windows junction.
+
+    glob's ** and os.walk both enter a junction (os.path.islink is False for one), so a junction
+    pointing at an ancestor repeats the tree without end. A pattern without ** never recurses and
+    goes to glob.glob as it is. Otherwise the tree below the pattern's literal leading directories
+    is walked - following symlinked directories, as glob's ** does, but never a junction - and
+    each path, spelled the way glob joins it, is kept when glob.translate's regex for the pattern
+    matches it; that regex carries glob's rules for hidden names and for ** spanning zero or more
+    directories. A pattern ending in a separator matches directories only, written with a trailing
+    separator, as glob writes them. Unordered, like glob.glob."""
+    if "**" not in pattern:
+        return glob.glob(pattern)
+    drive, rest = os.path.splitdrive(pattern)
+    literal = []
+    for part in _SEPS.split(rest)[:-1]:
+        if glob.has_magic(part):
+            break
+        literal.append(part)
+    top = drive + (os.sep if literal == [""] else os.sep.join(literal))
+    regex = re.compile(glob.translate(pattern, recursive=True, include_hidden=False))
+    found = [os.path.join(top, "")] if top and regex.match(os.path.join(top, "")) else []
+    walk_root = top or os.curdir
+    trail = ("",) if _SEPS.fullmatch(pattern[-1]) else ()
+    for dirpath, dirnames, filenames in os.walk(walk_root, followlinks=True):
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+        rel = os.path.relpath(dirpath, walk_root)
+        base = top if rel == os.curdir else os.path.join(top, rel) if top else rel
+        for names, suffix in ((dirnames, trail), (() if trail else filenames, ())):
+            for name in names:
+                candidate = os.path.join(base, name, *suffix) if base else os.path.join(name, *suffix)
+                if regex.match(candidate):
+                    found.append(candidate)
+    return found
+
+
 def main(argv, *, run_test=_run_test):
     """CLI entry; `run_test(test_file) -> (rc, output)` is the seam tests inject past npm."""
     _tolerate_unencodable_output()
@@ -115,7 +156,7 @@ def main(argv, *, run_test=_run_test):
 
     pollution = Path(argv[1])
     pattern = argv[2]
-    test_files = sorted(glob.glob(pattern, recursive=True))
+    test_files = sorted(_glob_no_junction(pattern))
 
     print("Searching for the test that creates: %s" % pollution)
     print("Test glob: %s" % pattern)

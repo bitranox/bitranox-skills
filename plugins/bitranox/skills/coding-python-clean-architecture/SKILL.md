@@ -1,6 +1,6 @@
 ---
 name: coding-python-clean-architecture
-description: Use when structuring Python 3.10+ projects with layered ports-and-adapters architecture, reviewing layer dependency violations, scaffolding domain-driven designs, deciding where code belongs across domain, application, adapter, and composition layers, or setting up ports, UoW, outbox, and idempotency patterns
+description: Use when structuring Python 3.12+ projects with layered ports-and-adapters architecture, reviewing layer dependency violations, scaffolding domain-driven designs, deciding where code belongs across domain, application, adapter, and composition layers, or setting up ports, UoW, outbox, and idempotency patterns
 ---
 
 # Layered Architecture for Python
@@ -11,7 +11,7 @@ Framework-agnostic, typed Python architecture optimized for **change**, **testab
 
 **Primary goal:** Keep the cost of change low over the lifetime of the system. Business logic should be easy to understand, test, and evolve independently of infrastructure choices.
 
-**Target:** Python >=3.10 | Typed | Pure domain | Framework-agnostic core | No compatibility shims
+**Target:** Python >=3.12 | Typed | Pure domain | Framework-agnostic core | No compatibility shims
 
 ## When to Use
 

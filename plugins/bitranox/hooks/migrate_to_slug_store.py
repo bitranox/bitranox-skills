@@ -67,8 +67,11 @@ def find_pointer_files(root, unreadable=None):
             if os.path.basename(dirpath) in (sig.MEMORY_DIRNAME, sig.CURATED_DIRNAME):
                 dirnames[:] = []
                 continue
+            # A junction is a directory to os.walk on Windows: never enter one (one pointing at
+            # an ancestor repeats the tree).
             dirnames[:] = [d for d in dirnames
-                           if not _is_pruned(d) and Path(dirpath, d).resolve() != audit_root]
+                           if not _is_pruned(d) and not os.path.isjunction(os.path.join(dirpath, d))
+                           and Path(dirpath, d).resolve() != audit_root]
             if "CLAUDE.local.md" not in filenames:
                 continue
             p = Path(dirpath) / "CLAUDE.local.md"

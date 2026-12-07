@@ -330,6 +330,23 @@ def test_corpus_from_dir_walks_the_directory_when_git_cannot_run(tmp_path, monke
     assert "first text" in text and "second text" in text
 
 
+def test_the_no_git_walk_lists_exactly_the_files_rglob_lists(tmp_path):
+    # The walk replaced rglob("*") + is_file() so it can decline a Windows junction; Linux has
+    # none, so here the file set must be rglob's: nested, hidden, a symlinked file in, a symlinked
+    # dir's contents and every directory out.
+    for rel in ("SKILL.md", ".hidden.md", "references/a.md", "references/deep/b.txt", ".d/c.md"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x\n", encoding="utf-8")
+    try:
+        (tmp_path / "link_dir").symlink_to(tmp_path / "references", target_is_directory=True)
+        (tmp_path / "link.md").symlink_to(tmp_path / "SKILL.md")
+    except OSError:
+        pass        # no symlink right (Windows without developer mode): the rest still pins
+    expected = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file())
+    assert len(expected) >= 5
+    assert sorted(SD._files_below(tmp_path)) == expected
+
+
 def test_the_brief_lists_rejected_and_removed_in_full_and_counts_the_rest():
     entries = [_rejected(why="reason %d " % i + "x" * 300) for i in range(30)]
     brief = SD.render_brief(_factory(*entries), skill="devops-bmk", budget_chars=2000)

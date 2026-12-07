@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # ///
 """A restore journal for mutation_arm: the originals of every mutated source, kept ON DISK.
 
@@ -30,7 +30,7 @@ The journals live under `MUTATION_ARM_STATE_DIR` when set (tests, a sandbox), el
 `$XDG_STATE_HOME/mutation_arm` (`~/.local/state/mutation_arm`), or `%LOCALAPPDATA%\\mutation_arm`
 on Windows: per user, outside every work tree, so no `git add` can stage a copy.
 
-Standard library only, and loadable on 3.10: a sibling of a script that runs under a project's
+Standard library only, and loadable on 3.12: a sibling of a script that runs under a project's
 own interpreter. Imported by bare name, which works because running a script puts its own
 directory first on sys.path, and the tests' conftest puts scripts/ there too.
 """

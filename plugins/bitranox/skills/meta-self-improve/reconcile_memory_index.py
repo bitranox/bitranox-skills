@@ -886,10 +886,11 @@ def find_decoy_anchors(anchor: _StrPath, unreadable: list[str] | None = None) ->
         for d in dirs:
             if d == us.STORE_DIRNAME and rootp.resolve() != top:
                 found.append(str(rootp / d))
-        # never descend into a store, a backup/variant dir (`<store>-*`), a vendored dir, or the
-        # dream's own backup root
+        # never descend into a store, a backup/variant dir (`<store>-*`), a vendored dir, the
+        # dream's own backup root, or a Windows junction (os.walk enters one: islink is False)
         dirs[:] = [d for d in dirs
-                   if not us.is_non_level_dirname(d) and (rootp / d).resolve() != audit_root]
+                   if not us.is_non_level_dirname(d) and not os.path.isjunction(rootp / d)
+                   and (rootp / d).resolve() != audit_root]
     return sorted(found)
 
 

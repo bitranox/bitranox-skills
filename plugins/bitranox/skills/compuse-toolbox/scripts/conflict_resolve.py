@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # dependencies = []
 # ///
 """Resolve the git merge-conflict hunks of ONE file, hunk by hunk, by rule - or refuse.
@@ -146,8 +146,8 @@ class Hunk:
 class RuleKind(str, Enum):
     """What a hunk resolves to: one side, both sides in an order, or a replacement file.
 
-    `str, Enum` rather than StrEnum because this jig runs on Python 3.10, where the f-string of a
-    member already differs from 3.11+: anything that builds text takes `.value`.
+    A `str, Enum`: the f-string of a member is `RuleKind.NAME`, not its value, so anything that
+    builds text takes `.value`.
     """
 
     OURS = "ours"

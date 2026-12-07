@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # dependencies = []
 # ///
 """Time what a Claude Code plugin's hooks cost per event, one plugin root against another.
@@ -63,6 +63,7 @@ Decisions:
 from __future__ import annotations
 
 import concurrent.futures as cf
+import fnmatch
 import json
 import os
 import re
@@ -72,7 +73,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -223,6 +224,18 @@ def path_without_venv(path: str, venv: str, sep: str = os.pathsep) -> str:
     return sep.join(keep)
 
 
+def _rglob_no_junction(root: Path, pattern: str) -> Iterator[Path]:
+    """What `root.rglob(pattern)` yields - every file AND directory below `root` whose NAME matches
+    `pattern`, unordered - without descending into a Windows junction. rglob and os.walk both
+    enter a junction (os.path.islink is False for one), so a junction pointing at an ancestor
+    repeats the tree without end; a symlinked directory is listed and not entered, as rglob does.
+    fnmatch.fnmatch applies the platform's case rule, as rglob does."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        yield from (Path(dirpath, n) for n in (*dirnames, *filenames)
+                    if fnmatch.fnmatch(n, pattern))
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+
+
 @dataclass(frozen=True)
 class Sandbox:
     """One throwaway home for a whole run; see the module docstring for why it exists."""
@@ -287,7 +300,8 @@ class Sandbox:
         if grace > 0:
             time.sleep(grace)
         if self.path.exists():
-            found = sorted(str(q.relative_to(self.path)) for q in self.path.rglob("*"))[:10]
+            found = sorted(str(q.relative_to(self.path))
+                           for q in _rglob_no_junction(self.path, "*"))[:10]
             return ("something re-created the sandbox %s after it was deleted - a started process "
                     "is still running: %s" % (self.path, ", ".join(found) or "(empty dir)"))
         return None

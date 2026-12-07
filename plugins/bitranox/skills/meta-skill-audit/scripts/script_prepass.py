@@ -30,8 +30,10 @@ Pure standard library.
 import argparse
 import ast
 import doctest
+import fnmatch
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -217,6 +219,18 @@ def fenced_python_syntax(paths):
     return out
 
 
+def _rglob_no_junction(root, pattern):
+    """What `root.rglob(pattern)` yields - every file AND directory below `root` whose NAME matches
+    `pattern`, unordered - without descending into a Windows junction. rglob and os.walk both
+    enter a junction (os.path.islink is False for one), so a junction pointing at an ancestor
+    repeats the tree without end; a symlinked directory is listed and not entered, as rglob does.
+    fnmatch.fnmatch applies the platform's case rule, as rglob does."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        yield from (Path(dirpath, n) for n in (*dirnames, *filenames)
+                    if fnmatch.fnmatch(n, pattern))
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+
+
 def markdown_targets(room):
     """[(rel, path)] for every Markdown file shipped under the room's skills/, minus the
     directories a skill does not ship to readers (its .skillwriter ledger, caches)."""
@@ -224,7 +238,8 @@ def markdown_targets(room):
     if not skills.is_dir():
         return []
     skip = {".skillwriter", ".pytest_cache", ".git", "node_modules", "__pycache__"}
-    return [(path.relative_to(room).as_posix(), path) for path in sorted(skills.rglob("*.md"))
+    return [(path.relative_to(room).as_posix(), path)
+            for path in sorted(_rglob_no_junction(skills, "*.md"))
             if not skip.intersection(path.relative_to(skills).parts)]
 
 
@@ -649,7 +664,7 @@ def per_file_test_module(paths, test_roots=()):
     corpus, files, loaded = [], set(), set()
     for root in test_roots:
         for pattern in ("test_*.py", "conftest.py"):
-            for path in Path(root).rglob(pattern):
+            for path in _rglob_no_junction(Path(root), pattern):
                 files.add(path.name)
                 text = _source(path)
                 corpus.append(text)
@@ -866,8 +881,8 @@ def run_prepass(room, targets, ci_min=CI_MIN, vendored=(), run=_run, unmeasured=
     py = [(rel, room / rel) for rel, _k in targets if rel.endswith(".py")]
     js = [(rel, room / rel) for rel, _k in targets if rel.endswith(".js")]
     hooks = frozenset(rel for rel, kind in targets if kind in ("hook", "hook-lib"))
-    siblings = [p.stem for p in room.rglob("*.py")]
-    test_roots = [d for d in room.rglob("tests") if d.is_dir()]
+    siblings = [p.stem for p in _rglob_no_junction(room, "*.py")]
+    test_roots = [d for d in _rglob_no_junction(room, "tests") if d.is_dir()]
     vendored_py = [(rel, room / rel) for rel, _k in vendored if rel.endswith(".py")]
     per_file = _per_file_hits(py, hooks, _sibling_names(siblings), ci_min)
     per_file["syntax_errors"].extend(syntax_errors(vendored_py))

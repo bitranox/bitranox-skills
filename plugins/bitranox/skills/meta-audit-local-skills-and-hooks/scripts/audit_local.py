@@ -34,8 +34,10 @@ Error (2) is anything that leaves the answer about a tree that was not read: a -
 """
 
 import argparse
+import fnmatch
 import io
 import json
+import os
 import re
 import sys
 import tomllib
@@ -150,12 +152,24 @@ SYNCED_REASON = ("claude.ai account skill sync (externally owned): report only -
 _PEP723_RX = re.compile(r"(?m)^# /// script\s*$\s(?P<body>(^#(| .*)$\s)+)^# ///\s*$")
 
 
+def _rglob_no_junction(root, pattern):
+    """What `root.rglob(pattern)` yields - every file AND directory below `root` whose NAME matches
+    `pattern`, unordered - without descending into a Windows junction. rglob and os.walk both
+    enter a junction (os.path.islink is False for one), so a junction pointing at an ancestor
+    repeats the tree without end; a symlinked directory is listed and not entered, as rglob does.
+    fnmatch.fnmatch applies the platform's case rule, as rglob does."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        yield from (Path(dirpath, n) for n in (*dirnames, *filenames)
+                    if fnmatch.fnmatch(n, pattern))
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+
+
 def pep723_dependencies(skill):
     """The sorted union of the `dependencies` every PEP 723 script in `skill` declares (tests/
     excluded), or [] when none does. A block that is not valid TOML declares nothing: this feeds a
     retry, and guessing at a broken block would only change which error the retry reports."""
     deps = set()
-    for script in sorted(Path(skill).rglob("*.py")):
+    for script in sorted(_rglob_no_junction(Path(skill), "*.py")):
         if "tests" in script.relative_to(skill).parts or "__pycache__" in script.parts:
             continue
         try:

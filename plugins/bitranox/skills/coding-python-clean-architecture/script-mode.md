@@ -25,7 +25,7 @@ Use when a one-file script needs dependencies. Keep core boundaries: only adapte
 ```python
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # dependencies = ["requests", "rich>=13"]
 # ///
 
@@ -170,4 +170,4 @@ if __name__ == "__main__":
 - [ ] Timeout/cancellation handled; `trace_id` threaded
 - [ ] No heavy work at import; all side effects in `main`
 - [ ] Stdlib-only by default; if deps used, PEP 723 block present and deps confined to adapters
-- [ ] Python >=3.10 compatible
+- [ ] Python >=3.12 compatible

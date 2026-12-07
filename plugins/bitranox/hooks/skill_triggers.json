@@ -164,7 +164,7 @@
  "coding-python-clean-architecture": [
   "structuring",
   "python",
-  "3.10+",
+  "3.12+",
   "projects",
   "layered",
   "ports-and-adapters",

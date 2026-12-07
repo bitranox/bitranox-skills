@@ -357,7 +357,10 @@ def directory_size(path: Path) -> tuple[int, bool]:
     """
     total = 0
     errors: list[OSError] = []
-    for root, _dirs, files in os.walk(path, onerror=errors.append):
+    for root, dirs, files in os.walk(path, onerror=errors.append):
+        # os.walk enters a Windows junction (os.path.islink is False for one), which would count
+        # its target's bytes as this tree's: never enter one, as no symlink is followed either
+        dirs[:] = [d for d in dirs if not os.path.isjunction(os.path.join(root, d))]
         for name in files:
             try:
                 total += (Path(root) / name).lstat().st_size

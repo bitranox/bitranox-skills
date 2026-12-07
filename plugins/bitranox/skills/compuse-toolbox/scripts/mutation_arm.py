@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # ///
 """Break the code on purpose, run ONE test arm, and report whether the arm noticed - then restore.
 
@@ -185,8 +185,8 @@ from _cli_envelope import (EXIT_ERROR, EXIT_NO, EXIT_YES, EnvelopeArgumentParser
 class Verdict(str, Enum):
     """What one arm earned. The values are the strings the JSON report and the text output carry.
 
-    A `str, Enum` and not StrEnum: this jig declares a 3.10 floor. Its f-string form differs
-    between 3.10 and 3.11+, so text output takes `.value` (or a str method such as `.upper()`).
+    A `str, Enum`: the f-string of a member is `Verdict.NAME`, not its value, so text output
+    takes `.value` (or a str method such as `.upper()`).
     """
 
     KILLED = "killed"

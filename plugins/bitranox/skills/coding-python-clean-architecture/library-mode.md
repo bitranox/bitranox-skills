@@ -1,7 +1,7 @@
 # Library Development  -  SDK / Package / Plugin (Pure Python)
 
 Applies when the output is a **reusable library** (imported by other apps), not just an application.
-Inherits all Non-Negotiables from `SKILL.md`. Ports follow `port-contracts.md`. Architecture review via `review-checklists.md`. Target Python >=3.10.
+Inherits all Non-Negotiables from `SKILL.md`. Ports follow `port-contracts.md`. Architecture review via `review-checklists.md`. Target Python >=3.12.
 
 ---
 
@@ -112,7 +112,7 @@ build-backend = "hatchling.build"
 [project]
 name = "<pkg>"
 dynamic = ["version"]
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 description = "Layered, ports-and-adapters library for <domain>"
 readme = "README.md"
 license = { text = "MIT" }

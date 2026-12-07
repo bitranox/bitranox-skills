@@ -14,6 +14,7 @@ marketplace CLAUDE.md exists to prevent. So selection asks who OWNS a dir, not w
 """
 
 import difflib
+import fnmatch
 import json
 import os
 import re
@@ -68,6 +69,41 @@ PRUNE_DIRS = frozenset({
     ".git", ".hg", ".svn", "node_modules", ".venv", "venv", ".venv-win", "__pycache__",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", "site-packages", ".cache",
 })
+
+
+# Every walk here declines a Windows junction: os.walk, Path.rglob and an is_dir()-driven scandir
+# all enter one (it is a directory to them, even with followlinks=False), and a junction pointing
+# at an ancestor makes the walk repeat the tree or never end. os.path.isjunction and
+# DirEntry.is_junction answer False off Windows without a system call.
+
+
+def _listing(directory: str) -> list[os.DirEntry[str]]:
+    try:
+        with os.scandir(directory) as entries:
+            return list(entries)
+    except OSError:
+        return []
+
+
+def rglob_skipping_junctions(base: StrPath, pattern: str) -> Iterator[Path]:
+    """`Path(base).rglob(pattern)` that never enters a junction: the same paths (files and
+    directories whose NAME matches `pattern`; a symlinked dir is listed, never entered) in the
+    same order. That order is Path.rglob's own (CPython 3.14): the base's matches, then a stack of
+    directories where each popped one hands over the matches of every subdirectory it holds, in
+    scandir order, before any of them is popped."""
+    top = os.fspath(base)
+    yield from (Path(e.path) for e in _listing(top) if fnmatch.fnmatch(e.name, pattern))
+    stack = [top]
+    while stack:
+        for entry in _listing(stack.pop()):
+            try:
+                descend = entry.is_dir(follow_symlinks=False) and not entry.is_junction()
+            except OSError:
+                descend = False
+            if descend:
+                yield from (Path(e.path) for e in _listing(entry.path)
+                            if fnmatch.fnmatch(e.name, pattern))
+                stack.append(entry.path)
 
 
 def owning_plugin(path: StrPath) -> Path | None:
@@ -208,7 +244,7 @@ EXCLUDE_FILES = frozenset({"conftest.py", "__init__.py"})
 def ships_scripts(pkg: StrPath) -> bool:
     """True when `pkg` ships a .py someone actually runs - fixtures and demos do not count."""
     pkg = Path(pkg)
-    for path in pkg.rglob("*.py"):
+    for path in rglob_skipping_junctions(pkg, "*.py"):
         rel_parts = set(path.relative_to(pkg).parts[:-1])
         if rel_parts & EXCLUDE_DIRS or path.name in EXCLUDE_FILES:
             continue
@@ -219,7 +255,7 @@ def ships_scripts(pkg: StrPath) -> bool:
 def has_tests(pkg: StrPath) -> bool:
     """True when `pkg` carries at least one real test module."""
     pkg = Path(pkg)
-    for path in pkg.rglob("test_*.py"):
+    for path in rglob_skipping_junctions(pkg, "test_*.py"):
         parts = path.relative_to(pkg).parts
         if "examples" not in parts and "demos" not in parts:
             return True
@@ -327,7 +363,8 @@ def discover_shipped(roots: Iterable[StrPath], home: StrPath | None = None,
         if not root.is_dir():
             continue
         for dirpath, dirnames, _ in os.walk(root, onerror=_walk_error_sink(errors)):
-            dirnames[:] = [d for d in dirnames if d not in PRUNE_DIRS]
+            dirnames[:] = [d for d in dirnames if d not in PRUNE_DIRS
+                           and not os.path.isjunction(os.path.join(dirpath, d))]
             here = Path(dirpath)
             if here.name == "skills" and _holds_skill(here) and is_shipped(here, home):
                 dirnames[:] = []
@@ -351,7 +388,8 @@ def discover_candidates(roots: Iterable[StrPath], home: StrPath | None = None,
         if not root.is_dir():
             continue
         for dirpath, dirnames, _ in os.walk(root, onerror=_walk_error_sink(errors)):
-            dirnames[:] = [d for d in dirnames if d not in PRUNE_DIRS]
+            dirnames[:] = [d for d in dirnames if d not in PRUNE_DIRS
+                           and not os.path.isjunction(os.path.join(dirpath, d))]
             here = Path(dirpath)
             if here.name == ".claude" or here == personal_dir:
                 # The installed-plugin tree is large and owned elsewhere; never descend it.
@@ -1338,6 +1376,7 @@ def _graveyard_walk(root: StrPath) -> _GraveyardWalk:
     top = str(walk.root)
     parked: dict[str, int] = {}
     for dirpath, dirnames, filenames in os.walk(top):
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
         if dirpath == top:
             parked = {os.path.join(top, d): 0 for d in dirnames if d.endswith(".bak")}
         elif "SKILL.md" in filenames and os.path.dirname(dirpath) in parked:
@@ -1414,7 +1453,7 @@ def shipped_file_index(shipped_root: StrPath) -> dict[str, Path]:
         base = root / sub
         if not base.is_dir():
             continue
-        for p in base.rglob("*.py"):
+        for p in rglob_skipping_junctions(base, "*.py"):
             if "__pycache__" in p.parts or "tests" in p.parts:
                 continue
             index.setdefault(p.name, p)
@@ -1440,7 +1479,7 @@ def duplicate_shipped_files(local_dirs: Iterable[StrPath], shipped_root: StrPath
         d = Path(d)
         if not d.is_dir():
             continue
-        for p in sorted(d.rglob("*.py")):
+        for p in sorted(rglob_skipping_junctions(d, "*.py")):
             if "__pycache__" in p.parts or p.name not in index:
                 continue
             if is_retired_shim(p):

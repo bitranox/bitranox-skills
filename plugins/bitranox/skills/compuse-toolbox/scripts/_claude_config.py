@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # dependencies = []
 # ///
 """Where Claude Code keeps its configuration, for the compuse-toolbox jigs that read it.

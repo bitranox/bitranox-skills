@@ -23,6 +23,8 @@ Pure standard library. Cross-platform: paths via pathlib, git via argv lists (ne
 """
 
 import argparse
+import fnmatch
+import glob
 import io
 import json
 import os
@@ -165,7 +167,9 @@ def _subtree_files(tree, base):
 
     The skill's subtree is what copytree ships, and copytree(symlinks=False) ships a link's
     TARGET: a symlinked dir, or a symlinked file pointing out of `base`, would ship content this
-    walk never read, so each is a problem, like a directory that could not be listed."""
+    walk never read, so each is a problem, like a directory that could not be listed. A Windows
+    junction is the same: copytree copies through it and os.walk would enter it (os.path.islink is
+    False for one), so it is a problem and is never walked."""
     files, problems = [], []
 
     def onerror(err):
@@ -178,8 +182,10 @@ def _subtree_files(tree, base):
         for d in sorted(dirnames):
             if d in _VCS_DIRS:
                 continue
-            if (here / d).is_symlink():
-                problems.append(f"{(here / d).relative_to(tree).as_posix()}: a symlinked dir "
+            link = ("a symlinked dir" if (here / d).is_symlink()
+                    else "a junction" if os.path.isjunction(here / d) else None)
+            if link is not None:
+                problems.append(f"{(here / d).relative_to(tree).as_posix()}: {link} "
                                 "(copying the skill would ship its target, which the gate "
                                 "did not read)")
             else:
@@ -340,6 +346,40 @@ def _named_file_decl(tree, path, label, where):
 _SEE_LICENSE_IN_RX = re.compile(r"^\s*SEE LICENSE IN\s+(\S.*)$")
 
 
+def _glob_no_junction(base, pattern):
+    """What `base.glob(pattern)` yields, without descending into a Windows junction.
+
+    A pattern without ** never recurses and goes to Path.glob as it is. With **, Path.glob enters
+    a junction (os.path.islink is False for one), so a manifest's license-files pattern could walk
+    the junction's target, or loop through one that points at an ancestor. The tree is walked
+    instead - a symlinked directory listed and not entered, as Path.glob does - and each path,
+    relative and /-separated, is kept when glob.translate's regex for the pattern matches it, with
+    hidden names matched and the case rule of the platform, as Path.glob has them. A directory is
+    tried with a trailing / as well, so a trailing ** also yields the directory it starts from; a
+    pattern ending in / yields directories only."""
+    if "**" not in pattern:
+        return list(base.glob(pattern))
+    if os.altsep:
+        pattern = pattern.replace(os.sep, "/")
+    regex = re.compile(glob.translate(pattern, recursive=True, include_hidden=True, seps="/"),
+                       re.IGNORECASE if os.name == "nt" else 0)
+    dirs_only = pattern.endswith("/")
+    found = []
+    for dirpath, dirnames, filenames in os.walk(base):
+        here = Path(dirpath)
+        rel = here.relative_to(base).as_posix()
+        prefix = "" if rel == "." else rel + "/"
+        if regex.match(prefix) or (prefix and not dirs_only and regex.match(rel)):
+            found.append(here)
+        if not dirs_only:
+            found += [here / n for n in filenames if regex.match(prefix + n)]
+            # a symlinked dir is not entered, so it is matched here as an entry of its parent
+            found += [here / n for n in dirnames
+                      if os.path.islink(here / n) and regex.match(prefix + n)]
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+    return found
+
+
 def _manifest_decl(tree, base, kind, value, where):
     """(mapped, label, where) entries for one (kind, value) a manifest declared."""
     if kind == "id":
@@ -354,7 +394,7 @@ def _manifest_decl(tree, base, kind, value, where):
         return [_named_file_decl(tree, base / value, f"license file {value!r}", where)]
     if kind == "files":
         try:
-            matches = sorted(base.glob(value)) if not Path(value).is_absolute() else []
+            matches = sorted(_glob_no_junction(base, value)) if not Path(value).is_absolute() else []
         except (ValueError, NotImplementedError, OSError):
             matches = []
         return [_named_file_decl(tree, m, f"license file {m.name!r}", where) for m in matches] or [
@@ -581,10 +621,22 @@ def fetch(source, subdir, workdir):
     return tree, skill_dir
 
 
+def _rglob_no_junction(root, pattern):
+    """What `root.rglob(pattern)` yields - every file AND directory below `root` whose NAME matches
+    `pattern`, unordered - without descending into a Windows junction. rglob and os.walk both
+    enter a junction (os.path.islink is False for one), so a junction pointing at an ancestor
+    repeats the tree without end; a symlinked directory is listed and not entered, as rglob does.
+    fnmatch.fnmatch applies the platform's case rule, as rglob does."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        yield from (Path(dirpath, n) for n in (*dirnames, *filenames)
+                    if fnmatch.fnmatch(n, pattern))
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+
+
 def _locate_skill_dir(base):
     if (base / "SKILL.md").is_file():
         return base
-    found = [p.parent for p in base.rglob("SKILL.md")]
+    found = [p.parent for p in _rglob_no_junction(base, "SKILL.md")]
     if len(found) == 1:
         return found[0]
     if not found:
@@ -717,7 +769,7 @@ def _path_expr(parts):
 
 
 def ships_scripts(skill_dir):
-    for p in skill_dir.rglob("*.py"):
+    for p in _rglob_no_junction(skill_dir, "*.py"):
         parts = set(p.relative_to(skill_dir).parts[:-1])
         if parts & {"tests", "demos", "examples", "__pycache__"} or p.name in {"conftest.py", "__init__.py"}:
             continue
@@ -982,7 +1034,7 @@ def _rewrite_tree(dest, old_name, new_name):
     word, which a human must judge (a skill named `git` means the tool there as often as itself).
     """
     rewrites = {}
-    for f in dest.rglob("*"):
+    for f in _rglob_no_junction(dest, "*"):
         if not f.is_file():
             continue
         try:

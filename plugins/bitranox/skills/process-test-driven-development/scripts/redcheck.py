@@ -520,7 +520,9 @@ def _iter_markdown(root: Path, warn, *, normcase=os.path.normcase) -> Iterator[P
 
     A directory that cannot be listed is reported, never skipped silently (Path.rglob skips one
     without a word), because a document missing from the corpus is a hole in a "clean" verdict
-    nobody would see. A symlinked directory is not entered, as os.walk does not by default.
+    nobody would see. A symlinked directory is not entered, as os.walk does not by default, and
+    neither is a Windows junction, which DirEntry.is_dir() and is_symlink() report as a plain
+    directory: one pointing at an ancestor would repeat the tree without end.
 
     The suffix is matched the way the platform's filesystem matches names, through `normcase`:
     case-insensitively on Windows, where an agent opening note.md reads NOTE.MD, and exactly on
@@ -545,7 +547,7 @@ def _markdown_entries(listing, normcase, suffix) -> Iterator[tuple[str, str, boo
     for entry in listing:
         try:
             is_dir = entry.is_dir()
-            enter = is_dir and not entry.is_symlink()
+            enter = is_dir and not entry.is_symlink() and not entry.is_junction()
         except OSError:
             is_dir = enter = False
         if enter:

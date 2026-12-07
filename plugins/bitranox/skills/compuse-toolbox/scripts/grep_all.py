@@ -67,6 +67,9 @@ def walk(paths, glob=None, unreadable=None):
             continue
         for dirpath, dirnames, filenames in os.walk(p, onerror=record):
             prune_vendored(dirpath, dirnames)
+            # os.walk enters a Windows junction (os.path.islink is False): never enter one
+            dirnames[:] = [d for d in dirnames
+                           if not os.path.isjunction(os.path.join(dirpath, d))]
             for name in filenames:
                 if name not in _SKIP_FILES:
                     out.append(Path(dirpath) / name)

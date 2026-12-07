@@ -378,12 +378,24 @@ def _tracked_files(skill_dir: Path) -> list[str] | None:
     return os.fsdecode(out.stdout).split("\0") if out.returncode == 0 else None
 
 
+def _files_below(top: Path) -> list[str]:
+    """Every file under `top`, relative and POSIX-spelled: what `top.rglob("*")` filtered by
+    `is_file()` gives, as a set. os.walk enters a Windows junction even with followlinks=False,
+    and one pointing at an ancestor repeats the tree, so junctions are pruned before descending."""
+    found: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(top):
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+        found.extend(Path(dirpath, name).relative_to(top).as_posix() for name in filenames
+                     if Path(dirpath, name).is_file())
+    return found
+
+
 def corpus_from_dir(skill_dir: str | Path) -> str:
     """`corpus_text` of the files git tracks under `skill_dir`; every file there without git."""
     skill_dir = Path(skill_dir)
     listed = _tracked_files(skill_dir)
     if listed is None:
-        listed = [p.relative_to(skill_dir).as_posix() for p in skill_dir.rglob("*") if p.is_file()]
+        listed = _files_below(skill_dir)
     files = {}
     for rel in filter(None, listed):
         try:

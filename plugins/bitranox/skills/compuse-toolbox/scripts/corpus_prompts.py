@@ -278,7 +278,9 @@ def _transcripts(base, skipped):
         skipped.append("%s: %s" % (err.filename, err))
 
     found = []
-    for dirpath, _dirs, names in os.walk(base, onerror=_record):
+    for dirpath, dirs, names in os.walk(base, onerror=_record):
+        # a junction is a directory to os.walk on Windows (os.path.islink is False): never enter one
+        dirs[:] = [d for d in dirs if not os.path.isjunction(os.path.join(dirpath, d))]
         found.extend(Path(dirpath) / n for n in names if n.endswith(".jsonl"))
     return sorted(found)
 

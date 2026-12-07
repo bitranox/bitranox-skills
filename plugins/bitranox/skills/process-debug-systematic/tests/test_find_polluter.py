@@ -9,6 +9,7 @@ external edges) and once against a real child process.
 Exit contract: 0 clean, 1 found, 2 error (usage, empty glob, runner never ran), 3 cannot check
 (the path exists before any test runs).
 """
+import glob
 import os
 import subprocess
 import sys
@@ -281,3 +282,32 @@ def test_a_non_cp1252_test_name_does_not_crash_the_report(tmp_path):
     assert b"Traceback" not in proc.stderr, proc.stderr.decode("utf-8", "replace")
     assert b"Testing:" in proc.stdout
     assert proc.returncode == 2
+
+
+def _glob_oracle_tree(root):
+    """Test files at several depths, under a dotted dir and beside a non-match, plus (where the OS
+    lets us) a symlinked dir, which glob's ** walks through."""
+    for rel in ("src/x.test.ts", "src/a/y.test.ts", "src/a/b/z.test.ts", "src/.hid/x/h.test.ts",
+                "src/.dot.test.ts", "src/a/n.ts", "w.test.ts", ".top/t.test.ts", "src/a/b/README",
+                "out/o.test.ts"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("", encoding="utf-8")
+    try:
+        (root / "src" / "link").symlink_to(root / "out", target_is_directory=True)
+    except OSError:
+        pass  # Windows without the symlink privilege: the rest of the tree still compares
+
+
+@pytest.mark.parametrize("pattern", [
+    "src/**/*.test.ts", "**/*.test.ts", "src/**", "**", "src/**/b/*", "src/a/**/", "**/",
+    ".top/**/*.ts", "src/.hid/**", "src/*/**/*.ts", "*.test.ts", "nosuch/**/*.ts", "./src/**/*.ts",
+    "ABS/src/**/*.ts", "ABS/**"])
+def test_the_junction_free_glob_matches_exactly_what_glob_matches(tmp_path, monkeypatch, pattern):
+    """The walk replaced glob.glob(recursive=True) only to stop entering Windows junctions; on a
+    tree with none it must return the same strings, trailing separators and hidden-name rules
+    included, for a relative and an absolute pattern alike."""
+    _glob_oracle_tree(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    pattern = pattern.replace("ABS", str(tmp_path))
+    expected = sorted(glob.glob(pattern, recursive=True))
+    assert sorted(find_polluter._glob_no_junction(pattern)) == expected

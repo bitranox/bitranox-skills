@@ -45,7 +45,9 @@ turns that report into a non-zero exit for CI; the default stays a warning so ex
 keep their exit codes.
 """
 
+import fnmatch
 import io
+import os
 import re
 import shutil
 import sys
@@ -643,6 +645,18 @@ def _parse_args(args):
     return options, paths
 
 
+def _rglob_no_junction(root, pattern):
+    """What `root.rglob(pattern)` yields - every file AND directory below `root` whose NAME matches
+    `pattern`, unordered - without descending into a Windows junction. rglob and os.walk both
+    enter a junction (os.path.islink is False for one), so a junction pointing at an ancestor
+    repeats the tree without end; a symlinked directory is listed and not entered, as rglob does.
+    fnmatch.fnmatch applies the platform's case rule, as rglob does."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        yield from (Path(dirpath, n) for n in (*dirnames, *filenames)
+                    if fnmatch.fnmatch(n, pattern))
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+
+
 def _collect_recursive(paths):
     """Every regular *.md file under the named directories. A directory named *.md or a dangling
     link is reported and skipped rather than aborting the run half way through."""
@@ -652,7 +666,7 @@ def _collect_recursive(paths):
         if not d.is_dir():
             print(f"Error: not a directory: {d}", file=sys.stderr)
             sys.exit(EXIT_ERROR)
-        for candidate in sorted(d.rglob("*.md")):
+        for candidate in sorted(_rglob_no_junction(d, "*.md")):
             if candidate.is_file():
                 files.append(candidate)
             else:

@@ -29,6 +29,37 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.2.2]
+
+### Fixed
+
+- No recursive directory walk in the plugin enters a Windows junction any more. On Windows,
+  `os.walk` (with or without `followlinks=False`), `Path.rglob`, `Path.glob("**...")` and
+  `glob.glob(..., recursive=True)` all descend into a junction, so a junction pointing at an
+  ancestor repeats the tree without end. Every `os.walk` in the hooks and skill scripts now prunes
+  junctions before descending, and every `rglob`/recursive `glob` call is replaced by a helper
+  that returns the same paths without entering one. Covers the hooks (`harness_checks`,
+  `memory_engine`, `migrate_to_slug_store`, `reformat-md-tables`, `repo-gate`, `skill_decisions`)
+  and the scripts of `compuse-toolbox`, `docs-convert-markitdown`, `docs-md-table-formatting`,
+  `git-worktrees`, `meta-adopting-external-skills`, `meta-audit-local-skills-and-hooks`,
+  `meta-collect-knowledge`, `meta-consolidate-claude-md`, `meta-dream-tree`,
+  `meta-prune-plugin-cache`, `meta-self-improve`, `meta-skill-ab-test`, `meta-skill-audit`,
+  `process-debug-systematic` and `process-test-driven-development` (whose hand-rolled `scandir`
+  walk now skips an entry that `is_junction()`). Verified on Windows against a junction loop: the replaced calls
+  walked 320 paths through it, each helper none.
+- New test `test_no_walk_enters_a_junction.py` scans every Python file under `plugins/` and fails
+  on an `os.walk` with no junction check, any `.rglob`, a `.glob` with `**`, or a recursive
+  `glob.glob`/`iglob`, so a new walk cannot reintroduce the loop.
+
+### Changed
+
+- Python floor 3.12: every `requires-python` below 3.12 in the skill scripts and in the
+  documentation examples (`coding-python-clean-architecture`, `coding-python-textual`,
+  `coding-python-uv`, `devops-bmk`, `compuse-toolbox`) now reads `>=3.12`, and
+  `coding-python-clean-architecture` names 3.12 in its description and target line.
+  `coding-python-performance-review` keeps 3.10: its scripts run under the profiled project's
+  interpreter, so 3.10 and 3.11 projects stay profilable.
+
 ## [12.2.1]
 
 ### Changed

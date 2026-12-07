@@ -5,6 +5,7 @@ imports from here and from nothing outside the directory, because a skill is ins
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -12,7 +13,7 @@ import re
 import signal
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
 
 _NON_ALNUM_RE = re.compile(r"[^a-zA-Z0-9]")
@@ -35,6 +36,7 @@ __all__ = [
     "json_items",
     "median",
     "read_jsonl",
+    "rglob_no_junction",
     "rotated_schedule",
     "run",
     "sha256_file",
@@ -127,10 +129,22 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def rglob_no_junction(root: Path, pattern: str) -> Iterator[Path]:
+    """What `root.rglob(pattern)` yields - every file AND directory below `root` whose NAME matches
+    `pattern`, unordered - without descending into a Windows junction. rglob and os.walk both
+    enter a junction (os.path.islink is False for one), so a junction pointing at an ancestor
+    repeats the tree without end; a symlinked directory is listed and not entered, as rglob does.
+    fnmatch.fnmatch applies the platform's case rule, as rglob does."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        yield from (Path(dirpath, n) for n in (*dirnames, *filenames)
+                    if fnmatch.fnmatch(n, pattern))
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+
+
 def tree_hashes(root: Path) -> dict[str, str]:
     """{relative posix path: sha256} of the files a skill ships (tests, caches and .pyc excluded)."""
     out: dict[str, str] = {}
-    for p in sorted(root.rglob("*")):
+    for p in sorted(rglob_no_junction(root, "*")):
         if not p.is_file():
             continue
         rel = p.relative_to(root)

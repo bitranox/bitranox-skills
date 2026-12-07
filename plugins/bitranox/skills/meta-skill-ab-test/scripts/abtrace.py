@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from _ablib import JsonObject, JsonValue
+from _ablib import JsonObject, JsonValue, rglob_no_junction
 
 __all__ = [
     "MISSING_CAP",
@@ -152,7 +152,7 @@ def subagent_overlap(transcripts: Path) -> dict[str, int] | None:
         return None
     spans: list[tuple[datetime, datetime]] = []
     files = untimed = 0
-    for path in sorted(transcripts.rglob(f"{SUBAGENT_PREFIX}*.jsonl")):
+    for path in sorted(rglob_no_junction(transcripts, f"{SUBAGENT_PREFIX}*.jsonl")):
         if not path.is_file():
             continue
         files += 1
@@ -242,7 +242,8 @@ class _IdeaTally:
 def _subagent_transcripts(transcripts: Path | None) -> list[Path]:
     if transcripts is None or not transcripts.is_dir():
         return []
-    return [p for p in sorted(transcripts.rglob(f"{SUBAGENT_PREFIX}*.jsonl")) if p.is_file()]
+    return [p for p in sorted(rglob_no_junction(transcripts, f"{SUBAGENT_PREFIX}*.jsonl"))
+            if p.is_file()]
 
 
 def idea_markers(stream: Path, transcripts: Path | None = None) -> JsonObject | None:

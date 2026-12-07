@@ -273,6 +273,35 @@ def test_has_tests_ignores_a_test_that_only_demos(tmp_path):
     assert hc.has_tests(tmp_path) is False
 
 
+def _rglob_fixture(root):
+    """A tree holding what rglob treats specially: nesting, hidden names, a directory whose name
+    matches a file pattern, and (where the OS allows) a symlinked directory and file. Two sibling
+    dirs each hold a subdir, so the order the subtrees are visited in is observable."""
+    for rel in ("a.py", "b.txt", ".hidden.py", "pkg/c.py", "pkg/test_c.py", "pkg/deep/d.py",
+                "pkg/deep/test_d.py", ".dot/e.py", "other/f.md", "other/sub/h.py",
+                "other/sub/test_h.py"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("x = 1\n", encoding="utf-8")
+    (root / "named.py").mkdir()
+    (root / "named.py" / "g.py").write_text("x = 1\n", encoding="utf-8")
+    try:
+        (root / "link_dir").symlink_to(root / "pkg", target_is_directory=True)
+        (root / "link_file.py").symlink_to(root / "a.py")
+    except OSError:
+        pass        # no symlink right (Windows without developer mode): the rest still pins
+
+
+@pytest.mark.parametrize("pattern", ["*.py", "*", "test_*.py", ".*"])
+def test_rglob_skipping_junctions_yields_what_rglob_yields_in_its_order(tmp_path, pattern):
+    # Linux has no junction, so here the helper must be indistinguishable from Path.rglob: the
+    # same paths, files and directories alike, in the same order (shipped_file_index keeps the
+    # first of two same-named files, so the order is observable).
+    _rglob_fixture(tmp_path)
+    expected = list(tmp_path.rglob(pattern))
+    assert expected, "the fixture must give rglob something to find"
+    assert list(hc.rglob_skipping_junctions(tmp_path, pattern)) == expected
+
+
 def test_packages_missing_tests_flags_only_the_untested_one(tmp_path):
     tested, bare = tmp_path / "tested", tmp_path / "bare"
     for pkg in (tested, bare):

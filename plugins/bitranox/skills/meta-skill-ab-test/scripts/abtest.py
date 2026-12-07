@@ -56,6 +56,7 @@ from _ablib import (
     envelope,
     git,
     git_env,
+    rglob_no_junction,
     rotated_schedule,
     run,
     sha256_file,
@@ -663,7 +664,8 @@ def _seal_problems(run_dir: Path, profile: Profile) -> list[str]:
     for v in profile.variants:
         if v.dir is None:
             continue  # a remove_skill variant: the arm runs without the skill, nothing to overlay
-        if not (run_dir / v.dir).is_dir() or not any(p.is_file() for p in (run_dir / v.dir).rglob("*")):
+        if not (run_dir / v.dir).is_dir() or not any(
+                p.is_file() for p in rglob_no_junction(run_dir / v.dir, "*")):
             problems.append(f"variants/{v.name}: {v.dir} holds no file")
     problems += [p for entry in profile.workpiece.link if (p := _link_problem(profile.workpiece.repo, entry))]
     return problems

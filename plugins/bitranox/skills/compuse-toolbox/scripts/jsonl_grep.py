@@ -223,7 +223,9 @@ def _walk_jsonl(path: Path, skipped: list, named_unreadable: list | None = None)
                                     and str(exc.filename) == str(path)) else skipped
         sink.append(str(exc.filename))
 
-    for dirpath, _dirs, names in os.walk(path, onerror=unreadable):
+    for dirpath, dirs, names in os.walk(path, onerror=unreadable):
+        # a junction is a directory to os.walk on Windows (os.path.islink is False): never enter one
+        dirs[:] = [d for d in dirs if not os.path.isjunction(os.path.join(dirpath, d))]
         found.extend(Path(dirpath) / n for n in names if fnmatch.fnmatch(n, "*.jsonl"))
     return sorted(found)
 

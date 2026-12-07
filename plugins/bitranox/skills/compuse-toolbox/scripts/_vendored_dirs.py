@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # ///
 """The directories a toolbox walk prunes: git's object store, vendored trees and tool caches.
 
@@ -14,7 +14,7 @@ A virtualenv is recognised two ways. By name prefix, because `.venv-win`, `.venv
 dotted name at all. The marker costs one stat per directory the walk reaches; a name rule is
 checked first, so the common skips never pay it.
 
-Standard library only, and loadable on 3.10: a sibling of scripts that may run under a project's
+Standard library only, and loadable on 3.12: a sibling of scripts that may run under a project's
 own interpreter. Imported by bare name, which works because running a script puts its own
 directory first on sys.path, and the tests' conftest puts scripts/ there too.
 """

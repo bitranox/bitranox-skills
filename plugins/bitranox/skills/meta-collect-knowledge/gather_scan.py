@@ -297,7 +297,10 @@ def _find_claude_md(root, app_data=None):
     out = []
     try:
         for dirpath, dirnames, filenames in os.walk(root, onerror=_note_walk_error):
+            # walk_barrier refuses a junction too; the explicit isjunction keeps that visible here,
+            # since os.walk enters a junction on Windows (os.path.islink is False for one)
             dirnames[:] = [d for d in dirnames if d not in _VENDOR and not d.startswith(".")
+                           and not os.path.isjunction(os.path.join(dirpath, d))
                            and not sig.walk_barrier(os.path.join(dirpath, d), barred)]
             if "CLAUDE.md" in filenames:
                 out.append(str(Path(dirpath) / "CLAUDE.md"))
@@ -358,6 +361,7 @@ def _walk_store_dirs(root, app_data=None):
                            if (x == _STORE_DIRNAME
                                or (x not in _VENDOR and not x.startswith(".")))
                            and ".bak-" not in x and not x.endswith(".bak")
+                           and not os.path.isjunction(os.path.join(dirpath, x))
                            and not sig.walk_barrier(os.path.join(dirpath, x), barred)]
     except OSError:
         pass

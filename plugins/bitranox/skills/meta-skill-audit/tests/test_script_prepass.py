@@ -527,3 +527,31 @@ def test_run_prepass_reports_what_the_separate_checks_report(tmp_path):
     facts, leads, _summary = P.run_prepass(room, targets, run=lambda *_a, **_k: None)
     assert facts == P.group_by_file(expected_facts)
     assert leads == P.group_by_file(P.shlex_on_paths(py) + P.per_file_test_module(py, []))
+
+
+def _rglob_oracle_tree(root: Path) -> None:
+    """Files and directories whose NAMES match, at several depths, a dotted dir, a directory
+    named like a file pattern, a file named like a directory, and (where the OS lets us) a
+    symlinked dir."""
+    (root / "a" / "tests" / "deep").mkdir(parents=True)
+    for rel in ("top.py", "a/x.py", "a/note.md", "a/tests/deep/y.py", ".hidden/h.py", "tests"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("", encoding="utf-8")
+    (root / "pkg.py").mkdir()
+    outside = root.parent / (root.name + "-outside")
+    outside.mkdir()
+    (outside / "o.py").write_text("", encoding="utf-8")
+    try:
+        (root / "link").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pass  # Windows without the symlink privilege: the rest of the tree still compares
+
+
+def test_the_junction_free_rglob_yields_exactly_what_rglob_yields(tmp_path: Path):
+    """The walk replaced Path.rglob only to stop entering Windows junctions; on a tree with none,
+    it must return the same set of paths rglob does - directories and files alike."""
+    root = tmp_path / "tree"
+    root.mkdir()
+    _rglob_oracle_tree(root)
+    for pattern in ("*.py", "*", "tests", "*.md"):
+        assert sorted(P._rglob_no_junction(root, pattern)) == sorted(root.rglob(pattern)), pattern

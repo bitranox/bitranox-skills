@@ -193,7 +193,9 @@ def _expand(targets, unreadable: list[str], linked_dirs: list[str] | None = None
 
     A symlink to a directory met DURING the walk is not followed - git records the link itself
     and never merges through it, and following risks loops and trees outside the repo - so it
-    goes to `linked_dirs` rather than vanishing. A target you name is walked even if it is a link.
+    goes to `linked_dirs` rather than vanishing. A Windows junction is the same kind of link, but
+    os.walk enters it (os.path.islink is False for one), so it is pruned here by hand and reported
+    the same way. A target you name is walked even if it is a link.
     """
     def _record(err: OSError) -> None:
         unreadable.append("%s (%s)" % (err.filename, err.strerror or err))
@@ -204,9 +206,12 @@ def _expand(targets, unreadable: list[str], linked_dirs: list[str] | None = None
         if pt.is_dir():
             for dirpath, dirs, names in os.walk(t, onerror=_record):
                 prune_vendored(dirpath, dirs)
+                junctions = [d for d in dirs if os.path.isjunction(os.path.join(dirpath, d))]
+                dirs[:] = [d for d in dirs if d not in junctions]
                 if linked_dirs is not None:
                     linked_dirs.extend(os.path.join(dirpath, d) for d in dirs
                                        if os.path.islink(os.path.join(dirpath, d)))
+                    linked_dirs.extend(os.path.join(dirpath, d) for d in junctions)
                 files.extend(os.path.join(dirpath, n) for n in names)
         else:
             files.append(str(pt))

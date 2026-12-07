@@ -3568,7 +3568,10 @@ def curated_levels_under(anchor: _StrPath, unreadable: list[str] | None = None) 
     audit_root = sig.audit_dir().resolve()
     out: list[str] = []
     for root, dirs, files in os.walk(str(anchor), onerror=_walk_error_sink(unreadable)):
+        # A junction is a directory to os.walk on Windows (followlinks=False does not stop it), so
+        # one pointing at an ancestor repeats the tree: never enter one.
         dirs[:] = [d for d in dirs if not us.is_non_level_dirname(d)
+                   and not os.path.isjunction(os.path.join(root, d))
                    and Path(root, d).resolve() != audit_root]
         if "CLAUDE.local.md" not in files:
             continue

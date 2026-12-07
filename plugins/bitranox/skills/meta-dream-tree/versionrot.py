@@ -73,6 +73,11 @@ Decisions:
     topics (measured: 30 levels), so the first level found is an arbitrary one, and reviewers
     corrected it before judging. Reopen if: the engine stops rendering topic-placed lines at
     several levels. Pinned by test_a_topic_placed_fact_is_reported_by_its_topics_and_every_level.
+
+    The repo walk never enters a Windows junction. Why: os.walk enters one even with
+    followlinks=False (os.path.islink is False for it), so a junction pointing at an ancestor
+    repeats the tree down to the depth limit and records every pin below it again. Evidence:
+    measured on the Windows dev VM, Python 3.14. Reopen if: never.
 """
 
 import argparse
@@ -427,7 +432,8 @@ def discover(roots: Iterable[Path], max_depth: int = 7) -> Registry:
             d = Path(dirpath)
             if len(d.parts) - base_depth >= max_depth:
                 dirnames[:] = []
-            dirnames[:] = [n for n in dirnames if not n.startswith(".") and n not in _SKIP_DIRS]
+            dirnames[:] = [n for n in dirnames if not n.startswith(".") and n not in _SKIP_DIRS
+                           and not os.path.isjunction(os.path.join(dirpath, n))]
             if "pyproject.toml" in filenames:
                 _record_pyproject(d / "pyproject.toml", reg)
             if "uv.lock" in filenames:

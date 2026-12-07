@@ -128,14 +128,14 @@ The resulting `pyproject.toml` will then include the environment marker in the d
 [project]
 name = "project"
 version = "0.1.0"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = ["jax; sys_platform == 'linux'"]
 ```
 
-Similarly, to include `numpy` on Python 3.11 and later:
+Similarly, to include `numpy` on Python 3.13 and later:
 
 ```console
-$ uv add "numpy; python_version >= '3.11'"
+$ uv add "numpy; python_version >= '3.13'"
 ```
 
 See Python's environment marker documentation for a complete enumeration of the available markers and operators.
@@ -645,13 +645,13 @@ If a dependency group requires a different range of Python versions than your pr
 [project]
 name = "example"
 version = "0.0.0"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 
 [dependency-groups]
 dev = ["pytest"]
 
 [tool.uv.dependency-groups]
-dev = {requires-python = ">=3.12"}
+dev = {requires-python = ">=3.13"}
 ```
 
 ### Legacy `dev-dependencies`

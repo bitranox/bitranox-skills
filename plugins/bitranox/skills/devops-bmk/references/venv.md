@@ -98,17 +98,17 @@ parallel.
 
 ```toml
 [project]
-requires-python = ">=3.10"                     # a FLOOR - says nothing about the newest
+requires-python = ">=3.12"                     # a FLOOR - says nothing about the newest
 classifiers = [
   "Programming Language :: Python :: 3",       # ignored: no minor
-  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.14",    # <- .venv is built on 3.14 (latest patch under uv's default python-preference)
 ]
 ```
 
 The classifiers are where a project states the versions it supports, and your CI workflow already
 builds its test matrix from the same entries - so your venv and your CI matrix cannot drift apart
-about what "newest supported" means. `requires-python` cannot serve: `>=3.10` never names the top.
+about what "newest supported" means. `requires-python` cannot serve: `>=3.12` never names the top.
 
 Before those commands bmk runs `uv python install <X.Y>` and `uv python upgrade <X.Y>`. Both
 matter: `install` fetches a version you just added to the classifiers, and `upgrade` is what moves

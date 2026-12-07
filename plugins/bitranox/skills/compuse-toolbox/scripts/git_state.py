@@ -69,6 +69,11 @@ Decisions:
       Why: a stale answer presented as fetched would be the defect --fetch exists to remove.
       Evidence: argued. Reopen if: never. Pinned by:
       tests/test_git_state.py::test_a_failed_fetch_is_exit_2_and_named
+    - Both tree walks prune every Windows junction. Why: os.walk enters a junction even with
+      followlinks=False (os.path.islink is False for one), so a junction pointing at an ancestor
+      repeats the tree without end, and a repo reached through one would be listed twice.
+      Evidence: measured on the Windows dev VM, Python 3.14. Reopen if: a caller needs a repo that
+      is reachable only through a junction (name its target as a root instead).
 """
 
 import json
@@ -309,7 +314,9 @@ def find_repos(root, errors: list[str] | None = None) -> list[str]:
     for dirpath, dirs, files in os.walk(str(root), onerror=_walk_error_sink(errors)):
         if ".git" in dirs or ".git" in files:
             repos.append(dirpath)
-        dirs[:] = [d for d in dirs if d != ".git"]           # don't descend into the repo's own .git
+        # don't descend into the repo's own .git, nor into a junction (see Decisions)
+        dirs[:] = [d for d in dirs
+                   if d != ".git" and not os.path.isjunction(os.path.join(dirpath, d))]
     return sorted(repos)
 
 
@@ -374,7 +381,8 @@ def find_files(root, pattern, errors: list[str] | None = None) -> list[Path]:
         return [root] if root.match(pattern) else []
     out = []
     for dirpath, dirs, filenames in os.walk(root, onerror=_walk_error_sink(errors)):
-        dirs[:] = [d for d in dirs if d != ".git"]
+        dirs[:] = [d for d in dirs
+                   if d != ".git" and not os.path.isjunction(os.path.join(dirpath, d))]
         for name in filenames:
             p = Path(dirpath) / name
             if p.match(pattern):

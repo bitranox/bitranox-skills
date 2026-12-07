@@ -130,6 +130,8 @@ def find_pdfs(input_dir: Path, recursive: bool, walk_errors: list[str]) -> list[
         found.extend(Path(root) / name for name in names if name.lower().endswith(".pdf"))
         if not recursive:
             dirs.clear()
+        # a junction is a directory to os.walk on Windows (os.path.islink is False): never enter one
+        dirs[:] = [d for d in dirs if not os.path.isjunction(os.path.join(root, d))]
     return sorted(found)
 
 

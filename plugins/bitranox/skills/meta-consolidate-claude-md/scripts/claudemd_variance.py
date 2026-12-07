@@ -76,6 +76,10 @@ Decisions:
 - The default level stays `## ` so an existing report keeps its meaning; --levels widens it, and
   files with no section at the chosen levels are counted instead of silently contributing
   nothing. Pinned by TestHeadingLevels.
+- The walk never enters a Windows junction, with or without --no-prune: os.walk enters one even
+  with followlinks=False (os.path.islink is False for it), so a junction pointing at an ancestor
+  repeats the tree without end and counts every CLAUDE.md below it again. Measured on the Windows
+  dev VM, Python 3.14.
 """
 
 import argparse
@@ -187,6 +191,7 @@ def iter_claude_md(
         warn(f"cannot list, skipping: {err.filename}: {err}")
 
     for dirpath, dirnames, entries in os.walk(root, onerror=unlistable, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
         if prune:
             kept = []
             for d in dirnames:

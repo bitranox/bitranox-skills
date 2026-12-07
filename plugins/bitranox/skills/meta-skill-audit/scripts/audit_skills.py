@@ -25,6 +25,7 @@ Pure standard library.
 
 import argparse
 import concurrent.futures as cf
+import fnmatch
 import hashlib
 import importlib.util
 import io
@@ -585,10 +586,23 @@ def _walk_files(root, suffixes):
     os.walk with an onerror that raises, never rglob: rglob skips a directory it cannot list, so
     the corpus silently shrinks and the run reports fewer targets as if that were all there is."""
     for base, dirs, files in os.walk(root, onerror=_raise):
-        dirs.sort()
+        # a junction is a directory to os.walk on Windows (os.path.islink is False): never enter one
+        dirs[:] = sorted(d for d in dirs if not os.path.isjunction(os.path.join(base, d)))
         for name in sorted(files):
             if name.endswith(suffixes):
                 yield Path(base) / name
+
+
+def _rglob_no_junction(root, pattern):
+    """What `root.rglob(pattern)` yields - every file AND directory below `root` whose NAME matches
+    `pattern`, unordered - without descending into a Windows junction. rglob and os.walk both
+    enter a junction (os.path.islink is False for one), so a junction pointing at an ancestor
+    repeats the tree without end; a symlinked directory is listed and not entered, as rglob does.
+    fnmatch.fnmatch applies the platform's case rule, as rglob does."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        yield from (Path(dirpath, n) for n in (*dirnames, *filenames)
+                    if fnmatch.fnmatch(n, pattern))
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
 
 
 def doc_anchors(room, rel, kind, limit=6):
@@ -602,7 +616,7 @@ def doc_anchors(room, rel, kind, limit=6):
     elif len(parts) > 1 and parts[0] == "skills":
         own = "skills/%s" % parts[1]
         out = ["%s/SKILL.md" % own]
-        out += sorted(p.relative_to(room).as_posix() for p in (room / own).rglob("*.md")
+        out += sorted(p.relative_to(room).as_posix() for p in _rglob_no_junction(room / own, "*.md")
                       if p.name != "SKILL.md")
     return [a for a in out if (room / a).is_file()][:limit]
 
@@ -695,7 +709,7 @@ def sibling_tests(room, rel, limit=3):
         tests = room.joinpath(*parts[:depth]) / "tests"
         if not tests.is_dir():
             continue
-        for path in sorted(tests.rglob("test_*.py")):
+        for path in sorted(_rglob_no_junction(tests, "test_*.py")):
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
@@ -897,7 +911,7 @@ def room_manifest(room):
     different program, and nothing else would show it."""
     room = Path(room)
     out = {}
-    for path in sorted(room.rglob("*")):
+    for path in sorted(_rglob_no_junction(room, "*")):
         if not path.is_file():
             continue
         digest = hashlib.sha256(path.read_bytes()).hexdigest()

@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # ///
 """Does a pytest.raises / warns match= pattern really pin the refusal, or would ANY refusal pass it?
 
@@ -36,9 +36,12 @@ from __future__ import annotations
 
 import argparse
 import ast
+import fnmatch
 import json
+import os
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -184,6 +187,18 @@ def scan_source(source: str, path: str, *, require_match: bool = False) -> Repor
     return report
 
 
+def _rglob_no_junction(root: Path, pattern: str) -> Iterator[Path]:
+    """What `root.rglob(pattern)` yields - every file AND directory below `root` whose NAME matches
+    `pattern`, unordered - without descending into a Windows junction. rglob and os.walk both
+    enter a junction (os.path.islink is False for one), so a junction pointing at an ancestor
+    repeats the tree without end; a symlinked directory is listed and not entered, as rglob does.
+    fnmatch.fnmatch applies the platform's case rule, as rglob does."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        yield from (Path(dirpath, n) for n in (*dirnames, *filenames)
+                    if fnmatch.fnmatch(n, pattern))
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+
+
 def python_files(paths: list[Path]) -> list[Path]:
     """Every .py file named or under the named dirs, skipping caches and virtualenvs."""
     found: list[Path] = []
@@ -191,7 +206,7 @@ def python_files(paths: list[Path]) -> list[Path]:
         if root.is_file():
             found.append(root)
             continue
-        for py in sorted(root.rglob("*.py")):
+        for py in sorted(_rglob_no_junction(root, "*.py")):
             parts = py.relative_to(root).parts[:-1]
             if any(p in SKIP_DIRS or p.startswith(".venv") for p in parts):
                 continue

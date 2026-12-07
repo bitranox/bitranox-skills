@@ -467,7 +467,9 @@ def _walk_files(root: Path, unreadable: list[str]) -> list[Path]:
 
     found: list[Path] = []
     for dirpath, dirs, files in os.walk(root, onerror=record):
-        dirs[:] = sorted(d for d in dirs if not _skipped_dir(d))
+        # a junction is a directory to os.walk on Windows (os.path.islink is False): never enter one
+        dirs[:] = sorted(d for d in dirs if not _skipped_dir(d)
+                         and not os.path.isjunction(os.path.join(dirpath, d)))
         found.extend(Path(dirpath) / name for name in files)
     return sorted(found)
 

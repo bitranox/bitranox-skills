@@ -113,6 +113,8 @@ Decisions:
     first misses origin/master and the dependencies, the second credits a state no commit holds.
   - Rejected: recording a `--no-pytest` run: it did not run the suite. Pinned by
     test_a_run_without_pytest_records_no_verdict.
+  - A walk over a skill dir never enters a Windows junction (`hc.rglob_skipping_junctions`):
+    Path.rglob enters one, and one pointing at an ancestor repeats the tree or never ends.
 
 Pure standard library; shells out to git and pytest via subprocess.
 """
@@ -2054,7 +2056,7 @@ def _mirror_ignored(rel: str) -> bool:
 
 def _working_tree_files(skill_dir: StrPath, *, ignore: PathFilter = _mirror_ignored) -> dict[str, bytes]:
     found: dict[str, bytes] = {}
-    for path in sorted(Path(skill_dir).rglob("*")):
+    for path in sorted(hc.rglob_skipping_junctions(skill_dir, "*")):
         if not path.is_file():
             continue
         rel = path.relative_to(skill_dir).as_posix()

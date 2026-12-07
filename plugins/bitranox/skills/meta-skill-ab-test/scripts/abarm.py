@@ -26,6 +26,7 @@ from _ablib import (
     clear_group,
     git,
     git_env,
+    rglob_no_junction,
     run,
     signal_group,
     tree_hashes,
@@ -203,7 +204,7 @@ def _apply_overlay(variant_dir: Path | None, skill_dir: Path) -> tuple[str, ...]
     if variant_dir is None:
         return ()
     written: list[str] = []
-    for src in sorted(p for p in variant_dir.rglob("*") if p.is_file()):
+    for src in sorted(p for p in rglob_no_junction(variant_dir, "*") if p.is_file()):
         rel = src.relative_to(variant_dir)
         dst = skill_dir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -1267,7 +1268,8 @@ def bundle(ws: Path, base: str, out: Path) -> int:
 
 
 def _dir_bytes(p: Path) -> int:
-    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file() and not f.is_symlink())
+    return sum(f.stat().st_size for f in rglob_no_junction(p, "*")
+               if f.is_file() and not f.is_symlink())
 
 
 def _drop_caches(ws: Path, cache_paths: tuple[str, ...]) -> int:
@@ -1342,7 +1344,9 @@ def save_transcripts(cfg: Path, dest: Path) -> list[str]:
     if src.is_symlink() or not src.is_dir():
         return []
     copied: list[str] = []
-    for root, _dirs, files in os.walk(src):  # followlinks=False: a linked dir is never entered
+    for root, dirs, files in os.walk(src):  # followlinks=False: a linked dir is never entered
+        # ... but os.walk enters a Windows junction (os.path.islink is False for one): prune it
+        dirs[:] = [d for d in dirs if not os.path.isjunction(os.path.join(root, d))]
         for name in files:
             path = Path(root) / name
             if path.is_symlink() or not path.is_file():

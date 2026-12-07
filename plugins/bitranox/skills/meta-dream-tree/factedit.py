@@ -425,7 +425,9 @@ def find_pointer_owners(anchor: Path, slug: str, parse_index: Callable[[str], tu
     for root, dirs, files in os.walk(anchor):
         if clock() >= deadline:
             return owners, False
-        dirs[:] = sorted(d for d in dirs if not _skip_dir(d))
+        # a junction is a directory to os.walk on Windows (os.path.islink is False): never enter one
+        dirs[:] = sorted(d for d in dirs
+                         if not _skip_dir(d) and not os.path.isjunction(os.path.join(root, d)))
         if LEVEL_FILE not in files:
             continue
         try:

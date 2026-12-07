@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # ///
 """Did a subagent's quote-back really come from the text it cites? Substring-check quotes against a dir.
 
@@ -36,7 +36,9 @@ not run - including a journal run that examined no row (a check that examined no
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
+import os
 import re
 import sys
 from collections.abc import Iterable, Iterator
@@ -58,8 +60,8 @@ class UsageError(Exception):
 
 class QuoteVerdict(str, Enum):
     """One quote's outcome. The values are the wire form (JSON `verdict`, the tally keys, the text
-    report). The floor is 3.10, which has no StrEnum, and this mixin formats as `QuoteVerdict.OK`
-    under an f-string on 3.11+, so every string built from a member takes `.value`."""
+    report). This mixin formats as `QuoteVerdict.OK` under an f-string, so every string built from
+    a member takes `.value`."""
 
     OK = "OK"
     MISMATCH = "MISMATCH"
@@ -96,12 +98,25 @@ def normalise(text: str) -> str:
     return WHITESPACE.sub(" ", text).strip().strip('"').strip().casefold()
 
 
+def _rglob_no_junction(root: Path, pattern: str) -> Iterator[Path]:
+    """What `root.rglob(pattern)` yields - every file AND directory below `root` whose NAME matches
+    `pattern`, unordered - without descending into a Windows junction. rglob and os.walk both
+    enter a junction (os.path.islink is False for one), so a junction pointing at an ancestor
+    repeats the tree without end; a symlinked directory is listed and not entered, as rglob does.
+    fnmatch.fnmatch applies the platform's case rule, as rglob does."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        yield from (Path(dirpath, n) for n in (*dirnames, *filenames)
+                    if fnmatch.fnmatch(n, pattern))
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
+
+
 def dir_text(path: Path) -> str:
     """Normalised text of every *.md under a dir (or of the one file named), .skillwriter excluded."""
     if path.is_file():
         files = [path]
     elif path.is_dir():
-        files = [f for f in sorted(path.rglob("*.md")) if ".skillwriter" not in f.parts]
+        files = [f for f in sorted(_rglob_no_junction(path, "*.md"))
+                 if ".skillwriter" not in f.parts]
     else:
         raise UsageError(f"no such dir or file: {path}")
     if not files:

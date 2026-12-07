@@ -309,7 +309,10 @@ def count_tree(
     content_excluded: dict[str, str] = {}
     sink = _walk_error_sink(_WalkContext(root_str, extra, content_excluded, result.unreadable,
                                          result.unreadable_excluded))
-    for dirpath, _dirnames, filenames in os.walk(root_str, onerror=sink):
+    for dirpath, dirnames, filenames in os.walk(root_str, onerror=sink):
+        # os.walk enters a Windows junction (os.path.islink is False for one), so a junction
+        # pointing at an ancestor would count the tree again without end: never enter one
+        dirnames[:] = [d for d in dirnames if not os.path.isjunction(os.path.join(dirpath, d))]
         rel = os.path.relpath(dirpath, root_str)
         parts = () if rel == os.curdir else tuple(rel.split(os.sep))
         reason = excluded_reason(parts, extra)
@@ -389,6 +392,8 @@ def audit(
         sink = _walk_error_sink(_WalkContext(root_str, extra, content_excluded, report.unreadable,
                                              report.unreadable_excluded))
         for dirpath, dirnames, filenames in os.walk(root_str, onerror=sink):
+            dirnames[:] = [d for d in dirnames
+                           if not os.path.isjunction(os.path.join(dirpath, d))]
             seen_dirnames.update(dirnames)
             rel = os.path.relpath(dirpath, root_str)
             parts = () if rel == os.curdir else tuple(rel.split(os.sep))

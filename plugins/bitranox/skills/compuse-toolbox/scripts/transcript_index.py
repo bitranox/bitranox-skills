@@ -185,7 +185,9 @@ def _transcripts(root: pathlib.Path, errors: list[str]) -> list[pathlib.Path]:
     def onerror(exc: OSError) -> None:
         errors.append(f"cannot list {exc.filename}: {exc.strerror or exc}")
 
-    for dirpath, _dirs, files in os.walk(root, onerror=onerror):
+    for dirpath, dirs, files in os.walk(root, onerror=onerror):
+        # a junction is a directory to os.walk on Windows (os.path.islink is False): never enter one
+        dirs[:] = [d for d in dirs if not os.path.isjunction(os.path.join(dirpath, d))]
         found.extend(pathlib.Path(dirpath) / f for f in files if f.endswith(".jsonl"))
     return sorted(found)
 

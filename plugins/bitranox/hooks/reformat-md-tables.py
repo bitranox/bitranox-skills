@@ -59,11 +59,14 @@ _VENV_PREFIX = ".venv"
 
 def _prune(here: Path, name: str) -> bool:
     """True when the walk must not descend into `here / name`: a vendored or tool-cache tree, a
-    virtualenv, or a nested repository (see `_markdown_paths_from_a_command`)."""
+    virtualenv, a nested repository (see `_markdown_paths_from_a_command`), or a junction."""
     if name in _SKIP_DIRS or name.startswith(_VENV_PREFIX):
         return True
     sub = here / name
-    return (sub / ".git").exists() or (sub / "pyvenv.cfg").is_file()
+    # A junction is a directory to os.walk on Windows: never enter one (one pointing at an
+    # ancestor repeats the tree).
+    return (os.path.isjunction(sub) or (sub / ".git").exists()
+            or (sub / "pyvenv.cfg").is_file())
 
 # git subcommands that rewrite tracked files wholesale. Every markdown they touch
 # gets a fresh mtime and so looks just-written to the scan below, but none of it
