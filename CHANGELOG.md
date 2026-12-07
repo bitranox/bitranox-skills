@@ -29,6 +29,17 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.2.4]
+
+### Changed
+
+- `coding-python-clean-architecture` covers projects whose `requires-python` is below 3.12: the
+  floor of 3.12 applies to new projects, an existing project keeps its floor and gets the same
+  patterns written with what that floor supports (`(str, Enum)` read via `.value`, `TypeVar` with
+  `Protocol[T]`), checked with `pyright --pythonversion <floor>` plus the tests on the floor's
+  interpreter, since pyright does not report `import tomllib`. The description no longer limits the
+  skill to 3.12+ projects.
+
 ## [12.2.3]
 
 ### Changed

@@ -1,6 +1,6 @@
 ---
 name: coding-python-clean-architecture
-description: Use when structuring Python 3.12+ projects with layered ports-and-adapters architecture, reviewing layer dependency violations, scaffolding domain-driven designs, deciding where code belongs across domain, application, adapter, and composition layers, or setting up ports, UoW, outbox, and idempotency patterns
+description: Use when structuring Python projects with layered ports-and-adapters architecture, reviewing layer dependency violations, scaffolding domain-driven designs, deciding where code belongs across domain, application, adapter, and composition layers, or setting up ports, UoW, outbox, and idempotency patterns
 ---
 
 # Layered Architecture for Python
@@ -11,7 +11,23 @@ Framework-agnostic, typed Python architecture optimized for **change**, **testab
 
 **Primary goal:** Keep the cost of change low over the lifetime of the system. Business logic should be easy to understand, test, and evolve independently of infrastructure choices.
 
-**Target:** Python >=3.12 | Typed | Pure domain | Framework-agnostic core | No compatibility shims
+**Target:** Python >=3.12 for new projects | Typed | Pure domain | Framework-agnostic core |
+No compatibility shims
+
+**A project whose `requires-python` is below 3.12 still uses this skill.** No pattern here needs a
+3.11 or 3.12 feature. Leave its `requires-python` as it is: raising a floor is a change of its own
+with its own release, never a side effect of restructuring. Write only what that floor supports:
+
+- `class Status(str, Enum)`, not `StrEnum` (3.11); read a member's text with `.value`, since
+  `f"{Status.OPEN}"` gives `open` on 3.10 and `Status.OPEN` on 3.11 and newer
+- `T = TypeVar("T")` with `class Repo(Protocol[T])`, not `class Repo[T](Protocol)` (3.12)
+- no `type X = ...` alias or `typing.override` (3.12), no `typing.Self`, `asyncio.TaskGroup` or
+  `tomllib` (3.11)
+
+The list names the common cases, not all of them. Check with `pyright --pythonversion <floor>`,
+which also reports the rest (`datetime.UTC`, `NotRequired`, `except*`, ...), and run the tests on
+the floor's interpreter (`uv run --python <floor> pytest`): pyright does not report
+`import tomllib`, which only fails at run time.
 
 ## When to Use
 

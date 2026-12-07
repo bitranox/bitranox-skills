@@ -164,7 +164,6 @@
  "coding-python-clean-architecture": [
   "structuring",
   "python",
-  "3.12+",
   "projects",
   "layered",
   "ports-and-adapters",
@@ -175,7 +174,8 @@
   "violations",
   "scaffolding",
   "domain-driven",
-  "designs"
+  "designs",
+  "deciding"
  ],
  "coding-python-consistency": [
   "python",
