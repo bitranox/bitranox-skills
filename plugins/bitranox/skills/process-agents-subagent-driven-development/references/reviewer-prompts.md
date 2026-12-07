@@ -38,8 +38,8 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   changed files at HEAD where a hunk is not enough. Say in the dispatch
   that a finding contradicting the plan is still a finding: it reports it
   labeled plan-mandated, at the severity the rubric gives it (the
-  "Severity rubric" section below; a rubric defect the plan mandates is
-  Important there).
+  "Severity rubric" section below, which rates it by its reach like any
+  other defect).
 - A dispatch prompt describes one task, not the session's history. Do not
   paste accumulated prior-task summaries ("state after Tasks 1-3") into
   later dispatches  -  a real session's dispatch hit 42k chars of which 99%
@@ -153,21 +153,26 @@ plan scan, the final review's DEFECTS and its triage of plan-mandated findings (
 and the dedicated skill reviews. The reviewer runs in the project's worktree, where this page does
 not exist, so paste the section from the next paragraph down into each dispatch that rates.
 
-Categorize issues by actual severity. Not everything is Critical. Important means the change
-cannot be trusted until it is fixed: incorrect or fragile behavior, a missed requirement, or
-maintainability damage you would block a merge over - verbatim duplication of a logic block,
-swallowed errors, tests that assert nothing. "Coverage could be broader" and polish suggestions
-are Minor.
+Categorize issues by actual severity. Important means the change cannot be trusted until it is
+fixed: incorrect or fragile behavior, a missed requirement, or maintainability damage you would
+block a merge over - verbatim duplication of a logic block, swallowed errors, tests that assert
+nothing. "Coverage could be broader" and polish suggestions are Minor. Critical is an Important
+defect that loses or corrupts data, opens a security hole, or breaks the change's main entry point
+for every caller; it is handled exactly like Important and only tells the reader of the report
+what to look at first, so not everything is Critical.
 
-Judge reach as well as kind. A defect only an exotic path reaches - a signal or race landing in a
-window of micro- to milliseconds, input no documented use produces, a platform path alias - is
-Minor unless it loses data or opens a security hole; name that path in the finding. So is a test
+Judge reach as well as kind; reach lowers any kind listed as Important above. A defect only an
+exotic path reaches - a signal or race landing in a window of micro- to milliseconds, input no
+documented use produces, a platform path alias - is Minor unless it loses data or opens a security
+hole; name that path in the finding. So is a test
 that asserts less than it could while the behaviour is correct, and doc wording that misleads no
 caller. Important is wrong behaviour a caller using the change's documented entry points can get.
 
 If the plan explicitly mandates something this rubric calls a defect (a test that
-asserts nothing, verbatim duplication of a logic block), that IS a finding - report it as
-Important, labeled plan-mandated. The plan's authorship does not grade its own work, and tests
+asserts nothing, verbatim duplication of a logic block), that IS a finding - report it labeled
+plan-mandated, at the severity the paragraphs above give it: its reach decides, as for any defect,
+so one only an exotic path reaches is Minor (for a test, the reach of the behaviour it leaves
+unchecked). The plan's authorship does not grade its own work, and tests
 written from the plan share its assumptions, so their passing is no evidence the plan is right.
 Report it; the controller decides who settles it (a fix that changes what the plan text requires
 goes to the human).

@@ -52,6 +52,9 @@ Its instructions, in the dispatch:
    state (a store, a file tree, a database), run a concurrency check with two REAL processes
    writing that state at once against one real instance, for each pairing: the changed writer
    against itself and against every other writer of the same state, existing ones included.
+   Run them against a throwaway instance you start yourself (a database whose files sit in your
+   `mktemp -d` directory, a container) and remove afterwards, never a shared, deployed or
+   production one; if you cannot start one, report the check as not made, with the reason.
    Compare what the state holds afterwards with what the same writes leave when run one after the
    other, from the same starting state, in either order; a state neither order gives is a DEFECT.
    A task's own tests run a single process and cannot see a race between one writer's plan and

@@ -29,6 +29,21 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.2.3]
+
+### Changed
+
+- `process-agents-subagent-driven-development`: the severity rubric rates a plan-mandated defect by
+  its reach like any other defect (for a test, the reach of the behaviour it leaves unchecked), so
+  one only an exotic path reaches is Minor and keeps its plan-mandated label. Before, every
+  plan-mandated defect was Important, which contradicted the reach rule.
+- The rubric defines Critical: an Important defect that loses or corrupts data, opens a security
+  hole, or breaks the change's main entry point for every caller. It is handled exactly like
+  Important and only orders the report.
+- The final review's concurrency check runs against a throwaway instance the reviewer starts
+  itself and removes afterwards, never a shared, deployed or production one; when it cannot start
+  one, it reports the check as not made, with the reason.
+
 ## [12.2.2]
 
 ### Fixed

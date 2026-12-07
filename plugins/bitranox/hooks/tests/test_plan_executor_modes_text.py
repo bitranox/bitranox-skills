@@ -171,16 +171,40 @@ def test_the_severity_rubric_section_keeps_its_definitions():
     rubric = _rubric_section()
     assert "Important means the change cannot be trusted until it is fixed" in rubric
     assert '"Coverage could be broader" and polish suggestions are Minor.' in rubric
-    assert "Judge reach as well as kind." in rubric
+    assert "Judge reach as well as kind; reach lowers any kind listed as Important above." in rubric
     assert "Important is wrong behaviour a caller using the change's documented entry points" in rubric
-    assert "report it as Important, labeled plan-mandated" in rubric
     assert "helps the implementer" not in rubric
     assert "plan or brief" not in rubric
 
 
+def test_reach_decides_a_plan_mandated_defects_severity():
+    rubric = _rubric_section()
+    assert ("report it labeled plan-mandated, at the severity the paragraphs above give it: its"
+            " reach decides, as for any defect, so one only an exotic path reaches is Minor") in rubric
+    assert "report it as Important, labeled plan-mandated" not in rubric
+    prompts = _flat(_reference("reviewer-prompts.md"))
+    assert "a rubric defect the plan mandates is Important" not in prompts
+    assert '(the "Severity rubric" section below, which rates it by its reach like any other' in prompts
+
+
+def test_critical_has_a_definition_and_the_same_handling_as_important():
+    rubric = _rubric_section()
+    assert ("Critical is an Important defect that loses or corrupts data, opens a security hole, or"
+            " breaks the change's main entry point for every caller") in rubric
+    assert "it is handled exactly like Important" in rubric
+
+
+def test_the_concurrency_check_runs_on_a_throwaway_instance_or_is_reported_not_made():
+    final = _flat(_reference("final-review.md"))
+    assert ("Run them against a throwaway instance you start yourself (a database whose files sit in"
+            " your `mktemp -d` directory, a container) and remove afterwards, never a shared,"
+            " deployed or production one; if you cannot start one, report the check as not made,"
+            " with the reason.") in final
+
+
 def test_every_rating_dispatch_carries_the_rubric_as_text_not_a_link():
     prompts = _flat(_reference("reviewer-prompts.md"))
-    assert '(the "Severity rubric" section below;' in prompts
+    assert '(the "Severity rubric" section below,' in prompts
     final = _flat(_reference("final-review.md"))
     assert 'Paste into the dispatch, below the instructions, the "Severity rubric" section' in final
     assert "Re-judge each item labeled plan-mandated at the rubric's severity" in final
