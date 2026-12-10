@@ -92,11 +92,14 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   fixed in this pass is in scope, even when the order named only two
   instances: fix it in the same round or ask the one question. Recording it
   as found and left is the wave-off the Pathfinder rule forbids.
-- No reviewer is dispatched again after a fix round, so the check of the fixer's work is
-  yours. Read the round's diff from its REAL parent (the commit the fixer started from) and
-  look at the code the round ADDED (a refactor, a new helper, a new
-  test that must go RED), not only at whether the listed findings
-  are fixed: a fix round's defects sit in its own new code.
+- No end reviewer is dispatched again after its fix round, so the check of the fixer's work is
+  yours (only the run's last fix round is read once more, by the fix-diff review of SKILL.md). A
+  confirmed Critical or Important finding your check finds still unfixed gets ONE retry dispatch
+  with what you found; one still open after it is named in the final message as blocking the
+  merge and added to `OPEN-WORK.md` (SKILL.md, "A Fix That Does Not Hold"). Read the round's
+  diff from its REAL parent (the commit the fixer started from) and look at the code the round
+  ADDED (a refactor, a new helper, a new test that must go RED), not only at whether the listed
+  findings are fixed: a fix round's defects sit in its own new code.
   Two named risks belong in every check of a fix round. A fix that closes a race or conflict by
   DROPPING an outcome (a new base record, a result, a write): was the dropped value the store's
   truth? Dropping it leaves state on a stale base; the right shape applies the authoritative value

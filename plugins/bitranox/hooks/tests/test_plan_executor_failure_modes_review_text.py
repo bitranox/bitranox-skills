@@ -24,6 +24,10 @@ DEDICATED_NODE = (
     '"Dispatch the four dedicated skill reviewers together '
     '(Dedicated Skill Reviews), then ONE fix subagent"')
 FINISH_NODE = '"Use bitranox:process-ship-finishing-development-branch"'
+FIX_DIFF_NODE = (
+    '"Dispatch one consistency reviewer over the last fix round\'s diff (Fix-Diff Review), then ONE'
+    ' fix subagent"'
+)
 QUOTED_SECTION = re.compile(r'follow its section "([^"]+)"')
 
 
@@ -152,8 +156,9 @@ def test_the_flowchart_puts_it_between_the_final_review_and_finishing():
     assert f'{MODE_NODE} -> {FAILURE_MODES_NODE} [label="no - cheap"];' in text
     assert f'{MODE_NODE} -> {DEDICATED_NODE} [label="yes"];' in text
     assert f"{DEDICATED_NODE} -> {FAILURE_MODES_NODE};" in text
-    assert f"{FAILURE_MODES_NODE} -> {FINISH_NODE};" in text
-    for early in (FINAL_NODE, MODE_NODE, DEDICATED_NODE):
+    assert f"{FAILURE_MODES_NODE} -> {FIX_DIFF_NODE};" in text
+    assert f"{FIX_DIFF_NODE} -> {FINISH_NODE};" in text
+    for early in (FINAL_NODE, MODE_NODE, DEDICATED_NODE, FAILURE_MODES_NODE):
         assert f"{early} -> {FINISH_NODE}" not in text
 
 

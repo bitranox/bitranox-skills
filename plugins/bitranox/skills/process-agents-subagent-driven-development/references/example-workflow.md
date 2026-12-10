@@ -63,6 +63,11 @@ Fixer: added progress reporting, removed --json flag, each with a test that fail
 Failure-modes reviewer: variant table (path), one finding rated Medium
 [Run the finding's input: the code handles it, nothing to fix; named in the final message]
 
+[Dispatch the fix-diff reviewer over the last fix round that committed (here the final review's),
+ from the commit that fixer started from]
+Fix-diff reviewer: one Minor (a docstring still names the removed --json flag)
+[Confirmed; Minor, so named in the final message, not fixed]
+
 Done!
 ```
 
@@ -92,6 +97,7 @@ Done!
 - The final review checks the whole branch against the design and the plan, on 11 lenses
 - Quality mode adds four dedicated skill reviews of the whole branch
 - The failure-modes review finds variants that span tasks
+- The fix-diff review reads the last fix round, which no other reviewer reads
 
 **Cost:**
 - More subagent invocations (an implementer per task, the reviewers and fixers at the end)

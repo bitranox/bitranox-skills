@@ -14,7 +14,8 @@ Dispatch a code reviewer subagent to catch issues before they cascade. The revie
 ## When to Request Review
 
 **Mandatory:**
-- After completing major feature
+- After completing a major feature, except a task of a plan run with subagents: the end reviews
+  cover it (see below)
 - Before merge to main
 
 **Optional but valuable:**

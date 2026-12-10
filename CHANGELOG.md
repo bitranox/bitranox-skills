@@ -29,6 +29,30 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.4.0]
+
+### Added
+
+- `process-agents-subagent-driven-development`: every run in the subagent flow ends with a
+  fix-diff review. One consistency reviewer reads the diff of the run's last fix round from its
+  real parent, retry included, and one small fix round for its confirmed findings ends the run.
+  Its dispatch is in the new `references/fix-diff-review.md`.
+
+### Changed
+
+- `process-agents-subagent-driven-development`: a confirmed Critical or Important finding whose
+  fix does not hold gets one retry dispatch, made before the next review; one still open after it
+  is named in the final message as blocking the merge and added to `OPEN-WORK.md`.
+- A controller's own green gate re-run settles a missing gate line; after a red line it counts
+  only once the controller has named why the runs differ, and that cause goes into the ledger.
+- The dedicated skill reviewers of quality mode also get `USER-DECISIONS.jsonl`,
+  `.bitranox/sdd/decisions.md` and `EXECUTION-USER-REVIEW.md`, so a decided departure is not
+  reported as a defect.
+- Parallel Execution ends with the end reviews of its mode, and Attended Mode runs the four
+  dedicated skill reviews when quality mode was named.
+- `process-review-requesting-code-review`: the mandatory review after a major feature does not
+  apply to a task of a plan run with subagents; the executor's end reviews cover it.
+
 ## [12.3.1]
 
 ### Changed

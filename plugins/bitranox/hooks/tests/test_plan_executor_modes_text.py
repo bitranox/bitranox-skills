@@ -110,7 +110,7 @@ def test_no_mode_runs_a_task_reviewer_and_the_end_reviews_keep_their_order():
     assert "No task reviewer runs between tasks, in either mode" in process
     assert ("the final whole-branch review with its one fix round; in quality mode then the four"
             " dedicated skill reviews with their one fix round") in process
-    assert "then the failure-modes review." in process
+    assert "then the failure-modes review; then the fix-diff review over the last fix round." in process
     status = _flat(_section("## Handling Implementer Status"))
     assert "**DONE:** No reviewer is dispatched for the task, in either mode." in status
     templates = _section("## Prompt Templates")
@@ -219,8 +219,9 @@ def test_every_rating_dispatch_carries_the_rubric_as_text_not_a_link():
 
 def test_every_dispatched_reviewer_is_read_only_with_scratch_outside_the_worktree():
     constructing = _flat(_section("## Constructing Reviewer Prompts"))
-    assert ("the lens review, the final whole-branch review, the dedicated skill reviews and the"
-            " failure-modes review) is read-only on the checkout") in constructing
+    assert ("the lens review, the final whole-branch review, the dedicated skill reviews, the"
+            " failure-modes review and the fix-diff review) is read-only on the checkout"
+            ) in constructing
     final = _flat(_reference("final-review.md"))
     for page in (constructing, final):
         assert "change no file, index entry, HEAD or branch" in page
