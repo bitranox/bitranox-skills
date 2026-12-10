@@ -110,21 +110,22 @@ def _tolerate_unencodable_output():
 _SEPS = re.compile("[" + re.escape(os.sep + (os.altsep or "")) + "]")
 
 
-def _literal_top(pattern):
+def _literal_top(pattern, *, seps=_SEPS):
     """The pattern's leading directories before its first magic part, spelled as the pattern
     spells them, or its drive alone ("" for a relative pattern that starts with magic).
 
     glob.glob keeps that prefix as written and joins only what it finds below it with os.sep, so
     `src/a/**/` gives `src/a\\b\\` on Windows. Rejoining the prefix with os.sep would give
     `src\\a\\b\\`: the same file, but not the string glob returns. A prefix that is only a root
-    keeps its one separator character."""
+    keeps its one separator character. `seps` is the platform's separator set; a test passes
+    Windows' set to check the rule on any host."""
     drive, rest = os.path.splitdrive(pattern)
     end, start = None, 0
-    for part in _SEPS.split(rest)[:-1]:
+    for part in seps.split(rest)[:-1]:
         if glob.has_magic(part):
             break
         end = start + len(part)
-        start = end + 1  # _SEPS matches exactly one separator character
+        start = end + 1  # seps matches exactly one separator character
     if end is None:
         return drive
     return drive + (rest[:1] if end == 0 else rest[:end])
