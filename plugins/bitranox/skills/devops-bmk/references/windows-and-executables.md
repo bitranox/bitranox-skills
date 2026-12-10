@@ -44,7 +44,7 @@ release, uploads them plus a `SHA256SUMS` file. `make build-exe` builds them wit
 [tool.bmk.nuitka]
 targets = ["windows-x86_64", "linux-x86_64-manylinux", "linux-x86_64-debian"]
 entry = "mytool"            # optional, a [project.scripts] name; default the first one
-nuitka-args = []            # optional, passed to Nuitka; --mode and --output-* are refused
+nuitka-args = []            # optional, extra Nuitka flags; what is refused is listed below
 include-package-data = true # optional (default): ship the entry package's data files
 ```
 
@@ -52,6 +52,38 @@ include-package-data = true # optional (default): ship the entry package's data 
   CLI that reads its own `defaultconfig.toml` runs compiled (without it the compile succeeds and
   the binary dies on start). `include-package-data = false` turns it off; a `nuitka-args` entry
   naming that package, with or without a `:pattern`, replaces bmk's flag.
+- `nuitka-args`, the table's and an `executables` item's, take flags only, a flag's value written
+  as `--name=value`: at most 256, none empty. Refused, since bmk sets them: `--mode`,
+  `--onefile`, `--standalone`, `--output-dir`, `--output-filename` (or `-o`), `--main`,
+  `--script-name` and `--main-entry-point`, also abbreviated as Nuitka reads them (`--output-fi`);
+  and a bare word or `--`, which Nuitka would read as the file to compile, so
+  `["--include-package-data", "mytool"]` is refused and `["--include-package-data=mytool"]` is not.
+- Several executables from one project (a console and a window program, like `python.exe` and
+  `pythonw.exe`) go under `executables` instead of `entry` (the two together are refused):
+
+  ```toml
+  [tool.bmk.nuitka]
+  targets = ["windows-x86_64"]
+  nuitka-args = ["--enable-plugin=tk-inter"]   # every executable
+  executables = [
+      { entry = "mytool" },
+      { entry = "mytoolw", nuitka-args = ["--windows-console-mode=disable"] },
+  ]
+  ```
+
+  Each is built for every target, named after its entry (`mytoolw-1.2.3-windows-x86_64.exe`) and
+  cached apart; `make release` attaches all of them, in one `release.json` and one `SHA256SUMS`.
+  An item's `nuitka-args` come after the table's. An unknown item key, an entry listed twice (also
+  when the two differ only in case) and an empty list are refused. `ARGS="--entry mytoolw"` builds
+  that one alone, with its own arguments. The `build-exe` JSON adds `entries` (every executable the
+  run set out to build) and an `entry` on each asset and failure. Every build runs the executable
+  once with `--version`, so a window program must exit 0 on `--version` without a console.
+- An executable's name (its `[project.scripts]` key) names its files, so it must be a plain file
+  name: a letter or digit first, then only letters, digits and `. _ + -`, at most 64 characters.
+  Any other name is refused before anything builds, exit 78, from `entry`, an `executables` item,
+  `ARGS="--entry NAME"` and the first `[project.scripts]` name alike. The version goes into the
+  file names too: one with an epoch (`1!2.0`) or over 105 characters is refused before anything
+  builds, exit 22.
 
 - Targets are `<os>-<arch>[-<base>]`. Linux targets build in docker on this machine (docker and uv
   on PATH): `manylinux` is the oldest-glibc build (manylinux_2_28 by default, for old
@@ -70,7 +102,10 @@ include-package-data = true # optional (default): ship the entry package's data 
   newer (the glibc of the container it was built in, read there), `mytool-1.2.3-windows-x86_64.exe`
   on Windows. A build from a tree with uncommitted changes carries `+dirty` after the version
   (`mytool-1.2.3+dirty-linux-x86_64-glibc2.41`) and is never cached; a clean tree's build is
-  cached, so the same commit builds again in seconds.
+  cached, so the same commit builds again in seconds. The cache keeps the 4 working trees used
+  last, each with all its entries (one per executable and per `[nuitka]` settings); the tree a
+  run just built is one of the 4 and is never pruned, and a build copied from the cache counts as
+  use.
 - `make build-exe TARGET=linux-x86_64-debian-bookworm` (bmk: `bmk build-exe --target ...`, which
   repeats) builds only the named targets, listed in the table or not, from the working tree as it
   is; a project without the table can test-build this way too (the executable runs the first
@@ -79,7 +114,9 @@ include-package-data = true # optional (default): ship the entry package's data 
   every target form and whether this machine can build it.
 - Exit codes: 0 every target built, 1 a target failed (its last log lines are in the output), 2 it
   cannot build here (no docker or uv, no `[windows]` host, no classifier for the build Python, an
-  aarch64 target), 22 a `[project].version` bmk would not release, 78 a bad target name or table.
+  aarch64 target), 22 a `[project].version` bmk would not release or a file name cannot carry, 78
+  a bad target name, executable name or any other value of the table refused above (a refused
+  `nuitka-args` flag, a duplicate entry), before anything builds.
   Through `make` every failure reads 2, so run `bmk build-exe` when the code matters.
 - `make release` on such a project also needs `gh`, a clean tree (untracked files count) and the
   `test-all` pass; one failed target stops it before anything is pushed. When the upload fails after

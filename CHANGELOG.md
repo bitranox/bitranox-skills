@@ -29,6 +29,19 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.3.1]
+
+### Changed
+
+- `devops-bmk`: the executables page (`references/windows-and-executables.md`) follows bmk's
+  multi-executable change. It documents the `[tool.bmk.nuitka] executables` list (several
+  executables from one project, each with its own `nuitka-args`), every `nuitka-args` form bmk
+  refuses (the flags bmk sets, also abbreviated, `-o`, a bare word or `--`; a value is written as
+  `--name=value`), the executable-name and version rules, that the cache keeps the 4 trees used
+  last with every entry and never prunes the tree a run just built, that `build-exe`'s `entries`
+  lists every executable a run set out to build, and which refusals exit 22 and 78. The page is
+  byte-identical to bmk's copy.
+
 ## [12.3.0]
 
 ### Changed
