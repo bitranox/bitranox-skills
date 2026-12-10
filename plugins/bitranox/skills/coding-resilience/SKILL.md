@@ -1,6 +1,6 @@
 ---
 name: coding-resilience
-description: Use when code depends on any external resource that can be absent, slow, flaky, rate-limited, or vanish mid-run - a network connection, remote service or HTTP/REST API, proxy, DNS name, database or connection pool, mount, disk space, CPU/memory headroom, or SSH/VNC session. Keywords - retry, backoff, jitter, timeout, health check, circuit breaker, graceful degradation, self-healing, pool eviction, rate limit, 429, connection reset, flaky, hang. For where resilience lives in a layered app see coding-python-clean-architecture; for library picks see coding-python-use-modern-libraries.
+description: Use when code depends on any external resource that can be absent, slow, flaky, rate-limited, or vanish mid-run - a network connection, remote service or HTTP/REST API, proxy, DNS name, database or connection pool, mount, disk space, CPU/memory headroom, or SSH/VNC session. Keywords - retry, backoff, jitter, timeout, health check, circuit breaker, graceful degradation, self-healing, pool eviction, rate limit, 429, connection reset, flaky, hang. For where resilience lives in a layered app see coding-clean-architecture; for library picks see coding-python-use-modern-libraries.
 ---
 
 # Design for self-healing; never assume an external resource is up
@@ -11,7 +11,7 @@ No external resource is guaranteed. A connection, remote service, API, proxy, DN
 CPU/memory, mount, or DB pool can be absent, slow, flaky, rate-limited, or vanish mid-run. Never
 treat one as granted or stable. Build the self-healing in from the start instead of coding the
 happy path and bolting on error handling later. Resilience lives at the I/O boundary (the adapter),
-not in the domain - see `bitranox:coding-python-clean-architecture`.
+not in the domain - see `bitranox:coding-clean-architecture`.
 
 ## When to use
 

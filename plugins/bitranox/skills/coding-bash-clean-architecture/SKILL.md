@@ -1,11 +1,15 @@
 ---
 name: coding-bash-clean-architecture
-description: Use when structuring Bash 4.3+ scripts or multi-file projects with clean architecture, reviewing layer dependency violations in shell scripts, deciding where functions belong across domain, application, adapter, and composition layers, or setting up ports and dependency inversion in bash
+description: Use when structuring Bash 4.3+ scripts or multi-file projects with clean architecture, reviewing layer dependency violations in shell scripts, deciding where functions belong across domain, application, adapter, and composition layers, or setting up ports and dependency inversion in bash. Loads alongside bitranox:coding-clean-architecture.
 ---
 
 # Clean Architecture for Bash
 
 ## Overview
+
+Invoke `bitranox:coding-clean-architecture` as well: it holds the method every language shares
+(boundaries, the reliability patterns, the testing strategy, the composition root). This skill
+holds how to do it in Bash.
 
 Framework-agnostic, structured Bash architecture optimized for **change**, **testability**, and **clear boundaries**. Inner layers never call outer layer functions directly. Domain stays pure (no I/O, no external commands).
 

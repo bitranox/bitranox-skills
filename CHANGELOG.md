@@ -29,6 +29,32 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.5.0]
+
+### Added
+
+- `coding-clean-architecture`: a language-neutral router for layered (ports and adapters)
+  architecture. It holds the method every language shares (layers and the dependency rule,
+  boundaries, reliability patterns, testing strategy, composition root, non-negotiables) and
+  routes Python, Rust and Bash to one companion each. A language without a companion (Go,
+  TypeScript, Java, C#) is mapped by role, with a check that goes red on one planted violation.
+  Boundary, packaging and decoupling detail is in `references/boundaries-and-decoupling.md`.
+- `coding-rust-clean-architecture`: the Rust companion. One crate per layer, port traits owned by
+  the application crate, generics or `dyn` for a port, a `cargo metadata` allow-list test plus
+  cargo-deny `wrappers` to enforce the layers, sqlx behind a unit-of-work trait, contract tests
+  run against every adapter. Every example was built and the checks were shown to fail on a
+  planted violation; the full example workspace is in `references/example-workspace.md`.
+
+### Changed
+
+- `coding-python-clean-architecture` is now the Python companion of `coding-clean-architecture`:
+  it keeps the Python mechanics (Protocol ports, frozen dataclasses, Pydantic at the edges,
+  import-linter contracts, the typed facade) under the router's section names, and is about half
+  its former size.
+- `coding-bash-clean-architecture` loads alongside the router.
+- `coding-resilience` and `coding-input-sanitization` point at the router for where resilience
+  and boundary parsing sit in a layered application in any language.
+
 ## [12.4.0]
 
 ### Added

@@ -192,7 +192,7 @@ it keeps.
 ## See also
 
 Boundary-parsing architecture (where the edge is, typed models flowing inward):
-`bitranox:coding-data-architecture` (any language), `bitranox:coding-python-clean-architecture`
-and `bitranox:coding-python-data-architecture` (Python). The adversarial input battery for the
+`bitranox:coding-data-architecture` and `bitranox:coding-clean-architecture` (any language),
+`bitranox:coding-python-clean-architecture` and `bitranox:coding-python-data-architecture` (Python). The adversarial input battery for the
 edge's tests: `bitranox:process-test-design`. Resource guards around a boundary:
 `bitranox:coding-resilience`.

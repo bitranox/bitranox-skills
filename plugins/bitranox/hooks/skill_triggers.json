@@ -48,6 +48,26 @@
   "redirections",
   "builtins"
  ],
+ "coding-clean-architecture": [
+  "structuring",
+  "project",
+  "service",
+  "language",
+  "layers",
+  "domain",
+  "application",
+  "adapters",
+  "composition",
+  "root",
+  "ports",
+  "hexagonal",
+  "architecture",
+  "deciding",
+  "framework-centric",
+  "coding-python-clean-architecture",
+  "coding-rust-clean-architecture",
+  "coding-bash-clean-architecture"
+ ],
  "coding-consistency": [
   "change",
   "checked",
@@ -168,14 +188,14 @@
   "layered",
   "ports-and-adapters",
   "architecture",
-  "reviewing",
-  "layer",
-  "dependency",
-  "violations",
-  "scaffolding",
-  "domain-driven",
-  "designs",
-  "deciding"
+  "typing.protocol",
+  "ports",
+  "frozen",
+  "dataclass",
+  "entities",
+  "pydantic",
+  "edges",
+  "import-linter"
  ],
  "coding-python-consistency": [
   "python",
@@ -518,7 +538,6 @@
   "remote",
   "service",
   "self-healing",
-  "coding-python-clean-architecture",
   "coding-python-use-modern-libraries"
  ],
  "coding-rust": [
@@ -538,6 +557,26 @@
   "review",
   "non-io",
   "non-constant-time"
+ ],
+ "coding-rust-clean-architecture": [
+  "structuring",
+  "rust",
+  "workspace",
+  "crate",
+  "domain",
+  "application",
+  "adapter",
+  "composition-root",
+  "layers",
+  "layer",
+  "binary",
+  "wiring",
+  "adapters",
+  "main.rs",
+  "e0038",
+  "async-trait",
+  "unit-of-work",
+  "cargo-deny"
  ],
  "coding-rust-consistency": [
   "rust",
