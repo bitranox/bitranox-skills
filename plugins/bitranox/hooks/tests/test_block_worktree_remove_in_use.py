@@ -26,6 +26,17 @@ def worktree(tmp_path: Path) -> Path:
     return Path(os.path.realpath(path))
 
 
+def _sh(path: Path) -> str:
+    """`path` as a Bash command operand: double-quoted, forward slashes.
+
+    Unquoted, a Windows path loses its backslashes to the shell - bash reads
+    `git worktree remove C:\\a\\wt` as `git worktree remove C:awt` - and the guard reads the
+    command the way bash does, so a fixture written with the raw path would test a removal of a
+    path that does not exist instead of the worktree on Windows.
+    """
+    return '"%s"' % path.as_posix()
+
+
 def _sleeper(cwd: Path) -> subprocess.Popen[bytes]:
     return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=cwd)
 
@@ -51,16 +62,16 @@ def holder(worktree: Path) -> Iterator[subprocess.Popen[bytes]]:
     "cd /tmp && git worktree remove {wt} && git branch -d x",
 ])
 def test_an_absolute_removal_names_its_path(command: str, worktree: Path) -> None:
-    assert G.removal_targets(command.format(wt=worktree), "/") == [str(worktree)]
+    assert G.removal_targets(command.format(wt=_sh(worktree)), "/") == [str(worktree)]
 
 
 def test_a_relative_path_resolves_from_the_cd_before_it(worktree: Path) -> None:
-    command = f"cd {worktree.parent} && git worktree remove wt"
+    command = f"cd {_sh(worktree.parent)} && git worktree remove wt"
     assert G.removal_targets(command, "/") == [str(worktree)]
 
 
 def test_a_relative_path_resolves_from_git_dash_c(worktree: Path) -> None:
-    command = f"git -C {worktree.parent} worktree remove wt"
+    command = f"git -C {_sh(worktree.parent)} worktree remove wt"
     assert G.removal_targets(command, "/") == [str(worktree)]
 
 
@@ -93,7 +104,7 @@ def test_other_statements_remove_nothing(command: str) -> None:
 def test_a_process_working_inside_the_worktree_refuses_its_removal(
     worktree: Path, holder: subprocess.Popen[bytes]
 ) -> None:
-    message = G.assess(f"git worktree remove --force {worktree}", "/")
+    message = G.assess(f"git worktree remove --force {_sh(worktree)}", "/")
     assert message is not None
     assert "WORKTREE IN USE" in message
     assert f"pid {holder.pid}:" in message
@@ -105,7 +116,7 @@ def test_the_removal_passes_once_the_holder_has_ended(worktree: Path) -> None:
     proc = _sleeper(worktree)
     proc.kill()
     proc.wait()
-    assert G.assess(f"git worktree remove {worktree}", "/") is None
+    assert G.assess(f"git worktree remove {_sh(worktree)}", "/") is None
 
 
 @needs_proc
@@ -114,7 +125,7 @@ def test_a_sibling_sharing_the_name_prefix_is_not_a_holder(tmp_path: Path, workt
     sibling.mkdir()
     proc = _sleeper(sibling)
     try:
-        assert G.assess(f"git worktree remove {worktree}", "/") is None
+        assert G.assess(f"git worktree remove {_sh(worktree)}", "/") is None
     finally:
         proc.kill()
         proc.wait()
@@ -125,7 +136,7 @@ def test_this_process_and_its_ancestors_are_not_holders(
     worktree: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(worktree)
-    assert G.assess(f"git worktree remove {worktree}", "/") is None
+    assert G.assess(f"git worktree remove {_sh(worktree)}", "/") is None
 
 
 @needs_proc
@@ -138,14 +149,14 @@ def test_a_platform_without_proc_cannot_answer_and_stays_silent(
 ) -> None:
     missing = tmp_path / "no-proc"
     assert G.holders_in([str(worktree)], proc=missing) is None
-    assert G.assess(f"git worktree remove {worktree}", "/", proc=missing) is None
+    assert G.assess(f"git worktree remove {_sh(worktree)}", "/", proc=missing) is None
 
 
 @needs_proc
 def test_many_holders_are_capped_with_a_count(worktree: Path) -> None:
     procs = [_sleeper(worktree) for _ in range(7)]
     try:
-        message = G.assess(f"git worktree remove {worktree}", "/") or ""
+        message = G.assess(f"git worktree remove {_sh(worktree)}", "/") or ""
         assert message.count("\n  pid ") == 5
         assert "... and 2 more" in message
     finally:
@@ -168,7 +179,7 @@ def _run_main(monkeypatch: pytest.MonkeyPatch, event: object) -> tuple[int, str]
 def test_main_blocks_with_exit_2_and_the_whole_call_footer(
     monkeypatch: pytest.MonkeyPatch, worktree: Path, holder: subprocess.Popen[bytes]
 ) -> None:
-    event = {"tool_name": "Bash", "cwd": "/", "tool_input": {"command": f"git worktree remove {worktree}"}}
+    event = {"tool_name": "Bash", "cwd": "/", "tool_input": {"command": f"git worktree remove {_sh(worktree)}"}}
     code, err = _run_main(monkeypatch, event)
     assert code == 2
     assert f"pid {holder.pid}:" in err
@@ -179,7 +190,7 @@ def test_main_blocks_with_exit_2_and_the_whole_call_footer(
 def test_main_ignores_a_tool_that_is_not_a_shell(
     monkeypatch: pytest.MonkeyPatch, worktree: Path, holder: subprocess.Popen[bytes]
 ) -> None:
-    event = {"tool_name": "Read", "cwd": "/", "tool_input": {"command": f"git worktree remove {worktree}"}}
+    event = {"tool_name": "Read", "cwd": "/", "tool_input": {"command": f"git worktree remove {_sh(worktree)}"}}
     assert _run_main(monkeypatch, event) == (0, "")
 
 

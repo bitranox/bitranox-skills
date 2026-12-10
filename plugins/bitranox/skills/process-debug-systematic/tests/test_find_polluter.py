@@ -11,6 +11,7 @@ Exit contract: 0 clean, 1 found, 2 error (usage, empty glob, runner never ran), 
 """
 import glob
 import os
+import re
 import subprocess
 import sys
 
@@ -311,3 +312,16 @@ def test_the_junction_free_glob_matches_exactly_what_glob_matches(tmp_path, monk
     pattern = pattern.replace("ABS", str(tmp_path))
     expected = sorted(glob.glob(pattern, recursive=True))
     assert sorted(find_polluter._glob_no_junction(pattern)) == expected
+
+
+@pytest.mark.parametrize(("pattern", "top"), [
+    ("src/a/**/", "src/a"), ("./src/**/*.ts", "./src"), ("src\\a/**", "src\\a"),
+    ("/**", "/"), ("\\**", "\\"), ("**/x", ""), ("src/**", "src")])
+def test_the_walk_starts_from_the_prefix_as_the_pattern_spells_it(monkeypatch, pattern, top):
+    """glob.glob keeps the pattern's literal leading directories as written and joins only what it
+    finds below them with os.sep, so on Windows `src/a/**/` gives `src/a\\b\\`. The oracle test
+    above shows that only on a Windows host; this one reaches the same rule on any host by giving
+    the module Windows' separator set, the one platform fact the prefix depends on."""
+    monkeypatch.setattr(find_polluter, "_SEPS", re.compile(r"[\\/]"))
+    monkeypatch.setattr(find_polluter.os, "sep", "\\")
+    assert find_polluter._literal_top(pattern) == top

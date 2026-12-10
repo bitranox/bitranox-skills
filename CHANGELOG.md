@@ -29,6 +29,20 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.7.1]
+
+### Fixed
+
+- `process-debug-systematic`: `find_polluter.py`'s junction-free glob now returns the strings
+  `glob.glob(recursive=True)` returns on Windows too. It rejoined the pattern's literal leading
+  directories with `os.sep`, so `src/a/**/` came back as `src\a\b\` where glob gives `src/a\b\`:
+  the same files, spelled differently. The prefix now keeps the pattern's own spelling.
+- `block-worktree-remove-in-use` tests: the commands they build quote the worktree path with
+  forward slashes. An unquoted Windows path loses its backslashes to bash (`C:\a\wt` reads as
+  `C:awt`, checked against Git Bash on Windows), and the guard reads the command the way bash
+  does, so on Windows the tests asked about a path that does not exist. The guard itself was
+  right.
+
 ## [12.7.0]
 
 ### Changed
