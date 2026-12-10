@@ -128,10 +128,13 @@ request leaves it open, ask in the same question that proposes this review (see
    is dispatched as in stage 1. Reviewer 9 gets the same dispatch except that it loads no skill:
    paste the section "The documentation reviewer (9)" below into its dispatch in full, as the
    steps it follows and its only concern.
-3. Confirm, merge, then ONE fixer for the confirmed Critical and Important findings, as in
-   stage 1. Accept a documentation fix only when the finding's example, run again, now gives what
-   the page says, or the page now matches the code line the finding cited; one that does not is
-   reverted like any other.
+3. Confirm, merge, then ONE fixer for the confirmed Critical and Important findings, as in stage 1.
+   A confirmed Critical or Important documentation defect the change did not cause is fixed by this
+   fixer too, in a commit of its own, separate from the commits that answer the change's own
+   findings, and that commit's message says the defect predates the change; a Minor one is reported,
+   like every Minor finding. Accept a documentation fix only when the finding's example, run again,
+   now gives what the page says, or the page now matches the code line the finding cited; one that
+   does not is reverted like any other.
 
 ## The documentation reviewer (9)
 
@@ -146,8 +149,13 @@ reviewer reports it. A wrong or missing item the change did not cause is reporte
    the tests, man pages, example and sample configs (`*.example`, `.env.example`, configs under
    `docs/` or `examples/`), and every `SKILL.md` with the files beside it (`references/`). Add
    the `--help` output of every command and subcommand, and the docstrings of every public name
-   (a name callers outside its module use), changed or not. Read every listed page; with none
-   found, report the patterns searched and the count 0.
+   (a name callers outside its module use), changed or not. Add the human-readable text fields
+   of the packaging metadata: the description, keywords and project URL labels in
+   `pyproject.toml` (or `package.json`, `Cargo.toml`), each classifier that states a feature, the
+   descriptions in `plugin.json` and `marketplace.json`, and any other text a package listing
+   shows. Its technical fields (versions, build configuration, dependency pins) stay out: their
+   own tools check them. Read every listed page; with none found, report the patterns searched
+   and the count 0.
 2. **List what the change does**, from the whole range including the stage 1 fix commits: each
    added or changed option, config key, default, exit code, refusal and its message, output
    field, file it reads or writes, public name, and rule (what is kept, cached, skipped,
@@ -164,17 +172,21 @@ reviewer reports it. A wrong or missing item the change did not cause is reporte
    `HOME` (and `XDG_CONFIG_HOME`, `APPDATA`) pointed into the temporary directory. One that needs
    a network, a remote host or credentials, or still writes outside the temporary directory, is
    listed as not run, with that reason.
-5. **Each finding gives**, in the stage 1 form, the page and line, the behaviour it misses or
-   states wrongly, and as its evidence the command run with its output and exit code, or the code
-   line. Rate it on the Severity rubric by what a reader who follows the page then does, not by
-   whether the page is silent or false: a silent page that leads its reader into the new refusal
-   misleads like a wrong one.
+5. **Each finding gives**, in the stage 1 form, the page and line, the behaviour it misses or states
+   wrongly, and as its evidence the command run with its output and exit code, or the code line, and
+   whether the range caused it or it predates the range. The range caused it when the page was right
+   at the base and the range's code made it wrong or incomplete, a page the range never touched
+   included; it predates the range when the page was already wrong or missing at the base. Rate it
+   on the Severity rubric by what a reader who follows the page then does, not by whether the page
+   is silent or false: a silent page that leads its reader into the new refusal misleads like a
+   wrong one.
 6. **End with the counts:** pages listed and read, examples run, and examples not run with their
    reasons.
 
 ## The report
 
-- Every finding fixed, with its commit, and every fix reverted because it failed the check.
+- Every finding fixed, with its commit, each documentation defect that predates the change marked
+  as such, and every fix reverted because it failed the check.
 - Every Minor finding, and every finding that did not confirm, with what you found; neither is
   fixed.
 - Every reviewer that did not run, with its reason.
@@ -197,6 +209,7 @@ cost has not been measured, so quote no figure.
 | "The diff touches no page, so the docs are fine"        | A page the change should have changed is silent. Only a list taken from the repo finds it. |
 | "The page is silent, not false, so it is Minor"         | Rate by what its reader then does; one led into the new refusal is misled.                 |
 | "The example reads right"                               | A wrong option name can be accepted and fall back to a default. Run it.                    |
+| "The page was wrong before this change, leave it"       | Critical or Important: fix it in a commit of its own that says it predates the change.     |
 
 ## See also
 

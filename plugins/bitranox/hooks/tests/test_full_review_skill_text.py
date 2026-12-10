@@ -2,9 +2,10 @@
 
 The skill is a fixed reviewer table, two stages and an order. Each test pins one of them, so an
 edit that drops a reviewer, moves consistency or documentation back into the first stage, lets the
-documentation reviewer take its pages from the diff, points at a script or rubric that no longer
-exists, or stops the requesting skill from proposing the full review fails here instead of
-reaching readers. The router test checks that a user's review request surfaces
+documentation reviewer take its pages from the diff or drop the packaging text fields from its
+list, stops fixing a pre-existing documentation defect in a commit of its own, points at a script
+or rubric that no longer exists, or stops the requesting skill from proposing the full review
+fails here instead of reaching readers. The router test checks that a user's review request surfaces
 the skill from the shipped trigger map.
 """
 import json
@@ -98,6 +99,34 @@ def test_the_documentation_reviewer_lists_pages_from_the_repo_and_executes_examp
     assert "Completeness:" in flat
     assert "Correctness: execute, do not read." in flat
     assert "compare the RESULT" in flat
+
+
+def _docs_section():
+    return _raw().split("## The documentation reviewer (9)", 1)[1].split("\n## ", 1)[0]
+
+
+def test_the_page_list_takes_packaging_text_fields_and_leaves_technical_fields_out():
+    flat = " ".join(_docs_section().split())
+    assert "Add the human-readable text fields of the packaging metadata" in flat
+    for field in ("`pyproject.toml`", "`plugin.json`", "`marketplace.json`", "keywords"):
+        assert field in flat, f"the packaging text fields do not name {field}"
+    assert (
+        "Its technical fields (versions, build configuration, dependency pins) stay out" in flat
+    )
+
+
+def test_a_pre_existing_documentation_defect_is_fixed_in_a_commit_of_its_own():
+    stage_two = _raw().split("## Stage 2", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(stage_two.split())
+    assert (
+        "A confirmed Critical or Important documentation defect the change did not cause is fixed"
+        " by this fixer too, in a commit of its own" in flat
+    )
+    assert "that commit's message says the defect predates the change" in flat
+    assert "a Minor one is reported" in flat
+    assert "whether the range caused it or it predates the range" in " ".join(
+        _docs_section().split()
+    )
 
 
 def test_every_cross_reference_names_an_existing_skill():

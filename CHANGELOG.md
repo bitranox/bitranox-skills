@@ -41,6 +41,13 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   a reader who follows the page then does, silent or false; and reports its page and example
   counts. A documentation fix is accepted only when its example, run again, gives what the page
   says, or the page matches the cited code line.
+- `coding-full-review`: the documentation reviewer also reads the human-readable text fields of
+  packaging metadata (the description, keywords and project URL labels in `pyproject.toml`,
+  `package.json` or `Cargo.toml`, a classifier that states a feature, the `plugin.json` and
+  `marketplace.json` descriptions); versions, build configuration and dependency pins stay out.
+  Each documentation finding says whether the change caused it or it predates the change; a
+  confirmed Critical or Important one that predates it is fixed by the stage 2 fixer in a commit
+  of its own whose message says so, and a Minor one is reported.
 - `process-review-requesting-code-review`: the full-review proposal names the documentation
   reviewer.
 
