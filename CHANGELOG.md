@@ -29,6 +29,21 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.3.0]
+
+### Changed
+
+- `coding-full-review`: a documentation reviewer (9) runs in stage 2 beside consistency. It lists
+  every documentation page of the repo at HEAD (README, CHANGELOG, `docs/`, other tracked pages,
+  example configs, every `SKILL.md` with its references, every `--help`, public docstrings), never
+  from the diff; checks each behaviour the change adds or alters against every page that covers
+  its kind; runs every example in a temporary copy and compares the result; rates a finding by what
+  a reader who follows the page then does, silent or false; and reports its page and example
+  counts. A documentation fix is accepted only when its example, run again, gives what the page
+  says, or the page matches the cited code line.
+- `process-review-requesting-code-review`: the full-review proposal names the documentation
+  reviewer.
+
 ## [12.2.4]
 
 ### Changed

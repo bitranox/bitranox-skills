@@ -34,8 +34,10 @@ first propose `bitranox:coding-full-review` as the recommended reviewer, in one 
 running anything:
 
 - **Full review (recommended):** one reviewer per review skill (input sanitization, failure
-  modes, resilience, data architecture, test design, refactoring, performance), and consistency,
-  which runs last over their fixes when fixing. Most thorough; costs the most (not measured).
+  modes, resilience, data architecture, test design, refactoring, performance), then consistency
+  and documentation (every page of the repo, README, CHANGELOG, docs and `SKILL.md` pages
+  included, checked for what is wrong and what is missing), which run last over their fixes when
+  fixing. Most thorough; costs the most (not measured).
 - **One generic reviewer:** the single reviewer below. Cheaper; loads no review skill.
 - **Built-in `/code-review`:** a bug hunt only.
 

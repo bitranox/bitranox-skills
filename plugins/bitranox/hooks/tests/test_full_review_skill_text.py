@@ -1,9 +1,10 @@
 """Text checks for the coding-full-review skill and the proposal that routes a review request to it.
 
 The skill is a fixed reviewer table, two stages and an order. Each test pins one of them, so an
-edit that drops a reviewer, moves consistency back into the first stage, points at a script or
-rubric that no longer exists, or stops the requesting skill from proposing the full review fails
-here instead of reaching readers. The router test checks that a user's review request surfaces
+edit that drops a reviewer, moves consistency or documentation back into the first stage, lets the
+documentation reviewer take its pages from the diff, points at a script or rubric that no longer
+exists, or stops the requesting skill from proposing the full review fails here instead of
+reaching readers. The router test checks that a user's review request surfaces
 the skill from the shipped trigger map.
 """
 import json
@@ -22,6 +23,9 @@ SKILL = "coding-full-review"
 REQUESTING = "process-review-requesting-code-review"
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 TABLE_ROW = re.compile(r"^\| ([0-9]+) +\| ([0-9]+) +\| `bitranox:([a-z0-9-]+)` +\|", re.MULTILINE)
+DOCS_ROW = re.compile(
+    r"^\| 9 +\| 2 +\| no skill; follows \"The documentation reviewer \(9\)\" below +\|", re.MULTILINE
+)
 PLUGIN_PATH = re.compile(r"\$CLAUDE_PLUGIN_ROOT/(skills/[A-Za-z0-9_./-]+)")
 
 EXPECTED_ORDER = [
@@ -73,12 +77,27 @@ def test_data_architecture_and_performance_run_only_when_code_outside_tests_chan
     )
 
 
-def test_consistency_alone_in_stage_two_reads_the_stage_one_fix_commits():
+def test_stage_two_runs_consistency_and_documentation_over_the_stage_one_fix_commits():
     stage_two = [skill for _, stage, skill in EXPECTED_ORDER if stage == 2]
     assert stage_two == ["coding-consistency"]
+    assert len(DOCS_ROW.findall(_raw())) == 1, "row 9, the documentation reviewer, is not stage 2"
     flat = _flat()
     assert "over the whole range including the stage 1 fix commits" in flat
+    assert "Dispatch the consistency reviewer (8) and the documentation reviewer (9) together" in flat
     assert "read each stage 1 fix commit against the finding it answers" in flat
+
+
+def test_the_documentation_reviewer_lists_pages_from_the_repo_and_executes_examples():
+    raw = _raw()
+    assert re.search(r"^## The documentation reviewer \(9\)$", raw, re.MULTILINE)
+    section = raw.split("## The documentation reviewer (9)", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(section.split())
+    assert "List the pages from the repo at HEAD, never from the diff." in flat
+    for kind in ("README", "CHANGELOG", "`docs/`", "`--help`", "`SKILL.md`"):
+        assert kind in flat, f"the page list does not name {kind}"
+    assert "Completeness:" in flat
+    assert "Correctness: execute, do not read." in flat
+    assert "compare the RESULT" in flat
 
 
 def test_every_cross_reference_names_an_existing_skill():
@@ -118,6 +137,7 @@ def test_requesting_code_review_proposes_the_full_review_for_a_user_request():
     assert "## When the user asks for a review" in _raw(REQUESTING)
     assert "first propose `bitranox:coding-full-review` as the recommended reviewer" in flat
     assert "in one question, before running anything" in flat
+    assert "and documentation" in flat
     assert "A review you request yourself between your own steps" in flat
     assert "proposes nothing" in flat
 
