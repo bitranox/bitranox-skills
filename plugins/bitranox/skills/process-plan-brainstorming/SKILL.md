@@ -47,6 +47,12 @@ Start by understanding the current project context, then ask questions one at a 
 - Focus on understanding: purpose, constraints, success criteria
 
 **Exploring approaches:**
+- **When the brainstorm settles any part of a design (structure, data model, failure handling),
+  load the design-side skills with the Skill tool before proposing approaches or the design:**
+  `bitranox:coding-clean-architecture`, `bitranox:coding-data-architecture` and
+  `bitranox:coding-failure-modes`, plus `bitranox:coding-resilience` when the code uses an
+  external resource at run time and `bitranox:coding-input-sanitization` when it takes untrusted
+  input (the set `bitranox:process-plan-writing-plans` loads before writing tasks)
 - Propose 2-3 different approaches with trade-offs
 - Present options conversationally with your recommendation and reasoning
 - Lead with your recommended option and explain why

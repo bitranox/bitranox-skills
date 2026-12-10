@@ -23,6 +23,24 @@ Assume they are a skilled developer, but know almost nothing about our toolset o
 
 If the spec covers multiple independent subsystems, it should have been broken into sub-project specs during brainstorming. If it wasn't, suggest breaking this into separate plans, one per subsystem. Each plan should produce working, testable software on its own.
 
+## Design Skills Before the Tasks
+
+Before writing tasks for a plan that adds or changes code, load with the Skill tool
+`bitranox:coding-clean-architecture`, `bitranox:coding-data-architecture` and
+`bitranox:coding-failure-modes`, plus `bitranox:coding-resilience` when the code uses an external
+resource at run time (network, service, database, a mount, disk space; editing files in the
+repository is not one) and `bitranox:coding-input-sanitization` when it takes untrusted input.
+Each routes to the skill for the work's language. Use them to settle in the plan the layer each
+file belongs to, the data model, and how each failure is handled, so every task carries those
+decisions instead of each implementer making its own. The author of a documentation-only plan
+loads none of them.
+
+**Each task names its skills on one line,** `**Skills:**` in its header: the coding skills that
+apply to it beyond the executor's standing list ("Skills Every Writer Loads" in
+`bitranox:process-agents-subagent-driven-development`, which already holds the five above), such
+as a framework or library skill, or `none`. The line travels into the task's brief, and the
+implementer loads what it names.
+
 ## Plans Over a Day's Work: Three Altitudes
 
 When the work spans more than a day, do not write one detailed plan: a plan written at task altitude is reviewed at task altitude, so scope, sequencing, prerequisites in other projects and adopt-versus-rebuild stay invisible. Instead:
@@ -122,6 +140,8 @@ A task is the smallest unit that carries its own test cycle and is worth a fresh
 - Modify: `exact/path/to/existing.py:123-145`
 - Test: `tests/exact/path/to/test.py`
 
+**Skills:** [coding skills beyond the executor's standing list, e.g. a framework skill; or none]
+
 **Interfaces:**
 - Consumes: [what this task uses from earlier tasks - exact signatures]
 - Produces: [what later tasks rely on - exact function names, parameter and return types.
@@ -193,7 +213,9 @@ Every step must contain the actual content an engineer needs. These are **plan f
 - Exact file paths always
 - Complete code in every step: if a step changes code, show the code (not "add validation")
 - Exact commands with expected output
-- Reference relevant skills by name with a REQUIRED marker (e.g. `REQUIRED SUB-SKILL: bitranox:process-test-driven-development`)
+- Coding skills a task needs beyond the executor's list go on its `**Skills:**` line; reference any
+  other skill a step relies on by name with a REQUIRED marker (e.g.
+  `REQUIRED SUB-SKILL: bitranox:process-test-driven-development`)
 - DRY, YAGNI, TDD, frequent commits
 
 ## Self-Review

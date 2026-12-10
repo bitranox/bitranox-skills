@@ -44,14 +44,15 @@ Subagent (general-purpose):
     - `bitranox:coding-resilience`
     - `bitranox:coding-refactoring`
     - `bitranox:coding-data-architecture`
+    - `bitranox:coding-clean-architecture`
     - `bitranox:coding-performance-review`
 
-    Skip only these three, and only when the reason holds: `coding-input-sanitization`
+    Skip only these four, and only when the reason holds: `coding-input-sanitization`
     when your task touches no untrusted input; `coding-resilience` when your code
     uses no external resource at run time (network, service, database, a mount,
     disk space; editing files in the repository is not one);
-    `process-test-driven-development` when your task changes no code
-    (documentation only). The session's SUBAGENT-STOP note does not exempt you
+    `process-test-driven-development` and `coding-clean-architecture` when your
+    task changes no code (documentation only). The session's SUBAGENT-STOP note does not exempt you
     from this list. Each skip goes in your report with the condition above that
     holds for your task.
 

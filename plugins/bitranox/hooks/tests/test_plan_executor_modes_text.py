@@ -21,6 +21,7 @@ WRITER_SKILLS = (
     "coding-resilience",
     "coding-refactoring",
     "coding-data-architecture",
+    "coding-clean-architecture",
     "coding-performance-review",
 )
 LENS_ITEM = re.compile(r"^(\d+)\. \*\*([A-Z][^*]+):\*\*", re.MULTILINE)
@@ -88,10 +89,18 @@ def test_the_implementer_template_lists_the_same_writer_skills_in_order():
 def test_the_implementer_template_names_each_skip_and_asks_for_it_in_the_report():
     section = " ".join(_template_skill_section().split())
     for skipped in ("coding-input-sanitization", "coding-resilience",
-                    "process-test-driven-development"):
+                    "process-test-driven-development` and `coding-clean-architecture"):
         assert f"`{skipped}` when" in section
+    assert "Skip only these four," in section
     report = (EXECUTOR / "implementer-prompt.md").read_text(encoding="utf-8")
     assert "- Skills loaded, and one line per skipped skill naming the skip condition" in report
+
+
+def test_a_documentation_only_writer_skips_clean_architecture_like_tdd():
+    """The clean architecture skill shapes code; a writer that changes no code skips it."""
+    section = _flat(_section("## Skills Every Writer Loads"))
+    assert ("one whose task changes no code (documentation only) skips "
+            "`process-test-driven-development` and `coding-clean-architecture`") in section
 
 
 def test_a_fix_dispatch_copies_the_template_skill_section():

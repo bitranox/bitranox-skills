@@ -263,16 +263,17 @@ lists equal. Each routes to the skill for the work's language where one exists.
 - `bitranox:coding-resilience`
 - `bitranox:coding-refactoring`
 - `bitranox:coding-data-architecture`
+- `bitranox:coding-clean-architecture`
 - `bitranox:coding-performance-review`
 
 A writer whose task touches no untrusted input skips `coding-input-sanitization`, one whose code
 uses no external resource at run time (network, service, database, a mount, disk space) skips
 `coding-resilience` (editing files in the repository is not one), and one whose task changes no
-code (documentation only) skips `process-test-driven-development`; each skip is one line in its
-report with the reason. A dedicated skill reviewer of quality mode loads the one skill its
-review follows, not this list (see "Dedicated Skill Reviews"). The Lens Review
-reviewer loads `coding-data-architecture` and `coding-performance-review` for its lenses 10 and
-11.
+code (documentation only) skips `process-test-driven-development` and
+`coding-clean-architecture`; each skip is one line in its report with the reason. A dedicated
+skill reviewer of quality mode loads the one skill its review follows, not this list (see
+"Dedicated Skill Reviews"). The Lens Review reviewer loads `coding-data-architecture` and
+`coding-performance-review` for its lenses 10 and 11.
 
 Before dispatch, check that every skill named here exists in the INSTALLED plugin version: a
 skill the repo ships but the installed cache predates does not load with the Skill tool. For

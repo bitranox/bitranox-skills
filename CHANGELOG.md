@@ -29,6 +29,22 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.7.0]
+
+### Changed
+
+- `process-plan-writing-plans`: before writing tasks for a plan that adds or changes code, the
+  plan author loads `coding-clean-architecture`, `coding-data-architecture` and
+  `coding-failure-modes`, plus `coding-resilience` when the code uses an external resource at run
+  time and `coding-input-sanitization` when it takes untrusted input, and settles layers, the data
+  model and failure handling in the plan. Each task carries a `**Skills:**` line naming the coding
+  skills it needs beyond the executor's standing list, which reaches the implementer's brief.
+- `process-plan-brainstorming`: a brainstorm that settles any part of a design (structure, data
+  model, failure handling) loads the same design-side skills before proposing approaches or the
+  design.
+- `process-agents-subagent-driven-development`: every implementer, fixer and the final reviewer
+  also loads `coding-clean-architecture`; a task that changes no code skips it, like TDD.
+
 ## [12.6.0]
 
 ### Changed
