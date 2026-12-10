@@ -29,6 +29,18 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.6.0]
+
+### Changed
+
+- `coding-full-review` runs `coding-clean-architecture` as reviewer 6 in stage 1, between test
+  design and refactoring, whenever the change adds or edits code outside its tests. It catches
+  layering defects no other reviewer owned: a domain importing an adapter, a framework type in a
+  use case, a port implemented in the wrong layer. The reviewers after it move down one number
+  (refactoring 7, performance 8, consistency 9, documentation 10).
+- `process-review-requesting-code-review` names the architecture reviewer in the full-review
+  option it proposes.
+
 ## [12.5.0]
 
 ### Added

@@ -1,6 +1,6 @@
 ---
 name: coding-full-review
-description: Use when the user asks for a review, code review or full review of their changes, a branch, a commit range or a pull request in any language, when one generic code review is not enough because the change touches untrusted input, external services, data models, tests, structure, speed and docs at once, or when review findings and the fixes they caused must be checked again for what the fixes broke.
+description: Use when the user asks for a review, code review or full review of their changes, a branch, a commit range or a pull request in any language, when one generic code review is not enough because the change touches untrusted input, external services, data models, layering, tests, structure, speed and docs at once, or when review findings and the fixes they caused must be checked again for what the fixes broke.
 ---
 
 # coding-full-review
@@ -34,35 +34,39 @@ built-in `/code-review`); a 0-10 rating of a whole project
 
 ## The reviewers, in order
 
-| # | Stage | Reviewer loads                                           | Runs                                                                                                      |
-|---|-------|----------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| 1 | 1     | `bitranox:coding-input-sanitization`                     | when the change reads untrusted input or writes into a sink (SQL, HTML, a shell, a path)                  |
-| 2 | 1     | `bitranox:coding-failure-modes`                          | always, its "When you review the change" steps                                                            |
-| 3 | 1     | `bitranox:coding-resilience`                             | when the change depends on a network, a service, a database, a mount or the disk                          |
-| 4 | 1     | `bitranox:coding-data-architecture`                      | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it  |
-| 5 | 1     | `bitranox:process-test-design`                           | when the change adds or edits tests                                                                       |
-| 6 | 1     | `bitranox:coding-refactoring`                            | always; each finding names the change and says it keeps behaviour                                         |
-| 7 | 1     | `bitranox:coding-performance-review`                     | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it  |
-| 8 | 2     | `bitranox:coding-consistency`                            | always, its "When you review the change" steps, over the whole range including the stage 1 fix commits    |
-| 9 | 2     | no skill; follows "The documentation reviewer (9)" below | always, over every documentation page of the repo, every `SKILL.md` included, and the stage 1 fix commits |
+| #  | Stage | Reviewer loads                                            | Runs                                                                                                      |
+|----|-------|-----------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
+| 1  | 1     | `bitranox:coding-input-sanitization`                      | when the change reads untrusted input or writes into a sink (SQL, HTML, a shell, a path)                  |
+| 2  | 1     | `bitranox:coding-failure-modes`                           | always, its "When you review the change" steps                                                            |
+| 3  | 1     | `bitranox:coding-resilience`                              | when the change depends on a network, a service, a database, a mount or the disk                          |
+| 4  | 1     | `bitranox:coding-data-architecture`                       | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it  |
+| 5  | 1     | `bitranox:process-test-design`                            | when the change adds or edits tests                                                                       |
+| 6  | 1     | `bitranox:coding-clean-architecture`                      | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it  |
+| 7  | 1     | `bitranox:coding-refactoring`                             | always; each finding names the change and says it keeps behaviour                                         |
+| 8  | 1     | `bitranox:coding-performance-review`                      | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it  |
+| 9  | 2     | `bitranox:coding-consistency`                             | always, its "When you review the change" steps, over the whole range including the stage 1 fix commits    |
+| 10 | 2     | no skill; follows "The documentation reviewer (10)" below | always, over every documentation page of the repo, every `SKILL.md` included, and the stage 1 fix commits |
 
 A conditional reviewer that does not run is named in the report with its reason, in one line
-("no untrusted input: the change reads only its own config file"). Each review skill in rows 1-8
-routes to its Python or Rust companion where the change's language has one; the reviewer loads
-that one too. Data architecture and performance judge code that ships, so a range of only prose,
-Markdown or tests gives them nothing to read; refactoring, consistency and documentation still run
-on it, since a move, a duplicated paragraph or a stale sentence is theirs.
+("no untrusted input: the change reads only its own config file"). Each review skill in rows 1-9
+routes to its companion for the change's language where it has one (Python or Rust, and Bash
+for architecture); the reviewer loads that one too. Data architecture and performance judge code
+that ships, and so does architecture, so a range of only prose, Markdown or tests gives them
+nothing to read; refactoring, consistency and documentation still run on it, since a move, a
+duplicated paragraph or a stale sentence is theirs.
 
 **Why this order.** The number is the priority when two stage 1 findings touch the same lines,
 and the order the fixer applies them in.
 - Safety first (1-3): these change behaviour, and every later concern must judge the corrected
   behaviour, not the one about to be replaced.
-- Data architecture (4) before refactoring (6): it reshapes types and signatures, and
+- Data architecture (4) before refactoring (7): it reshapes types and signatures, and
   restructuring works on top of the final types.
 - Tests (5) before structure: a test that asserts nothing protects no refactoring.
-- Refactoring (6) before performance (7): speed is judged on the final structure, and a
+- Architecture (6) before refactoring (7): it moves code between layers and ports, and
+  refactoring then restructures each piece inside the layer it ends up in.
+- Refactoring (7) before performance (8): speed is judged on the final structure, and a
   performance fix that brings back duplication is caught in stage 2.
-- Consistency (8) and documentation (9) last, together: see the core principle. Where their
+- Consistency (9) and documentation (10) last, together: see the core principle. Where their
   findings touch the same lines, consistency wins.
 
 ## Report only, or report and fix
@@ -93,7 +97,7 @@ request leaves it open, ask in the same question that proposes this review (see
 
 ## Stage 1
 
-1. Dispatch the applicable reviewers 1-7 together, each to a fresh `opus` agent at effort
+1. Dispatch the applicable reviewers 1-8 together, each to a fresh `opus` agent at effort
    `medium`, read-only on the checkout. Each dispatch says:
    - load the named skill (and its language companion) and review the whole range with it, and
      nothing else; name `$CLAUDE_PLUGIN_ROOT/skills/<skill>/SKILL.md` too, for a reviewer that
@@ -114,19 +118,19 @@ request leaves it open, ask in the same question that proposes this review (see
    the fix-dispatch contract from `reviewer-prompts.md`. It commits once per finding group, and
    each commit message names the finding ids it answers, so stage 2 can pair fix and finding.
    Accept a behaviour fix only when its covering test fails on the commit before the fix and
-   passes on it, and a refactoring or performance fix (reviewers 6 and 7) only when the covering
-   tests pass on both; a fix reported without that run is a claim. A fix that fails the check is
-   reverted, and its finding goes into the report as not fixed.
+   passes on it, and an architecture, refactoring or performance fix (reviewers 6-8) only when the
+   covering tests pass on both; a fix reported without that run is a claim. A fix that fails the
+   check is reverted, and its finding goes into the report as not fixed.
 
 ## Stage 2
 
 1. Rebuild the review package from the same base up to the new HEAD.
-2. Dispatch the consistency reviewer (8) and the documentation reviewer (9) together, and tell
+2. Dispatch the consistency reviewer (9) and the documentation reviewer (10) together, and tell
    both also to read each stage 1 fix commit against the finding it answers (the findings file
    by path): did the fix drop an outcome, leave a sibling path unchanged, add a literal for a
-   configured value, or leave prose that now says something false or nothing at all? Reviewer 8
-   is dispatched as in stage 1. Reviewer 9 gets the same dispatch except that it loads no skill:
-   paste the section "The documentation reviewer (9)" below into its dispatch in full, as the
+   configured value, or leave prose that now says something false or nothing at all? Reviewer 9
+   is dispatched as in stage 1. Reviewer 10 gets the same dispatch except that it loads no skill:
+   paste the section "The documentation reviewer (10)" below into its dispatch in full, as the
    steps it follows and its only concern.
 3. Confirm, merge, then ONE fixer for the confirmed Critical and Important findings, as in stage 1.
    A confirmed Critical or Important documentation defect the change did not cause is fixed by this
@@ -136,9 +140,9 @@ request leaves it open, ask in the same question that proposes this review (see
    now gives what the page says, or the page now matches the code line the finding cited; one that
    does not is reverted like any other.
 
-## The documentation reviewer (9)
+## The documentation reviewer (10)
 
-No review skill of this plugin checks documentation, so reviewer 9 follows these steps. It judges
+No review skill of this plugin checks documentation, so reviewer 10 follows these steps. It judges
 every page a person or an agent reads to use the project, for what is wrong AND for what is
 missing, over the whole repo and not only the files the range touches: a change that edits no page
 leaves silent every page it should have changed, and a silent page says nothing false, so no other
@@ -194,7 +198,7 @@ reviewer reports it. A wrong or missing item the change did not cause is reporte
 - That nothing reviewed the stage 2 fixer's commits, when there were any, so the user can decide
   whether they need another look.
 
-No reviewer is dispatched a second time. A run costs up to nine reviewers and two fixers; the
+No reviewer is dispatched a second time. A run costs up to ten reviewers and two fixers; the
 cost has not been measured, so quote no figure.
 
 ## Rationalizations (these do not fly)

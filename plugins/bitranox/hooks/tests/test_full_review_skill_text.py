@@ -8,6 +8,7 @@ or rubric that no longer exists, or stops the requesting skill from proposing th
 fails here instead of reaching readers. The router test checks that a user's review request surfaces
 the skill from the shipped trigger map.
 """
+
 import json
 import re
 from pathlib import Path
@@ -25,7 +26,8 @@ REQUESTING = "process-review-requesting-code-review"
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 TABLE_ROW = re.compile(r"^\| ([0-9]+) +\| ([0-9]+) +\| `bitranox:([a-z0-9-]+)` +\|", re.MULTILINE)
 DOCS_ROW = re.compile(
-    r"^\| 9 +\| 2 +\| no skill; follows \"The documentation reviewer \(9\)\" below +\|", re.MULTILINE
+    r"^\| 10 +\| 2 +\| no skill; follows \"The documentation reviewer \(10\)\" below +\|",
+    re.MULTILINE,
 )
 PLUGIN_PATH = re.compile(r"\$CLAUDE_PLUGIN_ROOT/(skills/[A-Za-z0-9_./-]+)")
 
@@ -35,9 +37,10 @@ EXPECTED_ORDER = [
     (3, 1, "coding-resilience"),
     (4, 1, "coding-data-architecture"),
     (5, 1, "process-test-design"),
-    (6, 1, "coding-refactoring"),
-    (7, 1, "coding-performance-review"),
-    (8, 2, "coding-consistency"),
+    (6, 1, "coding-clean-architecture"),
+    (7, 1, "coding-refactoring"),
+    (8, 1, "coding-performance-review"),
+    (9, 2, "coding-consistency"),
 ]
 
 
@@ -63,13 +66,18 @@ def test_front_matter_parses_to_name_and_description_only():
     assert len(meta["description"]) <= 1024
 
 
-def test_the_reviewer_table_lists_the_eight_skills_in_order_and_stage():
+def test_the_reviewer_table_lists_the_nine_skills_in_order_and_stage():
     rows = [(int(n), int(stage), skill) for n, stage, skill in TABLE_ROW.findall(_raw())]
     assert rows == EXPECTED_ORDER
 
 
-@pytest.mark.parametrize("skill", ["coding-data-architecture", "coding-performance-review"])
-def test_data_architecture_and_performance_run_only_when_code_outside_tests_changed(skill):
+@pytest.mark.parametrize(
+    "skill",
+    ["coding-data-architecture", "coding-clean-architecture", "coding-performance-review"],
+)
+def test_data_architecture_architecture_and_performance_run_only_when_code_outside_tests_changed(
+    skill,
+):
     row = next(line for line in _raw().split("\n") if f"`bitranox:{skill}`" in line)
     runs = row.rstrip(" |").rsplit("|", 1)[1].strip()
     assert runs == (
@@ -81,17 +89,19 @@ def test_data_architecture_and_performance_run_only_when_code_outside_tests_chan
 def test_stage_two_runs_consistency_and_documentation_over_the_stage_one_fix_commits():
     stage_two = [skill for _, stage, skill in EXPECTED_ORDER if stage == 2]
     assert stage_two == ["coding-consistency"]
-    assert len(DOCS_ROW.findall(_raw())) == 1, "row 9, the documentation reviewer, is not stage 2"
+    assert len(DOCS_ROW.findall(_raw())) == 1, "row 10, the documentation reviewer, is not stage 2"
     flat = _flat()
     assert "over the whole range including the stage 1 fix commits" in flat
-    assert "Dispatch the consistency reviewer (8) and the documentation reviewer (9) together" in flat
+    assert (
+        "Dispatch the consistency reviewer (9) and the documentation reviewer (10) together" in flat
+    )
     assert "read each stage 1 fix commit against the finding it answers" in flat
 
 
 def test_the_documentation_reviewer_lists_pages_from_the_repo_and_executes_examples():
     raw = _raw()
-    assert re.search(r"^## The documentation reviewer \(9\)$", raw, re.MULTILINE)
-    section = raw.split("## The documentation reviewer (9)", 1)[1].split("\n## ", 1)[0]
+    assert re.search(r"^## The documentation reviewer \(10\)$", raw, re.MULTILINE)
+    section = raw.split("## The documentation reviewer (10)", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(section.split())
     assert "List the pages from the repo at HEAD, never from the diff." in flat
     for kind in ("README", "CHANGELOG", "`docs/`", "`--help`", "`SKILL.md`"):
@@ -102,7 +112,7 @@ def test_the_documentation_reviewer_lists_pages_from_the_repo_and_executes_examp
 
 
 def _docs_section():
-    return _raw().split("## The documentation reviewer (9)", 1)[1].split("\n## ", 1)[0]
+    return _raw().split("## The documentation reviewer (10)", 1)[1].split("\n## ", 1)[0]
 
 
 def test_the_page_list_takes_packaging_text_fields_and_leaves_technical_fields_out():
@@ -110,9 +120,7 @@ def test_the_page_list_takes_packaging_text_fields_and_leaves_technical_fields_o
     assert "Add the human-readable text fields of the packaging metadata" in flat
     for field in ("`pyproject.toml`", "`plugin.json`", "`marketplace.json`", "keywords"):
         assert field in flat, f"the packaging text fields do not name {field}"
-    assert (
-        "Its technical fields (versions, build configuration, dependency pins) stay out" in flat
-    )
+    assert "Its technical fields (versions, build configuration, dependency pins) stay out" in flat
 
 
 def test_a_pre_existing_documentation_defect_is_fixed_in_a_commit_of_its_own():
@@ -167,6 +175,7 @@ def test_requesting_code_review_proposes_the_full_review_for_a_user_request():
     assert "first propose `bitranox:coding-full-review` as the recommended reviewer" in flat
     assert "in one question, before running anything" in flat
     assert "and documentation" in flat
+    assert "layering" in flat, "the proposal does not name the architecture reviewer"
     assert "A review you request yourself between your own steps" in flat
     assert "proposes nothing" in flat
 
