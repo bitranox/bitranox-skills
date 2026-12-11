@@ -134,6 +134,12 @@ SEALED_DIR = "sealed"
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 # A live run skips only what really ran; a dry run also skips what an earlier dry run did.
 DONE_LIVE, DONE_DRY = ("ran",), ("ran", "dry")
+# A dry arm whose floor could not prove the setup: its gate failed, or its suite step did not run
+# to its end. Not in DONE_DRY, so the next dry run runs it again and can confirm a fix; a suite
+# that ran and failed is no such failure (the feature it checks is missing at the base).
+DRY_FAILED = "dry-failed"
+# Every status an arm's result.json is scored under: what ran, live or dry.
+SCORED = (*DONE_DRY, DRY_FAILED)
 INTERRUPTED = "interrupted"
 # The journal step recording that the harness appended .claude/worktrees/ to the workpiece's
 # info/exclude ("added") and that prune-run took it out again ("removed").
@@ -375,8 +381,11 @@ class ArmRecord:
         out: JsonObject = {"arm": self.arm, "round": self.round, "name": self.name, "dry_run": self.dry_run,
                            **self.meta.to_json()}
         if self.frozen is not None:
+            # hashes: the sha256 of every file of the skill under test as this arm's plugin carried it
+            # (empty for a remove_skill arm), so a dry run records which SKILL.md each arm would load.
             out["frozen"] = {"ref": self.frozen.skills_ref, "overlay_written": list(self.frozen.overlay_written),
-                             "skill_removed": self.frozen.skill_removed, "removed": list(self.frozen.removed)}
+                             "skill_removed": self.frozen.skill_removed, "removed": list(self.frozen.removed),
+                             "hashes": dict(sorted(self.frozen.hashes.items()))}
         for key, value in (("install", self.install), ("worktree", self.worktree), ("linked", self.linked),
                            ("context_files", self.context_files), ("guard", self.guard)):
             if value is not None:
@@ -556,8 +565,18 @@ def _done_arms(run_dir: Path, statuses: tuple[str, ...]) -> set[tuple[JsonValue,
     return {(r.round, r.arm) for r in load_journal(run_dir) if r.step == "arm" and r.status in statuses}
 
 
+def _abs_path(raw: str) -> Path:
+    """raw with ~ expanded, made absolute against the cwd now; symlinks are kept (abspath, not resolve).
+
+    Every path the harness hands to git -C <another repo> must be absolute: git resolves a relative
+    one inside that repo, so a relative run dir put the frozen checkout and the prune-run bundle
+    inside the skills repo or the workpiece instead of the run dir.
+    """
+    return Path(os.path.abspath(Path(raw).expanduser()))
+
+
 def _run_dir(raw: str) -> Path:
-    run_dir = Path(raw).expanduser()
+    run_dir = _abs_path(raw)
     if not RUN_ID_RE.match(run_dir.name):
         raise RunRefused(f"run dir name {run_dir.name!r} must match {RUN_ID_RE.pattern}: it names branches")
     return run_dir
@@ -618,7 +637,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         _emit(args.json, "init", {"run_dir": str(run_dir)}, False, f"{run_dir} already exists; refusing to overwrite")
         return EXIT_NO
     if args.repo:
-        _refuse_run_id_collision(Path(args.repo).expanduser(), run_dir.name)
+        # Written into abtest.toml, whose workpiece.repo must be absolute: a relative --repo is
+        # resolved against the cwd now rather than refused at the seal.
+        args.repo = str(_abs_path(args.repo))
+        _refuse_run_id_collision(Path(args.repo), run_dir.name)
     (run_dir / "variants" / "V1").mkdir(parents=True)
     (run_dir / "abtest.toml").write_text(_fill_skeleton(args), encoding="utf-8")
     (run_dir / "task.md").write_text("", encoding="utf-8")
@@ -1129,8 +1151,8 @@ def _context(args: argparse.Namespace, run_dir: Path, profile: Profile,
     if not args.stop_grace_s > 0:
         raise RunRefused("--stop-grace-s must be above 0")
     return RunContext(run_dir=run_dir, profile=profile, tasks=_arm_tasks(run_dir, profile),
-                      credentials=Path(args.credentials).expanduser() if args.credentials else default_credentials(),
-                      skills_repo=Path(args.skills_repo).expanduser() if args.skills_repo else default_skills_repo(),
+                      credentials=_abs_path(args.credentials) if args.credentials else default_credentials(),
+                      skills_repo=_abs_path(args.skills_repo) if args.skills_repo else default_skills_repo(),
                       dry_run=args.dry_run, max_turns=args.max_turns, stop_grace_s=args.stop_grace_s,
                       sealed_suite=sealed_suite)
 
@@ -1169,11 +1191,24 @@ def _attempt(ctx: RunContext, round_no: int, name: str) -> ArmRecord:
                **meta)
         raise
     trigger = None if ctx.dry_run else _pause_trigger(rec.session, ctx.run_dir / "arms" / rec.arm / "stream.jsonl")
-    status = "dry" if ctx.dry_run else ("paused" if trigger else "ran")
+    status = _dry_status(rec) if ctx.dry_run else ("paused" if trigger else "ran")
     record(ctx.run_dir, step="arm", round=round_no, arm=name, status=status, stop_reason=rec.stop_reason,
            set_aside=aside, pause_trigger=trigger, **meta)
     rec.attempt = AttemptOutcome(set_aside=aside, status=status, pause_trigger=trigger)
     return rec
+
+
+def _dry_status(rec: ArmRecord) -> str:
+    """DRY_FAILED when the dry arm's floor could not prove the setup, else "dry".
+
+    The gate must pass at the base; the suite may fail there (the feature it checks is missing),
+    but only after running to its end. A failed gate, or a suite that could not start, timed out
+    or was not placed, means the setup is wrong, and the next dry run must run the arm again.
+    """
+    steps = () if rec.floor is None else rec.floor.steps
+    gate_failed = any(step.name == "gate" and not step.passed for step in steps)
+    suite_unfinished = any(step.name == "suite" and step.error is not None for step in steps)
+    return DRY_FAILED if gate_failed or suite_unfinished else "dry"
 
 
 def _pause(ctx: RunContext, args: argparse.Namespace, rec: ArmRecord, trigger: str | None) -> str:
@@ -1379,6 +1414,21 @@ def _sigterm_as_interrupt() -> Iterator[None]:
         signal.signal(signal.SIGTERM, signal.SIG_DFL if previous is None else previous)
 
 
+def _require_skills_ref(ctx: RunContext) -> None:
+    """Refuse a run whose skills repo does not hold the sealed skills_ref, before any arm starts.
+
+    The default skills repo is the marketplace clone, which need not hold a commit pinned from a
+    dev checkout; git's own refusal names neither the cause nor the remedy (and prints in the OS
+    locale), so the refusal here names --skills-repo.
+    """
+    ref, repo = ctx.profile.control.skills_ref, ctx.skills_repo
+    remedy = f"pass --skills-repo <a bitranox-skills clone that holds {ref}> on every run, the dry run included"
+    if not repo.is_dir():
+        raise RunRefused(f"the skills repo {repo} does not exist; {remedy}")
+    if git(repo, "cat-file", "-e", f"{ref}^{{commit}}").returncode != 0:
+        raise RunRefused(f"skills_ref {ref} is not a commit of the skills repo {repo}; {remedy}")
+
+
 def _filed(rec: ArmRecord) -> tuple[str, str | None]:
     """(status, pause_trigger) _attempt filed the arm under; _attempt always sets them."""
     if rec.attempt is None:
@@ -1399,6 +1449,7 @@ def _run_locked(args: argparse.Namespace, run_dir: Path) -> int:
     profile = load_profile(run_dir / "abtest.toml")
     sealed_suite = _require_seal_intact(run_dir, profile)
     ctx = _context(args, run_dir, profile, sealed_suite)
+    _require_skills_ref(ctx)
     if not ctx.dry_run:
         _require_sandbox(profile)
     for cfg in _sweep_cfgs(run_dir):
@@ -1429,8 +1480,10 @@ def _run_locked(args: argparse.Namespace, run_dir: Path) -> int:
                      "wall_s": None if session is None else session.wall_s,
                      "floor_passed": None if rec.floor is None else rec.floor.passed})
     text = "\n".join(f"{d['arm']}: {d['status']} cost={d['cost_usd']} floor={d['floor_passed']}" for d in done)
-    _emit(args.json, "run", {"done": done}, True, text or "nothing to run", skipped)
-    return EXIT_YES
+    # A dry arm that could not prove the setup answers no: the user fixes it and dry-runs again.
+    proven = not any(d["status"] == DRY_FAILED for d in done)
+    _emit(args.json, "run", {"done": done}, proven, text or "nothing to run", skipped)
+    return EXIT_YES if proven else EXIT_NO
 
 
 # --- score and prune-run -------------------------------------------------------------------------
@@ -1439,7 +1492,7 @@ def _finished(run_dir: Path) -> dict[str, abscore.RecordedResult]:
     """{label: result.json} of every arm the journal says ran or dry-ran, in journal order."""
     out: dict[str, abscore.RecordedResult] = {}
     for row in load_journal(run_dir):
-        if row.step != "arm" or row.status not in DONE_DRY:
+        if row.step != "arm" or row.status not in SCORED:
             continue
         arm_dir = run_dir / "arms" / row.label
         label = row.label

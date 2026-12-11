@@ -47,6 +47,13 @@ Adding a new `[tool.x]` table places it right after the FIRST existing `[tool.*]
 end of the file - in a `pyproject.toml` that can be above `[project.urls]`, with no blank line before
 the next header. Check where it landed before committing.
 
+When the parent's sub-tables are NOT contiguous in the file (`[tool.ruff]`, then `[build-system]`,
+then `[tool.pytest]`), `doc["tool"]` is an `OutOfOrderTableProxy`, not a `Table`, and it has no
+`.add()`: `doc["tool"].add("bmk", table)` raises `AttributeError`. Add the sub-table by item
+assignment, `doc["tool"]["bmk"] = table`, which works on both. It lands after the first `[tool.*]`
+table with no blank line before the header that follows (measured with tomlkit 0.15.3), so add that
+blank line by exact text and read the diff.
+
 ## 3. `del` leaves the comment above the key
 
 `del doc["t"]["a"]` removes the key but not the comment line above it, which then sits above the next

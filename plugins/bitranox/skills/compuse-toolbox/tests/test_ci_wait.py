@@ -1092,7 +1092,9 @@ def event_gh(rows: list[dict[str, object]], calls: list[list[str]]):
             # failure here stays an ordinary failure.
             jobs = {"jobs": [{"databaseId": 1, "steps": [{"name": "Set up job"}]}]}
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(jobs), stderr="")
-        kept = [r for r in rows if r["headSha"] == argv[argv.index("--commit") + 1]]
+        kept = rows
+        if "--commit" in argv:  # without it gh lists every recent run, newest first
+            kept = [r for r in rows if r["headSha"] == argv[argv.index("--commit") + 1]]
         if "--event" in argv:
             kept = [r for r in kept if r.get("event") == argv[argv.index("--event") + 1]]
         limit = int(argv[argv.index("--limit") + 1])
@@ -2786,3 +2788,99 @@ class TestTheNoRunsHintNamesAWorkflowWithNoPushTrigger:
     def test_the_unpushed_cause_still_comes_first(self):
         hint = ci_wait.no_runs_hint(False)
         assert hint.index("remote-tracking") < hint.index("workflow_dispatch")
+
+
+def lagging_gh(polls: list[list[dict[str, object]]], calls: list[list[str]], *,
+               fallback_rc: int = 0):
+    """`gh run list` whose sha-filtered answer (`--commit`) LAGS: always `[]`, while the unfiltered
+    recent-runs listing carries the runs, one entry of ``polls`` per unfiltered call (the last one
+    repeats). Measured: `--commit <sha>` and `actions/runs?head_sha=<sha>` answered nothing for
+    minutes while `gh run list --limit 5` listed the sha's run in_progress."""
+    served = [0]
+
+    def fake_run(argv, **kwargs):
+        calls.append(list(argv))
+        if "--commit" in argv:
+            return subprocess.CompletedProcess(argv, 0, stdout="[]", stderr="")
+        if fallback_rc:
+            return subprocess.CompletedProcess(argv, fallback_rc, stdout="", stderr="HTTP 502")
+        rows = polls[min(served[0], len(polls) - 1)]
+        served[0] += 1
+        if "--event" in argv:
+            rows = [r for r in rows if r.get("event") == argv[argv.index("--event") + 1]]
+        limit = int(argv[argv.index("--limit") + 1])
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(rows[:limit]), stderr="")
+
+    return fake_run
+
+
+class TestAnEmptyShaFilteredListingIsCheckedAgainstTheRecentRuns:
+    """The sha-filtered listing answered [] for minutes while the run existed (in_progress, or
+    already green), and the wait ended `no-runs` inside its appear grace, pointing at the workflow
+    triggers. An empty answer is checked once against the unfiltered recent runs."""
+
+    def test_gh_runs_finds_the_run_the_filtered_listing_hid_and_says_where(self, monkeypatch):
+        calls: list[list[str]] = []
+        rows = [evrun("CI", "in_progress", None, "push"),
+                evrun("CI", "completed", "failure", "push") | {"headSha": "b" * 40}]
+        monkeypatch.setattr(ci_wait.subprocess, "run", lagging_gh([rows], calls))
+        said: list[str] = []
+
+        kept = ci_wait.gh_runs(SHA, report=said.append)
+
+        assert [r["status"] for r in kept] == ["in_progress"]
+        assert "--commit" in calls[0] and "--commit" not in calls[1]
+        assert len(said) == 1 and "recent-runs listing has 1 run(s)" in said[0]
+
+    def test_a_non_empty_filtered_listing_costs_no_second_call(self, monkeypatch):
+        calls: list[list[str]] = []
+        monkeypatch.setattr(ci_wait.subprocess, "run",
+                            event_gh([evrun("CI", "completed", "success", "push")], calls))
+
+        ci_wait.gh_runs(SHA)
+
+        assert len(calls) == 1
+
+    def test_a_failing_fallback_leaves_the_empty_answer_standing(self, monkeypatch):
+        calls: list[list[str]] = []
+        monkeypatch.setattr(ci_wait.subprocess, "run", lagging_gh([[]], calls, fallback_rc=1))
+
+        assert ci_wait.gh_runs(SHA) == []
+        assert len(calls) == 2
+
+    def test_a_bare_wait_follows_an_in_progress_run_the_filtered_listing_hides(self, monkeypatch):
+        calls: list[list[str]] = []
+        polls = [[evrun("CI", "in_progress", None, "push")],
+                 [evrun("CI", "completed", "success", "push")]]
+        monkeypatch.setattr(ci_wait.subprocess, "run", lagging_gh(polls, calls))
+        monkeypatch.setattr(ci_wait.time, "sleep", lambda _s: None)
+
+        rc = ci_wait.main(["--sha", SHA, "--repo", "o/r", "--settle", "0", "--appear-grace", "0",
+                           "--timeout", "60"])
+
+        assert rc == 0
+
+    def test_event_any_counts_a_dispatch_only_sha_the_filtered_listing_hides(self, monkeypatch):
+        calls: list[list[str]] = []
+        polls = [[evrun("integration", "in_progress", None, "workflow_dispatch")],
+                 [evrun("integration", "completed", "success", "workflow_dispatch")]]
+        monkeypatch.setattr(ci_wait.subprocess, "run", lagging_gh(polls, calls))
+        monkeypatch.setattr(ci_wait.time, "sleep", lambda _s: None)
+
+        rc = ci_wait.main(["--sha", SHA, "--repo", "o/r", "--settle", "0", "--appear-grace", "0",
+                           "--timeout", "60", "--event", "any"])
+
+        assert rc == 0
+
+    def test_no_runs_in_either_listing_still_ends_no_runs_and_names_an_outage(self, monkeypatch,
+                                                                              capsys):
+        calls: list[list[str]] = []
+        monkeypatch.setattr(ci_wait.subprocess, "run", lagging_gh([[]], calls))
+        monkeypatch.setattr(ci_wait.time, "sleep", lambda _s: None)
+
+        rc = ci_wait.main(["--sha", SHA, "--repo", "o/r", "--settle", "0", "--appear-grace", "0",
+                           "--timeout", "60"])
+
+        err = capsys.readouterr().err
+        assert rc == 2 and "no-runs" in err
+        assert "recent-runs listing" in err and "gh run watch <id>" in err

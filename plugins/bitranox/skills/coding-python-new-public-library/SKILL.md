@@ -55,6 +55,14 @@ transparency or policy doc) against each other, resolve every relative link, and
 segment of every repository URL against `git remote get-url origin`. A licence the docs declare
 differently from `LICENSE` ships in every release until someone reads it.
 
+The copy also inherits the template's own Claude Code skill: `skills/new-public-python-library/`
+plus `.claude-plugin/plugin.json` and `marketplace.json`, whose plugin now carries your package's
+name while its description and skill still teach how to scaffold from the template. A library that
+ships no skill deletes the skill directory and `.claude-plugin/` before the first commit; one that
+does rewrites them and follows the marketplace section below. The
+README body and the `CHANGELOG.md` `[Unreleased]` entries still describe the template too:
+rewrite both before the first release.
+
 ## 2. Install
 
 ```bash
@@ -98,7 +106,8 @@ make release                      # tag + GitHub release; CI publishes to PyPI
 CI, the PyPI publish workflow, and CodeQL come from `.github/`, managed by the
 `default_cicd_public` template. Never hand-edit `.github/*`. To publish to PyPI, add a
 Trusted Publisher on PyPI (owner, repo, workflow `default_release_public.yml`,
-environment `pypi`) or set the `PYPI_API_TOKEN` secret.
+environment `pypi`). That is the only path: the publish job refuses to upload while the repo or
+its `pypi` environment holds a `PYPI_API_TOKEN` secret, so delete one if it exists.
 
 ## What the wheel ships
 

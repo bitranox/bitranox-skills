@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Map a fact's `[[refs]]` in both directions before you move it.
 
-Placement is the one dream step that can silently break the store, and the engine only guards half
-of it: `move` REFUSES a down-move that would dangle an INBOUND ref, but never looks at the OUTBOUND
-refs the fact itself makes, so lifting a fact to a common ancestor strands every ref it makes to a
-fact left below. Both questions are answered by the same map, and there was no tool for it.
+Placement is the one dream step that can silently break the store. `move` REFUSES, without
+`--force`, a down-move that would dangle an INBOUND ref and an up-move that would leave an OUTBOUND
+ref pointing at a fact left below; this map answers both questions for a whole plan BEFORE any move,
+so the set can be chosen to move together instead of meeting one refusal at a time.
 
 For each slug this prints the level it sits at, every fact that references it (with that fact's
 level), and every fact it references (with that fact's level, or `DANGLING` when the target exists
@@ -338,7 +338,7 @@ def render(entries, out) -> None:
               % len(entry["inbound"]), file=out)
         for ref in entry["inbound"]:
             print("      <- %s  @ %s" % (ref["slug"], ref["level"] or "?"), file=out)
-        print("  outbound : %d  (move does NOT guard these - lifting strands any left below)"
+        print("  outbound : %d  (an up-move REFUSES to leave one of these below it)"
               % len(entry["outbound"]), file=out)
         for ref in entry["outbound"]:
             print("      -> %s  @ %s" % (ref["slug"], ref["level"] or "DANGLING"), file=out)

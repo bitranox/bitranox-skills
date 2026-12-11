@@ -171,10 +171,13 @@ mode, archive nothing: list it as a proposed retirement. Either way the dream re
 retirement or proposal with its (a) quote and (b) reason, since an always-loaded rule that leaves
 in `auto` gets no other human look.
 
-After a bulk up-move, run `--check-tree` at once: a moved fact can now cite one that stayed
-lower. Replace each such downward `[[slug]]` with a backticked slug, which is plain text and no
-reference. `ref_map.py --root <anchor> --moves <file>` names them before the move. A sideways
-move is two engine moves through the common ancestor.
+An up-move refuses, without `--force`, to lift a fact above one it cites (`[[slug]]` to a fact at
+the from-level or between it and the target level), naming each such ref (one already at the
+target level or above is fine); `ref_map.py --root <anchor> --moves <file>` names them for the
+whole plan before any move. Lift the cited fact in the same set or first, or replace the
+`[[slug]]` with a backticked slug, which is plain text and no reference. After a bulk move, run
+`--check-tree` anyway: a forced move leaves such a ref. A sideways move is two engine moves
+through the common ancestor.
 
 Prove "already covered" with a quote from SHIPPED skill text only - a `SKILL.md`, a reference
 file, a script's help. Exclude `*/.skillwriter/*`: those review checklists repeat rule text while

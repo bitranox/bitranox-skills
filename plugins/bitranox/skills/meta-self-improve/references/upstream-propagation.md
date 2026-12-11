@@ -112,6 +112,15 @@ When you add or change a shared skill or hook:
      **Scope** (shared, applies beyond this setup), **Safety** (diff scanned, no secrets/PII/infra).
    Keep the diff minimal and focused on one skill or hook.
 
+**Applying a batch through subagents** (a dream's skill-fit step, a queue sweep): a `SKILL.md`
+edit is refused unless the session holds a skill-writer receipt AND the editing agent itself
+loaded `bitranox:meta-skill-writer`, and a marketplace commit that changes a skill's `SKILL.md` is
+refused without a review checklist in that skill's `.skillwriter/`. So follow
+`bitranox:meta-skill-writer` Step 0 for the dispatch: arm the receipt before the first dispatch,
+tell each applier to invoke `bitranox:meta-skill-writer` before its first `SKILL.md` edit, and
+make sure every skill with a changed `SKILL.md` gets its own `.skillwriter/checklist-*.md` with
+its `Decisions:` line before the commit, from the applier or from you.
+
 **Maintainer local setup:** symlink the installed shared-skill directories into the repo clone so
 in-place edits land in git instead of the ephemeral install. Symlink ONLY shared skills. The step-2
 scan is mandatory before any push or PR.

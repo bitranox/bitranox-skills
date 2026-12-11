@@ -1390,3 +1390,75 @@ def test_an_overlong_line_still_reaches_the_log_whole(tmp_path):
     rep = gate.run_gates([("long", [sys.executable, "-c", code])], log)
     assert ("x" * 300000 + " collected 2 items") in log.read_text(encoding="utf-8")
     assert rep.results[0].returncode == 0
+
+
+# --------------------------------------------------------------------------
+# A gate that rewrites the tree it checks: name what it changed beside the verdict
+# --------------------------------------------------------------------------
+
+
+def _git_repo(path: Path) -> Path:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    subprocess.run(["git", "init", "-q", str(path)], check=True, env=env)
+    for key, value in (("user.email", "t@example.invalid"), ("user.name", "t")):
+        subprocess.run(["git", "-C", str(path), "config", key, value], check=True, env=env)
+    (path / "src.py").write_text("x = 1\n", encoding="utf-8")
+    (path / "edited.py").write_text("y = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(path), "add", "-A"], check=True, env=env)
+    subprocess.run(["git", "-C", str(path), "commit", "-q", "-m", "init"], check=True, env=env)
+    return path
+
+
+def _rewriting_gate(*paths: str) -> str:
+    body = "; ".join(f"open({p!r}, 'a').write('# formatted\\n')" for p in paths)
+    return quoted(sys.executable, "-c", body)
+
+
+class TestChangedByGate:
+    """bmk's make test rewrote two sources; gate said ALL GATES PASSED and the push went out
+    without them. The report names every path the gates left changed."""
+
+    def test_a_gate_that_rewrites_a_clean_file_is_named(self, tmp_path, capsys):
+        repo = _git_repo(tmp_path / "repo")
+        rc = gate.main(["--cwd", str(repo), "--log", str(tmp_path / "g.log"),
+                        "--gate", _rewriting_gate("src.py")])
+        out = capsys.readouterr().out
+        assert rc == 0
+        line = next(ln for ln in out.splitlines() if ln.startswith("[CHANGED BY GATE]"))
+        assert "src.py" in line and "edited.py" not in line
+        assert out.index("[CHANGED BY GATE]") < out.index("ALL GATES PASSED")
+
+    def test_a_file_already_dirty_and_rewritten_by_the_gate_is_named(self, tmp_path, capsys):
+        repo = _git_repo(tmp_path / "repo")
+        (repo / "edited.py").write_text("y = 2\n", encoding="utf-8")
+        gate.main(["--cwd", str(repo), "--log", str(tmp_path / "g.log"),
+                   "--gate", _rewriting_gate("edited.py")])
+        assert "[CHANGED BY GATE] edited.py" in capsys.readouterr().out
+
+    def test_a_dirty_file_the_gate_left_alone_is_not_named(self, tmp_path, capsys):
+        repo = _git_repo(tmp_path / "repo")
+        (repo / "edited.py").write_text("y = 2\n", encoding="utf-8")
+        (repo / "new.txt").write_text("untracked\n", encoding="utf-8")
+        gate.main(["--cwd", str(repo), "--log", str(repo / "g.log"), "--gate", OK])
+        assert "CHANGED BY GATE" not in capsys.readouterr().out, "nor the gate's own log"
+
+    def test_outside_a_work_tree_nothing_is_claimed(self, tmp_path, capsys, monkeypatch):
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        (plain / "src.py").write_text("x = 1\n", encoding="utf-8")
+        rc = gate.main(["--cwd", str(plain), "--log", str(tmp_path / "g.log"),
+                        "--gate", _rewriting_gate("src.py")])
+        assert rc == 0 and "CHANGED BY GATE" not in capsys.readouterr().out
+
+    def test_changed_by_gates_skips_a_path_the_run_made_clean(self):
+        before = {"/r": {"a.py": " M:1", "b.py": " M:2"}}
+        after = {"/r": {"b.py": " M:3", "c.py": "??:4"}}
+        assert gate.changed_by_gates(before, after) == ["b.py", "c.py"]
+
+
+def test_name_help_says_to_write_it_after_the_gate():
+    proc = subprocess.run([sys.executable, str(Path(gate.__file__)), "--help"],
+                          capture_output=True, text=True, encoding="utf-8", check=False)
+    flat = " ".join(proc.stdout.split())
+    assert "write --name AFTER the --gate it labels" in flat

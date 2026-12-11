@@ -142,6 +142,7 @@ read hooks.json, with every registration form expanded.
 | `PreToolUse` Bash | `block-masked-gate-exit.py` | Block a gate, or a commit/merge/push/install chained by `&&` into a push/commit/rm/scp, piped into a filter that eats its exit status (`head`, `grep`, `tail`) before a success claim; `pipefail`, `PIPESTATUS` pass |
 | `PreToolUse` Bash | `block-or-echo-verdict.py` | Block `grep`/`rg`/`diff`/`cmp`/`git diff` followed by `\|\| echo <verdict>` ("clean", "none", "not found", "different"): `\|\|` also fires on exit 2+, when the tool never looked; a label admitting doubt, a count, or reading `$?` passes |
 | `PreToolUse` Bash | `block-index-splice.py` | Block a Python heredoc run by Bash that splices a file between two found anchors (`s[:a] + new + s[b:]`); points at `anchor_edit.py replace-span` |
+| `PreToolUse` Bash | `block-truncate-before-read.py` | Block a Python program run by Bash that opens a file for writing before reading it back (`open(p, 'w').write(f(open(p).read()))`) |
 | `PreToolUse` Bash | `block-partial-typecheck.py` | Block trusting a pyright run given explicit paths: they replace the config's include list, so `tests/` is never checked |
 | `PreToolUse` Bash | `block-unbounded-find.py` | Refuse `find /` with no `-maxdepth` and no `timeout` wrapper; name the roots to search instead |
 | `PreToolUse` Bash | `block-worktree-remove-in-use.py` | Refuse `git worktree remove` while a live process still has its working directory inside that worktree; name each holder |
@@ -188,7 +189,7 @@ read hooks.json, with every registration form expanded.
 | `PostToolUse` Task/Agent | `withheld-report-nudge.py` | When a dispatched agent's hand-back was withheld, quote its report from its own transcript |
 | `PostToolUse` AskUserQuestion | `user-decision-log.py` | Append each answered question (every option's label and description, the chosen label, notes) to a git-excluded `USER-DECISIONS.jsonl` at the main checkout's root |
 | `PostToolUse` Write/Edit/MultiEdit | `touched-paths.py` | Record which files the session touched, so the capture nudge can offer the right `--proj` |
-| `PostToolBatch` | `publish-after-failed-edit-note.py` | Say so when a commit, push or PR ran after a file edit of the same message failed |
+| `PostToolBatch` | `publish-after-failed-edit-note.py` | Say so when a commit, push or PR ran after a file edit of the same message failed, or after a shell call of it a hook refused |
 | `Stop` | `self-improve-gate.py` | Detect learning signals in the turn; nudge the capture skill |
 | `PostToolUse` (all tools) | `context-watcher.py` | Request the pre-compaction checkpoint mid-turn, as additionalContext, so a long turn cannot pass the save point unasked |
 | `Stop` | `context-watcher.py` | Measure context from transcript usage; at the limit, request a checkpoint and continue |

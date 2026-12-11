@@ -134,10 +134,12 @@ def test_an_unparseable_registry_entry_makes_the_answer_uncertain(machine: Machi
     assert process_liveness.live_session_ids(machine.sessions).uncertain is True
 
 
-def test_a_missing_registry_dir_is_certain_and_empty(tmp_path: Path) -> None:
+def test_a_missing_registry_dir_is_empty_and_uncertain(tmp_path: Path) -> None:
+    # A session under another config dir registers elsewhere, so a missing registry cannot say
+    # that none is live (measured: hooks run under a test HOME judged the real scratch dirs).
     live = process_liveness.live_session_ids(tmp_path / "absent")
     assert live.ids == frozenset()
-    assert live.uncertain is False
+    assert live.uncertain is True
 
 
 def test_registry_key_files_beside_the_json_are_ignored(machine: Machine) -> None:
@@ -180,6 +182,15 @@ def test_windows_accepts_both_the_binary_and_the_documented_name() -> None:
 def test_a_day_old_scratch_dir_with_no_owner_is_pruned(machine: Machine) -> None:
     dead = machine.scratch(days=2)
     assert decisions(machine.config())[dead].prune is True
+
+
+def test_an_old_scratch_dir_is_kept_when_the_session_registry_is_missing(machine: Machine) -> None:
+    # The registry under THIS config dir is absent (a throwaway HOME, another CLAUDE_CONFIG_DIR),
+    # so the session owning a machine-wide scratch dir may be live under another registry.
+    dead = machine.scratch(days=2)
+    decision = decisions(machine.config(sessions_dir=machine.base / "no-registry"))[dead]
+    assert decision.prune is False
+    assert "no session registry" in decision.reason
 
 
 def test_a_scratch_dir_touched_within_a_day_is_kept(machine: Machine) -> None:

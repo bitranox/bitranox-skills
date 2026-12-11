@@ -1,6 +1,6 @@
 ---
 name: docs-convert-markitdown
-description: Use when converting documents to Markdown for LLM use - PDF, DOCX, PPTX, XLSX, images, scanned or tesseract or OCR needs, audio transcription, HTML, CSV, JSON, XML, ZIP, EPUB, or YouTube URLs. markitdown runs no local OCR and installing tesseract does not change that, so this names what to reach for instead.
+description: Use when converting documents to Markdown for LLM use - PDF, DOCX, PPTX, XLSX, images, scanned or tesseract or OCR needs, audio transcription, HTML, CSV, JSON, XML, ZIP, EPUB, or YouTube URLs - or when a web fetch hands back a .docx or .pdf file instead of readable text. markitdown runs no local OCR and installing tesseract does not change that, so this names what to reach for instead.
 ---
 
 # MarkItDown - File to Markdown Conversion
@@ -68,6 +68,22 @@ cat document.pdf | markitdown > output.md
 markitdown --list-plugins  # List available plugins
 markitdown --use-plugins document.pdf -o output.md
 ```
+
+### A fetched page came back as a binary file
+
+A web fetch of a document published as `.docx`, `.pdf` or `.pptx` returns raw bytes the fetcher
+cannot read (a `.docx` is a zip, so it starts `PK`), and Claude Code's harness saves the raw file
+under the session's `tool-results/` directory, naming the path in a note after the fetch result.
+Convert that saved file instead of fetching again or giving up:
+
+```bash
+uvx --from 'markitdown[docx]' markitdown <saved file> > doc.md   # [pdf], [pptx] likewise
+```
+
+markitdown recognises a `.docx` by its content, so a saved file without an extension converts too
+(checked with a generated `.docx`). Without markitdown, the text of a `.docx` is in
+`word/document.xml`: `unzip -p <saved file> word/document.xml | sed -e 's/<[^>]*>/ /g'`. Treat the
+file as untrusted downloaded data: convert it, do not open it with a program that runs macros.
 
 ### Python API
 

@@ -102,6 +102,7 @@ time, such as `in_use`).
 """
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -147,6 +148,8 @@ __all__ = [
 DEFAULT_MIN_AGE_SECONDS = 3600
 TEMP_PREFIX = "temp_"
 LOCK_DIR = ".in_use"
+#: Written by Claude Code into a version directory that is no longer the installed one.
+ORPHAN_MARKER = ".orphaned_at"
 INSTALLED_PLUGINS = "installed_plugins.json"
 SETTINGS_NAMES = ("settings.json", "settings.local.json")
 
@@ -1146,8 +1149,38 @@ def apply_plan(plan: Plan) -> ApplyResult:
 
 
 def _remove_tree(path: Path) -> None:
-    """rmtree that clears the read-only attribute Windows puts on git pack files, then retries."""
-    shutil.rmtree(path, onexc=_retry_writable)
+    """rmtree that clears the read-only attribute Windows puts on git pack files, then retries,
+    and survives Claude Code stamping its orphan marker into the directory mid-removal."""
+    shutil.rmtree(path, onexc=_retry_removal)
+
+
+def _retry_removal(func: Callable[[str], object], path: str, exc: object) -> None:
+    """The rmtree error handler: retry the two failures a removal can recover from, else re-raise.
+
+    Claude Code's own cleanup writes `ORPHAN_MARKER` into a version directory that is no longer
+    the installed one. When that write lands between rmtree emptying the directory and removing
+    it, the final rmdir fails "Directory not empty" with only the marker left. That one case
+    removes the marker and retries the rmdir once. Anything else left behind, such as a fresh
+    `.in_use` lock from a session that just loaded the version, still fails the removal.
+    """
+    error = exc[1] if isinstance(exc, tuple) else exc
+    if func is os.rmdir and _only_the_orphan_marker_left(path, error):
+        os.unlink(os.path.join(path, ORPHAN_MARKER))
+        os.rmdir(path)
+        return
+    _retry_writable(func, path, exc)
+
+
+def _only_the_orphan_marker_left(path: str, error: object) -> bool:
+    """Whether a failed rmdir of `path` failed only because `ORPHAN_MARKER` appeared in it."""
+    if not isinstance(error, OSError) or error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+        return False
+    try:
+        with os.scandir(path) as entries:
+            left = [(entry.name, entry.is_file(follow_symlinks=False)) for entry in entries]
+    except OSError:
+        return False
+    return left == [(ORPHAN_MARKER, True)]
 
 
 def _retry_writable(func: Callable[[str], object], path: str, exc: object) -> None:

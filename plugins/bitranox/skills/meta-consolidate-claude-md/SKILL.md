@@ -34,6 +34,12 @@ tree: 73 files by walk, 17 by grep, no warning. `claudemd_variance.py` never she
 so it structurally cannot inherit that blind spot; `bitranox:compuse-toolbox`'s `grep_all` is the
 right tool when the question is a text search rather than this section-level measurement.
 
+**Two byte-identical CLAUDE.md files can be ONE file.** A symlinked `CLAUDE.md` is analysed once,
+under its target's path, and `data.symlinked_files` (stderr in text mode) names each link with its
+target. Before treating two files as duplicates by any means, a diff or a hash included, compare
+`realpath` of both (and `ls -l`): if one is a link to the other, replacing either with a pointer at
+the other deletes the text for every session that reads it at either path.
+
 Then split the variance by CAUSE, because only one kind is liftable:
 
 | Variance                                                         | Verdict                                                                                                                                                                                                         |
@@ -110,6 +116,8 @@ Three guards the mechanical version gets wrong:
   the chosen covering ancestor before trimming that member; one check for "the group" (or for
   where most of it lives) trims outliers too, and for a member outside the subtree the covering
   rule is only a SIBLING that never loads there, so it loses guidance with nothing replacing it.
+  A member with a symlink pointing at it (`data.symlinked_files`) is read at every link's
+  directory too: check each link's directory against the covering ancestor as well.
 - **No chain may end up holding the heading twice.** Before lifting a variant to `T`, check whether
   any NON-MEMBER file under `T` still carries that heading - members do not count, the lift strips
   them. Seed the check with headings the target ALREADY holds from an earlier pass, or you will

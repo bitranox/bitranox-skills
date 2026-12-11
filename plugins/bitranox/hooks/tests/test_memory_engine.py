@@ -287,6 +287,18 @@ def test_heal_scaffolds_every_level_up_to_the_anchor(tmp_path):
     assert (tmp_path / "top" / "CLAUDE.md").read_text(encoding="utf-8").strip() == "real top instructions"
 
 
+def test_heal_never_recreates_a_cwd_that_was_renamed_away(tmp_path):
+    # A session whose cwd was renamed mid-session still reports the old path at SessionStart;
+    # healing it brought the old directory back as an empty level.
+    (tmp_path / "top").mkdir()
+    (tmp_path / "top" / "CLAUDE.md").write_text("real top instructions", encoding="utf-8")
+    gone = tmp_path / "top" / "renamed-away"
+    rep = E.heal(str(gone))
+    assert not gone.exists()
+    assert rep.healed == [] and "no directory" in (rep.skipped or "")
+    assert not (tmp_path / "top" / "CLAUDE.local.md").exists()       # the chain is not touched
+
+
 def test_set_scope_upserts_and_overwrites(proj):
     rc = E.main(["set-scope", "--proj", proj, "--scope", "what this level is about"])
     assert rc == 0
@@ -438,6 +450,44 @@ def test_move_down_refused_when_a_ref_would_dangle_force_overrides(tmp_path):
     assert rep.moved is False and "dangle" in (rep.refused or "")
     rep2 = E.move_entry(anchor, proj, "base-rule", force=True)
     assert rep2.moved is True and rep2.warnings            # forced through, with a warning
+
+
+def test_move_up_refused_when_an_outbound_ref_would_point_below_force_overrides(tmp_path):
+    anchor, mid, proj = _three_levels(tmp_path)
+    E.add_or_update_entry(proj, "Detail", "the detail", body="D", scope_default="p")
+    E.add_or_update_entry(proj, "Lifted fact", "builds on [[detail]]", body="L")
+    rep = E.move_entry(proj, mid, "lifted-fact")
+    assert rep.moved is False and "strand outbound" in (rep.refused or "")
+    assert "detail" in rep.refused and "lifted-fact" in _slugs_at(proj)   # nothing written
+    rep2 = E.move_entry(proj, mid, "lifted-fact", force=True)
+    assert rep2.moved is True and any("stranded outbound" in w for w in rep2.warnings)
+
+
+def test_move_up_refused_for_a_target_between_the_two_levels(tmp_path):
+    anchor, mid, proj = _three_levels(tmp_path)
+    E.add_or_update_entry(mid, "Mid rule", "the mid rule", body="M", scope_default="m")
+    E.add_or_update_entry(proj, "Lifted fact", "builds on [[mid-rule]]", body="L",
+                          scope_default="p")
+    rep = E.move_entry(proj, anchor, "lifted-fact")
+    assert rep.moved is False and "mid-rule" in (rep.refused or "")
+
+
+def test_move_up_passes_when_the_target_moves_with_it_or_already_sits_above(tmp_path):
+    anchor, mid, proj = _three_levels(tmp_path)
+    E.add_or_update_entry(anchor, "Top rule", "the top rule", body="T", scope_default="a")
+    E.add_or_update_entry(proj, "Detail", "the detail", body="D", scope_default="p")
+    E.add_or_update_entry(proj, "Lifted fact", "builds on [[detail]] and [[top-rule]]", body="L")
+    rep = E.move_entry(proj, mid, ["lifted-fact", "detail"])
+    assert rep.moved is True and rep.refused is None and not rep.warnings
+    E.add_or_update_entry(proj, "Other", "cites [[top-rule]] only", body="O")
+    assert E.move_entry(proj, mid, "other").moved is True
+
+
+def test_move_up_ignores_a_ref_inside_a_code_span(tmp_path):
+    anchor, mid, proj = _three_levels(tmp_path)
+    E.add_or_update_entry(proj, "Detail", "the detail", body="D", scope_default="p")
+    E.add_or_update_entry(proj, "Lifted fact", "names `[[detail]]` as text", body="L")
+    assert E.move_entry(proj, mid, "lifted-fact").moved is True
 
 
 def test_move_refusals_sibling_sametree_crosslevel(tmp_path):

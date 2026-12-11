@@ -60,7 +60,7 @@ branch when the script runs: that executes whatever the branch holds at that mom
 | `conflict_scan` | a `grep -rn '^<<<<<<<'` sweep for merge-conflict markers left in a tree | `uv run scripts/conflict_scan.py [PATH ...]` |
 | `quotecheck` | checking a subagent's quote-back against the files it cites, one verdict per quote, also over a Workflow journal | `uv run scripts/quotecheck.py text --dir SKILL_DIR --quote "the sentence"` |
 | `raisesmatch` | judging whether a `pytest.raises` / `pytest.warns` `match=` pins the refusal or would pass any unrelated one | `uv run scripts/raisesmatch.py tests/` |
-| `conflict_resolve` | resolving a merge conflict hunk by hunk (ours, theirs, both with the newer CHANGELOG entry on top, the diff3 base) instead of a hand-written `re.sub` | `uv run scripts/conflict_resolve.py CHANGELOG.md --all both-theirs-first --expect-hunks 1` / `F --list` / `F --hunk 1=ours --match 'import os=theirs' --json` |
+| `conflict_resolve` | resolving a merge conflict hunk by hunk (ours, theirs, both with the newer CHANGELOG entry on top, the diff3 base) instead of a hand-written `re.sub` | `uv run scripts/conflict_resolve.py CHANGELOG.md --all both-theirs-first --expect-hunks 1` / `F --list` / `F --show 2 --json` (one hunk in full, for a `file:` rule) / `F --hunk 1=ours --match 'import os=theirs' --json` |
 | `ci_wait` | waiting for GitHub Actions to finish on a commit you pushed - every workflow, not the first - and whether it passed, before tagging a release; also a re-run's new attempt only (`--min-attempt`), and a spent GitHub API rate limit, which it reports instead of retrying | `uv run scripts/ci_wait.py --ref HEAD [--repo OWNER/REPO] [--event push\|any]` |
 | `ci_triage` | finding the error lines in a noisy build/CI log instead of `grep`/`sed`/`awk` | `python3 scripts/ci_triage.py --file LOG [--step NAME]` (NAME is the gh step name or the `##[group]` header text, and every job's copy of the step is triaged) (exit 0 clean, 1 error lines found or `--cmd` exited non-zero, 2 tool error or `--step` not found) |
 | `pushcheck` | before a push: is this repo public, and does the push publish a local path, internal hostname, username or private address | `uv run scripts/pushcheck.py --repo . --json`<br>`uv run scripts/pushcheck.py --range origin/main..HEAD --denylist-file ~/.config/infra.txt` (exit 0 safe, 1 a public range carries private-looking content, 2 refused; under --json `ok` means the check ran and the verdict is `data.safe`) |
@@ -175,9 +175,10 @@ Three traps no `--help` covers:
   cannot answer - no git, a failing check-ignore, or a repo git refuses to read (dubious
   ownership, a broken `.git` file) - the line says the count is UNKNOWN and the exit is 2, and every file or directory
   it could not read is listed as NOT READ.
-- **`gate`'s per-gate options follow the `--gate` they apply to**:
-  `python3 scripts/gate.py --gate "make push" --gate-cwd DIR --gate-env MSG=@msgfile`. Written
-  before any `--gate` they are a usage error, exit 2.
+- **`gate`'s per-gate options, `--name` included, follow the `--gate` they apply to**:
+  `python3 scripts/gate.py --log L --gate "make test" --gate-cwd DIR --name LABEL`. Written
+  before any `--gate` they are a usage error, exit 2. A `[CHANGED BY GATE]` line above the
+  verdict names files the gates rewrote (a formatter, a re-lock): commit them before pushing.
 - **`gate` reports the gate's OWN exit status, never a pipe's.** `<gate> | grep summary && git push`
   exits with `grep`'s status, so a red gate whose log still holds a green-looking line reads as
   success and the `&&` fires; writing `rc=$?` after the pipe records the same wrong status. `gate`
@@ -400,7 +401,10 @@ Three traps no `--help` covers:
 - **`ci_wait` ends `no-runs` on a sha you pushed: ask whether anything could build that sha
   before suspecting CI.** Waiting longer or polling again rarely changes a `no-runs` (exit 2)
   after the grace period: usually no run exists and none ever will, and a retry loop on it is
-  chasing an infrastructure fault that is not there. Check, in order: (1) run from the repo you
+  chasing an infrastructure fault that is not there. It already checked the recent-runs listing
+  beside the sha-filtered one; if `gh run list` shows a run for that full sha anyway, the API is
+  lagging (an Actions outage): wait on it with `gh run watch <id> --exit-status`. Otherwise
+  check, in order: (1) run from the repo you
   pushed or name its checkout with `--repo DIR`, since `--ref` resolves in that `--repo`
   directory, else in the current directory's repo (with an `OWNER/NAME` `--repo`, a cwd whose
   remotes all name another repository is refused before any poll); (2) does that repo have a

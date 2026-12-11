@@ -45,8 +45,11 @@ starting with a letter or digit; reuse the topic of an entry it supersedes), `de
 `supersedes` (ids this entry replaces) and `refs` (free-text pointers such as a checklist file
 name or a commit subject; `[]` when none). `origin` is one of `authored` (an editor's own entry,
 the usual one), `baseline` (the baseline pass below), `ab` (a decision an A/B test settled) and
-`imported` (carried over from an older record). `evidence` is `{"tier": ..., "text": ...}`,
-exactly those two fields, the tier saying how the decision was established:
+`imported` (carried over from an older record). All three lists are required in every entry,
+`[]` when empty: `add` refuses an entry that leaves one out ("supersedes: must be a list of
+strings"), so a first rule that supersedes nothing still carries `"supersedes": []`.
+`evidence` is `{"tier": ..., "text": ...}`, exactly those two fields, the tier saying how the
+decision was established:
 
 - `measured` - you ran or measured it (a probe, a test, a replay).
 - `user` - a user decision, cited by date in `text`.

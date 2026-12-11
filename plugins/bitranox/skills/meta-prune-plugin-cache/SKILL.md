@@ -52,10 +52,13 @@ aged past `--min-age` in between can go although the dry run kept it. Every remo
 the same rules, and within one `--apply` the set only shrinks - a session starting between the
 plan and the removal claims its version, and that directory is refused. Only what was actually
 removed is reported as removed. On stderr a directory the plan refused, and so never attempted, is
-reported REFUSED; one whose removal was attempted and did not happen is reported FAILED. A
-symlinked marketplace or plugin directory is reported once, as the alias, not once per version
-reached through it; `--json` gives every refused or failed entry a `reason_code` (`alias`,
-`symlink`, `outside_cache`, `in_use`, `io_error`, ...) to key on instead of the message text.
+reported REFUSED; one whose removal was attempted and did not happen is reported FAILED. When
+Claude Code writes its `.orphaned_at` marker into a directory while it is being removed, so the
+marker is all that is left, the tool deletes it and retries once; anything else left behind, such
+as a new `.in_use` lock, still makes the removal FAILED (`io_error`). A symlinked marketplace or
+plugin directory is reported once, as the alias, not once per version reached through it;
+`--json` gives every refused or failed entry a `reason_code` (`alias`, `symlink`,
+`outside_cache`, `in_use`, `io_error`, ...) to key on instead of the message text.
 
 ```bash
 uv run scripts/pluginprune.py             # the plan, with sizes and a reason per kept directory

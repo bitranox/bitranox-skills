@@ -130,6 +130,8 @@ Docker tags and `uv_build` pins name. Each gotcha names the uv it was measured o
 | **"Try a test on another Python without touching .venv"**              | `06-python-versions.md` (Gotcha: `uv run --python X.Y` replaces the project `.venv`)              |
 | **"Exemption added, uv lock keeps the old version"**                   | `05-resolution.md` (Dependency Cooldowns: `uv lock --upgrade-package`)                            |
 | **"uv tool install ignores the package's own cooldown / build floor"** | `07-tools-and-scripts.md` (A Supply-Chain Cooldown for `uvx` and `uv tool`)                       |
+| **"Installed tool stuck on an old Python / needs a cooldown"**         | `07-tools-and-scripts.md` (Python Versions; A Supply-Chain Cooldown)                              |
+| **"Update uv itself under a cooldown (`uv self update`)"**             | `05-resolution.md` (Updating uv itself under a cooldown)                                          |
 | **"pre-commit hooks"**                                                 | `15-integrations.md` (pre-commit section)                                                         |
 | **"Dependency update bots"**                                           | `15-integrations.md` (Dependency Bots section)                                                    |
 | **"Export lockfile (requirements.txt, pylock.toml, CycloneDX)"**       | `04-dependencies.md` (Export section), `09-pip-interface.md`                                      |

@@ -53,8 +53,9 @@ Subagent (general-purpose):
     disk space; editing files in the repository is not one);
     `process-test-driven-development` and `coding-clean-architecture` when your
     task changes no code (documentation only). The session's SUBAGENT-STOP note does not exempt you
-    from this list. Each skip goes in your report with the condition above that
-    holds for your task.
+    from this list, and neither does the run's mode: cheap mode drops reviews, not
+    your skills. Each skip goes in your report with the condition above that
+    holds for your task; a skip citing any other reason is sent back.
 
     ## Your Job
 
@@ -91,10 +92,15 @@ Subagent (general-purpose):
     directory you created with `mktemp -d` outside this worktree, never into the
     worktree itself: other agents commit from it, and a stray file there can ride
     into their commit. Remove that directory by its exact path when you finish.
+    Never kill a process you have not identified first by reading its command line
+    (`ps -o args= -p <pid>`, or `/proc/<pid>/cmdline`): an unread PID can be your
+    own shell or another agent's gate.
 
     ## Committing
 
-    Commit only the paths you changed, by pathspec. Never run `git commit --amend`,
+    Commit on the branch the worktree is on when you start; never create, switch or
+    leave checked out another branch: the controller checks the run's branch for
+    your commits. Commit only the paths you changed, by pathspec. Never run `git commit --amend`,
     `git rebase` or any other history rewrite, `git add -A`, or `git stash`: other
     agents may commit in this same worktree, and an amend rewrites whatever commit
     HEAD is at that moment, which may be theirs. To correct your own commit, make a

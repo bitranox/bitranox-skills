@@ -1030,3 +1030,30 @@ def test_a_file_inside_the_git_dir_falls_back_to_a_sibling_backup(tmp_path):
     result = AE.apply_to_file(exclude, lambda s: s + "*.log\n")
     assert result.backup == exclude.with_name("exclude.bak")
 
+
+
+def test_a_span_keeps_its_end_marker_unless_include_end(tmp_path):
+    """A caller deleting a block saw its line count reported and the end-marker line survived:
+    the span stops BEFORE the end marker. The output says so, and --include-end removes it."""
+    text = "keep\nBEGIN\nbody\nEND\ntail\n"
+    assert AE.replace_span(text, "BEGIN\n", "END\n", "", expect_removed_lines=2) == \
+        "keep\nEND\ntail\n"
+    assert AE.replace_span(text, "BEGIN\n", "END\n", "", expect_removed_lines=3,
+                           include_end=True) == "keep\ntail\n"
+    with pytest.raises(AE.AnchorError, match="which is kept"):
+        AE.replace_span(text, "BEGIN\n", "END\n", "", expect_removed_lines=3)
+
+
+def test_cli_replace_span_says_whether_the_end_marker_was_kept(tmp_path):
+    target = tmp_path / "f.txt"
+    target.write_bytes(b"keep\nBEGIN\nbody\nEND\ntail\n")
+    kept = _run("replace-span", str(target), "--start", "BEGIN\n", "--end", "END\n",
+                "--new-text", "", "--expect-removed-lines", "2", "--no-backup")
+    assert kept.returncode == 0, kept.stderr
+    assert "end marker kept" in kept.stdout
+    assert target.read_bytes() == b"keep\nEND\ntail\n"
+    gone = _run("replace-span", str(target), "--start", "keep\n", "--end", "END\n",
+                "--include-end", "--new-text", "", "--expect-removed-lines", "2", "--no-backup")
+    assert gone.returncode == 0, gone.stderr
+    assert "end marker removed" in gone.stdout
+    assert target.read_bytes() == b"tail\n"

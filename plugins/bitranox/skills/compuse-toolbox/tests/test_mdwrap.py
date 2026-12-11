@@ -563,3 +563,33 @@ def test_cli_json_internal_crash_prints_the_envelope(tmp_path, capsys, monkeypat
     env = json.loads(cap.out)
     assert rc == 2 and env["ok"] is False and "kaboom" in env["error"]
     assert "internal error" in cap.err
+
+
+def test_a_list_items_text_ends_at_its_fenced_example():
+    """The item's text ran into the fence with no blank line between, the paragraph took the
+    fence's body in, and a shell pipe there refused the reflow as a table row."""
+    text = ("Intro.\n\n- Item.\n\n  The continuation paragraph of that item, far too long "
+            + "word " * 25 + "end.\n  ```bash\n  ls | sort | tail -1\n  ```\n")
+    r = mdwrap.rewrap(text, "The continuation", width=60)
+    assert r.changed, r.reason
+    assert "  ls | sort | tail -1\n" in r.text and r.text.count("```") == 2
+    assert r.end_line < text.splitlines().index("  ```bash") + 1
+
+
+def test_a_list_item_running_into_its_fence_is_refused_as_a_list_not_a_table():
+    text = ("1. Preconditions. " + "word " * 30 + "end.\n   ```bash\n"
+            "   ls dist | sort | tail -1\n   ```\n2. Next item.\n")
+    r = mdwrap.rewrap(text, "Preconditions.", width=60)
+    assert not r.changed and "table row" not in r.reason and "list" in r.reason
+
+
+def test_an_anchor_inside_the_fence_is_still_refused():
+    text = ("- Item text.\n  ```bash\n  ls | sort | tail -1 " + "x " * 60 + "\n  ```\n")
+    r = mdwrap.rewrap(text, "ls | sort", width=60)
+    assert not r.changed
+    assert "fenced code block" in r.reason or "code fence" in r.reason
+
+
+def test_a_real_table_row_in_the_paragraph_is_still_refused():
+    r = mdwrap.rewrap("Some text here " + "w " * 50 + "\n| a | b |\n", "Some text", width=40)
+    assert not r.changed and "table row" in r.reason

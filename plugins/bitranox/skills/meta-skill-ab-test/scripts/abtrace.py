@@ -76,6 +76,13 @@ MISSING_CAP = 20
 _ERROR_CODE = re.compile(r"^error\[(E\d{4})\]:(.*)$")
 _COULD_NOT_COMPILE = re.compile(r"^error: could not compile ")
 _TEST_RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed;")
+# pytest's closing line, its "=" frame stripped first: "103 failed, 6 passed in 4.07s", with any
+# of its counted words (skipped, xfailed, error, warnings, ...) and an optional "(0:00:04)".
+# Each item is a fixed "<digits> <word>" joined by ", ", so the match is linear in the line.
+_PYTEST_SUMMARY = re.compile(r"\d+ [a-z]+(?:, \d+ [a-z]+)* in \d+(?:\.\d+)?s(?: \([0-9:.]+\))?")
+_PYTEST_ITEM = re.compile(r"(\d+) ([a-z]+)")
+# The pytest words that count a test as run: an error (a failed setup or collection) is a failure.
+_PYTEST_PASSED, _PYTEST_FAILED = frozenset({"passed"}), frozenset({"failed", "error", "errors"})
 _BACKTICKED = re.compile(r"`([^`]+)`")
 _BUILD_SCRIPT_FAILED = re.compile(r"^error: failed to run custom build command for ")
 # How a build script says protoc is missing: prost-build 0.12+ ("Could not find `protoc`"), older
@@ -281,7 +288,11 @@ def idea_markers(stream: Path, transcripts: Path | None = None) -> JsonObject | 
 # --- the suite's outcome -------------------------------------------------------------------------
 
 class _SuiteLog:
-    """What a cargo suite log says: error codes, missing symbols, and the summed test results."""
+    """What a suite log says: rustc error codes, missing symbols, and the summed test results.
+
+    The test results come from cargo's "test result:" lines, summed, or from pytest's closing
+    summary line (the last one wins: pytest prints one per run).
+    """
 
     def __init__(self) -> None:
         self.codes: dict[str, int] = {}
@@ -303,6 +314,17 @@ class _SuiteLog:
         elif (t := _TEST_RESULT.match(line)) is not None:
             self.passed = (self.passed or 0) + int(t.group(1))
             self.failed = (self.failed or 0) + int(t.group(2))
+        else:
+            self._note_pytest_summary(line)
+
+    def _note_pytest_summary(self, line: str) -> None:
+        if not _PYTEST_SUMMARY.fullmatch(line.strip("= ")):
+            return
+        counts = [(int(n), word) for n, word in _PYTEST_ITEM.findall(line)]
+        passed = sum(n for n, word in counts if word in _PYTEST_PASSED)
+        failed = sum(n for n, word in counts if word in _PYTEST_FAILED)
+        if any(word in _PYTEST_PASSED | _PYTEST_FAILED for _, word in counts):
+            self.passed, self.failed = passed, failed
 
     def _note_error(self, code: str, message: str) -> None:
         self.codes[code] = self.codes.get(code, 0) + 1
@@ -356,12 +378,14 @@ def step_outcome(step: Mapping[str, JsonValue] | None, log: Path) -> JsonObject 
         None for no step, else {"outcome": SUITE_PASSED, SUITE_PREREQ_MISSING (a "failed to run
         custom build command" line and a line saying protoc is missing), SUITE_NO_COMPILE (a rustc
         error[Exxxx] or "could not compile" line), SUITE_TESTS_FAILED (the "test result:" lines
-        count a failed test), SUITE_FAILED (a non-zero exit the log does not explain) or
+        count a failed test, or pytest's closing summary line counts a failed test or an error),
+        SUITE_FAILED (a non-zero exit the log does not explain) or
         SUITE_NOT_FINISHED (the step recorded an error), "rc", "error_codes" ({code: count}),
         "missing" (the names the not-found codes expected, at most MISSING_CAP, in log order),
-        "tests_failed" and "tests_total" (passed plus failed over every "test result:" line; None
-        when the log has none), "prerequisite" (the missing tool, "protoc", when the outcome is
-        SUITE_PREREQ_MISSING; else None)}.
+        "tests_failed" and "tests_total" (passed plus failed over every "test result:" line, or from
+        pytest's summary line, errors counted as failed; None when the log has neither),
+        "prerequisite" (the missing tool, "protoc", when the outcome is SUITE_PREREQ_MISSING;
+        else None)}.
     """
     if step is None:
         return None

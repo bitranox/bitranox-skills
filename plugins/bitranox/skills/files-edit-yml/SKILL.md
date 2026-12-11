@@ -1,6 +1,6 @@
 ---
 name: files-edit-yml
-description: Use when creating, generating, editing, or validating a YAML file (*.yml/*.yaml) - app config, Traefik dynamic config, Docker Compose, Kubernetes manifests, CI pipelines, Ansible - especially when modifying an existing file or producing one programmatically. Use instead of hand-typing YAML or editing it with sed/regex.
+description: Use when creating, generating, editing, validating, or reading from Python code a YAML file (*.yml/*.yaml) - app config, Traefik dynamic config, Docker Compose, Kubernetes manifests, CI pipelines and GitHub Actions workflows (their on-triggers), Ansible - especially when modifying an existing file or producing one programmatically. Use instead of hand-typing YAML or editing it with sed/regex.
 ---
 
 # Edit YAML with a Python library, never by hand
@@ -22,6 +22,12 @@ verifies it.
 - **`PyYAML`** (`import yaml`) - fine for generating a NEW file or when comments do not matter;
   `yaml.safe_load` / `yaml.safe_dump`. Note: it drops comments and reorders, so do not use it to
   round-trip a hand-commented config.
+- **Reading a file whose keys can be `on`, `off`, `yes` or `no`** (a GitHub Actions workflow's
+  `on:` triggers): PyYAML follows YAML 1.1, so `yaml.safe_load` turns the bare KEY `on` into the
+  boolean `True`. `doc["on"]` raises `KeyError`, and a check written as `doc.get("on", {})` sees no
+  triggers at all, silently. Load such a file with `ruamel.yaml` (YAML 1.2 keeps the string
+  `"on"`), or read `doc.get(True, doc.get("on"))`, and test the reader on a real workflow file.
+  Measured with PyYAML 6.0.4 and ruamel.yaml 0.19.1.
 
 See **bitranox:coding-python-use-modern-libraries** for the wider list. Reach for the structured editors
 for the other formats too: **bitranox:files-edit-json**, **bitranox:files-edit-toml**, **bitranox:files-edit-xml**.

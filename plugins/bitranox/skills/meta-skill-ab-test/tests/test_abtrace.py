@@ -249,6 +249,30 @@ def test_a_passing_run_still_reports_its_test_count(tmp_path):
     assert (out["outcome"], out["tests_failed"], out["tests_total"]) == (X.SUITE_PASSED, 0, 7)
 
 
+@pytest.mark.parametrize(("summary", "failed", "total"), [
+    ("=================== 103 failed, 6 passed in 4.07s ===================", 103, 109),
+    ("103 failed, 6 passed in 4.07s", 103, 109),
+    ("1 failed, 2 passed, 3 skipped, 1 error, 2 warnings in 0.52s (0:00:00)", 2, 4),
+    ("====== 5 errors in 1.00s ======", 5, 5),
+])
+def test_a_pytest_summary_line_counts_failed_of_total(tmp_path, summary, failed, total):
+    log = tmp_path / "floor-suite.log"
+    log.write_text(f"tests/test_x.py FFF.\nFAILED tests/test_x.py::test_a - assert 1 == 2\n{summary}\n",
+                   encoding="utf-8")
+    out = X.suite_outcome(_suite(1), log)
+    assert (out["outcome"], out["tests_failed"], out["tests_total"]) == (X.SUITE_TESTS_FAILED, failed, total)
+    assert X.describe_suite(out) == f"tests_failed({failed} of {total})"
+
+
+@pytest.mark.parametrize("line", ["no tests ran in 0.01s", "103 failed, 6 passed",
+                                  "the run took 3 failed attempts, 2 passed in 4s and more"])
+def test_a_line_that_is_no_pytest_summary_counts_nothing(tmp_path, line):
+    log = tmp_path / "floor-suite.log"
+    log.write_text(line + "\n", encoding="utf-8")
+    out = X.suite_outcome(_suite(1), log)
+    assert (out["outcome"], out["tests_failed"], out["tests_total"]) == (X.SUITE_FAILED, None, None)
+
+
 def test_the_missing_list_is_capped_but_every_code_is_counted(tmp_path):
     log = tmp_path / "floor-suite.log"
     lines = [f"error[E0425]: cannot find function `f{i}` in this scope" for i in range(X.MISSING_CAP + 5)]

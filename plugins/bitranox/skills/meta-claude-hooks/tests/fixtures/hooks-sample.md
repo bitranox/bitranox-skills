@@ -129,6 +129,10 @@ Fires for Stop. See the table above.
 
 Fires for StopFailure. See the table above.
 
+### Interrupt
+
+Fires for Interrupt. See the table above.
+
 ### TeammateIdle
 
 Fires for TeammateIdle. See the table above.

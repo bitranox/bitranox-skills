@@ -36,10 +36,11 @@ from it. Four shapes are named:
 A compiled pattern bound to a name the file only ever calls ``.match`` or ``.fullmatch`` on is not
 reported: those try one start. Patterns built by ``+`` from module-level string constants are
 resolved. Not modelled: a leading literal before the repeat, a mixed run under ``\\b`` beyond one
-word/non-word pair, a lookaround or backreference inside a repeated body, and flags passed through
-a variable (inline flags are read). The report opens with how many regex call sites it examined,
-how many patterns it checked for quadratic starts, and how many it could not read or model; under
-that line each site it could not check is listed as ``not checked: file:line - kind: reason``, so
+word/non-word pair, a lookaround or backreference inside a repeated body, an unbounded repeat whose
+minimum count is above 256, and flags passed through a variable (inline flags are read). The
+report opens with how many regex call sites it examined, how many patterns it checked for
+quadratic starts, and how many it could not read or model; under that line each site it could not
+check is listed as ``not checked: file:line - kind: reason``, so
 hand review starts from the report. A pattern assembled with an f-string, or built from a name,
 call or attribute, is ``built at run time``; one whose parse tree holds an item the checker does
 not model is ``shape not modelled``.
@@ -353,6 +354,7 @@ class _Start:
     rest: tuple[_Node, ...]
     body: tuple[_Node, ...] = ()  # the repeated body; empty for a class repeat
     kind: _StartKind = _StartKind.CLASS
+    low: int = 0  # the repeat's minimum count: a witness run shorter than it matches nowhere
 
 
 _MAX_STARTS = 32
@@ -397,16 +399,19 @@ def _starts(seq: tuple[_Node, ...], guards: tuple[_Node, ...] = (), *,
 
 def _repeat_starts(head: _Repeat, tail: tuple[_Node, ...], guards: tuple[_Node, ...], *,
                    inner: bool) -> Iterator[_Start]:
+    if head.high is None and head.low > _MAX_LOW:
+        raise _Unsupported(f'a repeat of at least {head.low}, longer than the {_MAX_LOW} its '
+                           'witness runs are built for')
     chars = _repeat_class(head)
     if chars:
         # A class run is the same shape wherever it starts: a lookbehind of its class fixes it.
-        yield _Start(guards, chars, tail)
+        yield _Start(guards, chars, tail, low=head.low)
     else:
         if head.high is None:
             # The repeated body is a run of its own: each start at one of its units reads the
             # remaining units before the rest of the pattern can fail.
             kind = _StartKind.INNER if inner else _StartKind.GROUP
-            yield _Start(guards, frozenset(), tail, body=head.body, kind=kind)
+            yield _Start(guards, frozenset(), tail, body=head.body, kind=kind, low=head.low)
         # The first iteration starts where the repeat starts: `(?:[\w.-]+/)+` begins with a
         # class run of its own, whose starts rescan it when no `/` follows.
         yield from _starts((*head.body, *tail), guards, inner=inner)
@@ -462,6 +467,11 @@ def _guard_holds(node: _Node, text: str, i: int, ctx: _Context) -> bool:
 # --- the witness search -----------------------------------------------------------------------
 
 _RUN = 16
+# A witness run must hold more units than the repeat's minimum count, or every start fails on
+# the run's length alone and a linear pattern (`\b[A-Za-z0-9+/]{40,}\b`) reads as quadratic.
+# Twice the minimum leaves an inner start room for a whole match. Above _MAX_LOW the runs (and a
+# quadratic pattern's search over them) grow too long, so such a pattern is not modelled.
+_MAX_LOW = 256
 _TERMINATOR_PREFERENCE = ('\n', ' ', 'x', '#', '\x00')
 
 
@@ -552,12 +562,17 @@ def _inner_starts_fail(compiled: re.Pattern[str] | re.Pattern[bytes], text: str,
     return first is None or first >= run_len
 
 
+def _run_units(start: _Start) -> int:
+    return max(_RUN, 2 * start.low + 2)
+
+
 def _witness(start: _Start, unit: str, compiled: re.Pattern[str] | re.Pattern[bytes],
              ctx: _Context) -> str | None:
+    units = _run_units(start)
     if start.body:
-        run, unit_len, inside = unit * _RUN, len(unit), frozenset(unit)
+        run, unit_len, inside = unit * units, len(unit), frozenset(unit)
     else:
-        run, unit_len, inside = unit * (_RUN // len(unit)), 1, start.chars
+        run, unit_len, inside = unit * max(units // len(unit), 1), 1, start.chars
     if not _admits_inner_starts(start, run, unit_len, ctx):
         return None
     for terminator in _terminators(inside):

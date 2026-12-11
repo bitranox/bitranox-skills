@@ -6,18 +6,22 @@ const TIMEOUT_MS = 60_000;
 const RESERVED = new Set(["tool", "tool_use_id", "consent", "agentId"]);
 
 const str = (description: string) => ({ type: "string", description });
+const REPO = str("a directory inside the repository whose OPEN-WORK.md this acts on; default the session cwd");
 
 const TOOLS = [
   {
     name: "backlog_list",
     description:
-      "List this repo's OPEN-WORK.md backlog items (open by default). Read it before backlog_add to choose a rank. Lines with no [rank] are not in `items`: they come back under `unranked` with a `note`, so an empty `items` alone does not mean an empty backlog.",
-    inputSchema: { type: "object", properties: { state: { type: "string", enum: ["open", "closed", "all"] } } },
+      "List the OPEN-WORK.md backlog items of the repo at `repo` (default: the session's cwd), open by default. Read it before backlog_add to choose a rank. Lines with no [rank] are not in `items`: they come back under `unranked` with a `note`, so an empty `items` alone does not mean an empty backlog.",
+    inputSchema: {
+      type: "object",
+      properties: { state: { type: "string", enum: ["open", "closed", "all"] }, repo: REPO },
+    },
   },
   {
     name: "backlog_add",
     description:
-      "Add one item to this repo's OPEN-WORK.md backlog. YOU choose the rank: USER items above FOUND ones, a USER item the user deferred below the live USER items but above every FOUND one, bigger size first within an origin. The tool refuses a rank any line already holds or cites as [N] (closed lines included) and suggests free tens, and refuses a FOUND item ranked above an open USER item. Omit `raised` unless you know when it was first raised: the tool then writes today's date with '?', never a guessed one. The result's `path` names the file written; in a linked worktree its `note` says the main checkout's copy lacks the line until the commit reaches it, so say where the line is before telling the user it was added. When this repo has no backlog yet the result says `created`, and the call is refused if a directory above it holds an OPEN-WORK.md (the session's cwd may have drifted into a nested repo) unless you pass create_new. A claim that the user approved, agreed or accepted something must quote the user's own words (or carry a decision-check: \"<term>\" marker that resolves in USER-DECISIONS.jsonl), or the call is refused.",
+      "Add one item to the OPEN-WORK.md backlog at the git top level of `repo` (default: the session's cwd); when the work is in another repo than the cwd, pass that repo, or the item lands in the cwd's backlog. YOU choose the rank: USER items above FOUND ones, a USER item the user deferred below the live USER items but above every FOUND one, bigger size first within an origin. The tool refuses a rank any line already holds or cites as [N] (closed lines included) or a commit message in the repo's history cites as [N], and suggests free tens, and refuses a FOUND item ranked above an open USER item. Until a planned item is added, refer to it by position, not by the rank you mean to give it: that citation would take the rank. Omit `raised` unless you know when it was first raised: the tool then writes today's date with '?', never a guessed one. The result's `path` names the file written; in a linked worktree its `note` says the main checkout's copy lacks the line until the commit reaches it, so say where the line is before telling the user it was added. When this repo has no backlog yet the result says `created`, and the call is refused if a directory above it holds an OPEN-WORK.md (the session's cwd may have drifted into a nested repo) unless you pass create_new. A claim that the user approved, agreed or accepted something must quote the user's own words (or carry a decision-check: \"<term>\" marker that resolves in USER-DECISIONS.jsonl), or the call is refused.",
     inputSchema: {
       type: "object",
       required: ["rank", "origin", "what", "size", "open", "next"],
@@ -30,6 +34,7 @@ const TOOLS = [
         next: str("the concrete next action"),
         raised: str("YYYY-MM-DD, YYYY-MM-DD? or unknown; omit for today with '?'"),
         create_new: { type: "boolean", description: "start a separate backlog here even though a directory above holds one" },
+        repo: REPO,
       },
     },
   },
@@ -39,7 +44,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       required: ["rank", "reason"],
-      properties: { rank: { type: "integer", minimum: 1 }, reason: str("why it is closed, one line") },
+      properties: { rank: { type: "integer", minimum: 1 }, reason: str("why it is closed, one line"), repo: REPO },
     },
   },
   {

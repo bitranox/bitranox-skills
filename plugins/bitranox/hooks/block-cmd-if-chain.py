@@ -55,7 +55,9 @@ character, and `(`/`)` nest. The `if`'s body runs to the end of the line or to t
 group opened before it. A `&`, `&&` or `||` at the `if`'s own depth inside that body is the finding.
 A body that is itself a parenthesised block (`if exist X ( a & b )`) is deliberate and passes, and
 so does anything after such a block: whether cmd.exe attaches a `& c` written after the closing
-paren to the `if` was not verified, and an unverified claim is no reason to refuse.
+paren to the `if` was not verified, and an unverified claim is no reason to refuse. The one
+exception is an `else` after the block: cmd.exe reads the rest of the line as the else branch, so
+`if exist X (a) else (b) & c` runs `c` only when X is absent, and that is refused.
 
 Pure standard library. Reads the PreToolUse event JSON on stdin. Exit 2 blocks the call and shows
 stderr to the model; every other path, including any error, exits 0 so a broken guard never wedges
@@ -94,6 +96,14 @@ Decisions:
 - Rejected: treating a `&` written after an `if`'s parenthesised block as part of the `if`. Not
   verified on a Windows host, and the brief for this guard named the block form as deliberate.
   Pinned by `test_block_form_passes`.
+- A chain after `if <cond> (a) else ...` IS refused. Why: the else branch runs to the end of the
+  line. Evidence: measured on a Windows host over ssh, `if exist "<bash.exe>" (echo YES) else
+  (echo NO) & where git & dir /b ...` printed only YES while `where git` alone printed the path.
+  Replayed over 11,768 recorded ssh calls it newly refuses 6, and reading each, all 6 chain a
+  probe after an `if ... (echo A) else (echo B)` that the else branch swallows; it allows nothing
+  new. Pinned by `test_an_else_branch_takes_the_chain_after_it` and
+  `test_an_if_else_without_a_chain_passes`. Reopen if a Windows host is measured running `c`
+  after a taken `if` branch.
 """
 
 import json
@@ -274,10 +284,47 @@ def _swallowing_if_in_line(line):
         while body < len(line) and line[body] in " \t":
             body += 1
         if body < len(line) and line[body] == "(":
+            if _else_swallows_a_chain(walk, body, walk.depth[at]):
+                return True
             continue                               # block form: deliberate
         if walk.chain_after(body, walk.depth[at]) != -1:
             return True
     return False
+
+
+_ELSE = re.compile(r"[ \t]*else(?=[ \t(])", re.IGNORECASE)
+
+
+def _block_end(walk, start):
+    """Index just past the `)` closing the live `(` at `start`; -1 when the line never closes it."""
+    depth = walk.depth[start]
+    for at in range(start + 1, len(walk.text)):
+        if walk.live[at] and walk.text[at] == ")" and walk.depth[at] == depth:
+            return at + 1
+    return -1
+
+
+def _else_swallows_a_chain(walk, block, depth):
+    """Whether `if <cond> ( a ) else ...` is followed by a `&` chain its `else` takes.
+
+    cmd.exe reads everything after `else` to the end of the line as the else branch, so in
+    `if exist X (a) else (b) & c` the `& c` runs only when X is absent. Measured on a Windows
+    host: with X present the line printed the `if` branch and nothing of `c`. A block with no
+    `else` after it keeps passing: what cmd.exe does with `& c` there was not measured."""
+    end = _block_end(walk, block)
+    if end == -1:
+        return False
+    match = _ELSE.match(walk.text, end)
+    if not match or not walk.live[match.end() - 1]:
+        return False
+    branch = match.end()
+    while branch < len(walk.text) and walk.text[branch] in " \t":
+        branch += 1
+    if branch < len(walk.text) and walk.text[branch] == "(":
+        branch = _block_end(walk, branch)
+        if branch == -1:
+            return False
+    return walk.chain_after(branch, depth) != -1
 
 
 def _remote_lines(remote):
@@ -347,6 +394,8 @@ def refusal(line):
         "  ship a .cmd or .ps1 file, copy it over, and run that\n"
         "If every step after the condition is MEANT to be conditional, say so with the block form:\n"
         '  ssh <host> "if exist X ( rmdir /s /q X & mkdir X )"\n'
+        "After `if <cond> (a) else (b)`, a `& c` belongs to the ELSE branch and runs only when\n"
+        'the condition fails: write  ssh <host> "(if exist X (a) else (b)) & c"\n'
     )
 
 

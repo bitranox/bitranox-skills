@@ -14,6 +14,18 @@ Decisions:
     by test_add_refuses_a_found_item_above_an_open_user_item.
     The reverse direction (a USER item added below a FOUND one) is not refused: when a FOUND item
     holds rank 1 no rank above it exists, so a refusal could leave no legal number.
+    A rank a commit message cites as `[N]` (`git log --all`) is REFUSED like one the file cites.
+    Why: a closed item's line is deleted but its commits keep naming it, so a reused number makes
+    `git log --grep` for it name two items; the skill told callers to grep the history by hand
+    and two sessions took freshly closed ranks anyway. Only commit messages count, not ranks that
+    once stood in a deleted line no message names: the skill only prefers a fresh number there.
+    No git, or no repository, reads as no history. Reopen if a real repo's commit messages cite
+    `[N]` for something else often enough to crowd the free tens. Pinned by
+    test_add_refuses_a_rank_a_commit_message_cites.
+    An origin written with a parenthetical before its colon (`USER (04:59, answering [460]): ...`)
+    is that origin, the parenthetical kept as the start of `what`. Why: read as no origin, such an
+    item was listed with origin None, and the FOUND-above-USER refusal did not see it as a USER
+    item. Pinned by test_an_origin_with_a_parenthetical_is_still_that_origin.
 """
 import datetime
 import os
@@ -65,7 +77,7 @@ HEADER = (
 #: The `(date)` is optional: a ranked line written without one (by hand, or by an older tool) is
 #: still an item. Read as no item, close reported its rank "not found" while the line stood there.
 _ITEM_RX = re.compile(r"-\s*\[([ xX])\]\s*(?:\(([^)]*)\)\s*)?\[(\d+)\]\s*(.*)$")
-_ORIGIN_RX = re.compile(r"(USER|FOUND):\s*(.*)$")
+_ORIGIN_RX = re.compile(r"(USER|FOUND)(?:\s*(\([^()]*\)))?:\s*(.*)$")
 _FIELD_RX = re.compile(r"(?<!\s)\s+\|\s+(size|open|next|closed):\s*")
 _FENCE_RX = re.compile(r" {0,3}(`{3,}|~{3,})")
 _CHECKBOX_RX = re.compile(r"-\s*\[([ xX])\]\s")
@@ -187,10 +199,11 @@ def parse_line(line: str) -> Item | None:
         current = label
     head = parts[0].strip()
     om = _ORIGIN_RX.match(head)
+    what = head if om is None else " ".join(p for p in (om.group(2), om.group(3)) if p)
     return Item(rank=int(rank), raised=(raised or "").strip(),
                 state=ItemState.OPEN if box == " " else ItemState.CLOSED,
                 origin=Origin(om.group(1)) if om else None,
-                what=(om.group(2) if om else head).strip(),
+                what=what.strip(),
                 size=fields.get("size"), open=fields.get("open"), next=fields.get("next"),
                 closed=fields.get("closed"))
 
@@ -326,6 +339,29 @@ def backlog_path(cwd: PathArg) -> Path:
     return Path(r.stdout.strip()) / FILENAME
 
 
+def history_cited_ranks(directory: PathArg) -> set[int]:
+    """Every rank a commit message in the repository at `directory` cites as `[N]`, any branch.
+
+    Empty when git is missing, `directory` is in no repository, or the log fails: no history to
+    read is no rank taken. Streams the log; holds only the set of numbers."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["LC_ALL"] = "C"
+    cited: set[int] = set()
+    try:
+        with subprocess.Popen(["git", "-C", str(directory), "log", "--all", "-E",
+                               r"--grep=\[[0-9]{1,6}\]", "--format=%B"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                              text=True, encoding="utf-8", errors="replace") as proc:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                cited.update(int(n) for n in _CITED_RX.findall(line))
+            if proc.wait(timeout=30) != 0:
+                return set()
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return cited
+
+
 def main_checkout_of(cwd: PathArg) -> Path | None:
     """The main checkout when `cwd` is inside a LINKED worktree, else None.
 
@@ -456,6 +492,7 @@ def add_item(path: PathArg, rank: object, origin: object, what: object, size: ob
     line = "- [ ] (%s) [%d] %s: %s | size: %s | open: %s | next: %s" % (
         (_require_raised(raised, today), number, who) + tuple(fields))
     backlog = Path(path)
+    in_history = history_cited_ranks(backlog.parent)
     with sig.memory_lock(backlog):
         text, eol = _read(backlog) if backlog.is_file() else ("", "\n")
         if not text.strip():
@@ -468,6 +505,12 @@ def add_item(path: PathArg, rank: object, origin: object, what: object, size: ob
         if number in taken:
             raise RankTaken("rank %d is already held or cited by a line (closed lines count); free "
                             "tens nearby: %s"
+                            % (number, ", ".join(map(str, _free_tens_near(number, taken)))))
+        taken |= in_history
+        if number in taken:
+            raise RankTaken("rank %d is cited by a commit message in this repo's history (git log "
+                            "--all), so reusing it makes a grep for it name two items; free tens "
+                            "nearby: %s"
                             % (number, ", ".join(map(str, _free_tens_near(number, taken)))))
         users = [it.rank for _, it in items
                  if it.state == ItemState.OPEN and it.origin == Origin.USER]

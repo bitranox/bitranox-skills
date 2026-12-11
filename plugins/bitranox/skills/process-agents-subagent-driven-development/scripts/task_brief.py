@@ -28,6 +28,19 @@ USER-DECISIONS.jsonl at the main checkout's root, where hooks/user-decision-log.
 from --decisions-file. A plan's own summary of an option drops qualifiers, and code built and
 reviewed against the summary passes review while contradicting the decision.
 
+Any other plan section is not carried. When the task text names one by its heading ("per the
+design summary"), a "note:" line on stderr names each such heading and its line, so the controller
+can point the dispatch at it; the brief and the exit code are unchanged. Only headings of two or
+more words count, matched as a whole phrase in the task's non-heading lines regardless of case: a
+one-word heading ("Testing", "Overview") is an ordinary word in most task texts.
+
+Decisions:
+- Notice, not inclusion. Decision: a named section is reported, never copied into the brief. Why:
+  a heading phrase in prose is a guess at a reference, and copying a long section on a guess would
+  bury the task and change briefs that work today. Evidence: one plan run whose Tasks 3 and 6 said
+  "per the design summary" while the brief carried none; the controller added the pointer by hand.
+  Reopen if: briefs repeatedly need the same named section and the controller copies it each time.
+
 Exit 0: the brief was written.
 Exit 1: no heading "Task <ID>" in the plan, or a --decision TEXT that matches no record or more
 than one (each is named); nothing is written. When the plan has no task heading at all, the
@@ -170,6 +183,44 @@ def section_preamble(plan_text, n):
     if not any(line.strip() for line in out[1:]):
         return ""
     return "\n".join(out) + "\n"
+
+
+def _heading_text(line):
+    """A heading line's text: the hashes, a trailing colon and surrounding blanks removed."""
+    return re.sub(r"^#{1,6}[ \t]*", "", line).strip().rstrip(":").strip()
+
+
+def uncarried_sections(plan_text, n):
+    """Plan headings that task N's text names but its brief does not carry, as (line, heading).
+
+    A heading counts when it has two or more words and its text occurs, as a whole phrase and
+    regardless of case, in one of task N's non-heading lines (whitespace runs matched loosely).
+    Task headings, Global Constraints headings, the enclosing section carried as the preamble, the
+    plan's title and the headings inside task N itself are never reported.
+    """
+    lines = list(_plan_lines(plan_text))
+    task_at = next((i for i, (line, fenced) in enumerate(lines) if not fenced
+                    and (m := _TASK_HEADING.match(line)) and _same_id(m.group(2), n)), None)
+    if task_at is None:
+        return []
+    task_end = task_at + len(extract_task(plan_text, n).split("\n")) - 1
+    body = " ".join(line for line, fenced in lines[task_at:task_end]
+                    if fenced or not _ANY_HEADING.match(line))
+    preamble = section_preamble(plan_text, n).split("\n", 1)[0]
+    headings = [(i, line) for i, (line, fenced) in enumerate(lines)
+                if not fenced and _ANY_HEADING.match(line)]
+    found = []
+    for i, line in headings:
+        text = _heading_text(line)
+        skip = (task_at <= i < task_end or _TASK_HEADING.match(line)
+                or _CONSTRAINTS_HEADING.match(line) or (preamble and line == preamble)
+                or (i == headings[0][0] and line.startswith("# ")) or len(text.split()) < 2)
+        if skip:
+            continue
+        phrase = r"\s+".join(re.escape(word) for word in text.split())
+        if re.search(r"(?<!\w)" + phrase + r"(?!\w)", body, re.IGNORECASE):
+            found.append((i + 1, line))
+    return found
 
 
 def build_brief(plan_text, n, decisions=()):
@@ -398,6 +449,10 @@ def main(argv=None):
         print("cannot write the brief: %s" % exc, file=sys.stderr)
         return 2
     print("wrote %s: %d lines" % (out, len(text.split("\n")) - 1))
+    for number, line in uncarried_sections(plan_text, n):
+        print("note: task %s names the plan section %r (line %d), which the brief does not "
+              "carry; point the dispatch at it or copy the text the task relies on"
+              % (n, _heading_text(line), number), file=sys.stderr)
     return 0
 
 

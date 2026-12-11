@@ -1054,6 +1054,49 @@ def test_the_readonly_retry_never_touches_a_symlink(tmp_path: Path) -> None:
     assert not os.access(real, os.W_OK) or os.name == "nt"
 
 
+def _rmdir_error(path: Path) -> OSError:
+    """The real error os.rmdir raises for `path` as it stands on disk (a non-empty directory)."""
+    try:
+        os.rmdir(path)
+    except OSError as exc:
+        return exc
+    raise AssertionError(f"{path} was removed; the test needs it non-empty")
+
+
+def test_a_rmdir_failing_only_on_the_orphan_marker_removes_it_and_retries(tmp_path: Path) -> None:
+    """Claude Code stamps `.orphaned_at` into a version directory it considers orphaned; when that
+    lands after rmtree emptied the directory, the final rmdir fails with only the marker left."""
+    version = tmp_path / "1.0.0"
+    version.mkdir()
+    (version / P.ORPHAN_MARKER).write_text("1796667186985", encoding="utf-8")
+    P._retry_removal(os.rmdir, str(version), _rmdir_error(version))
+    assert not version.exists()
+
+
+def test_a_rmdir_failing_on_more_than_the_orphan_marker_still_fails(tmp_path: Path) -> None:
+    """A session that loaded the version meanwhile leaves an `.in_use` lock: keep the directory."""
+    version = tmp_path / "1.0.0"
+    version.mkdir()
+    (version / P.ORPHAN_MARKER).write_text("1796667186985", encoding="utf-8")
+    write_lock(version, os.getpid(), "1")
+    error = _rmdir_error(version)
+    with pytest.raises(OSError) as raised:
+        P._retry_removal(os.rmdir, str(version), error)
+    assert raised.value is error
+    assert (version / P.ORPHAN_MARKER).is_file()
+    assert (version / ".in_use").is_dir()
+
+
+def test_an_orphan_marker_that_is_not_a_plain_file_is_never_removed(tmp_path: Path) -> None:
+    version = tmp_path / "1.0.0"
+    (version / P.ORPHAN_MARKER).mkdir(parents=True)
+    error = _rmdir_error(version)
+    with pytest.raises(OSError) as raised:
+        P._retry_removal(os.rmdir, str(version), error)
+    assert raised.value is error
+    assert (version / P.ORPHAN_MARKER).is_dir()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="the read-only attribute blocks deletion only on Windows")
 def test_apply_removes_a_temp_clone_holding_read_only_files(cache: Path) -> None:
     temp = make_temp_dir(cache, "temp_git_9_ro", age_seconds=7200)

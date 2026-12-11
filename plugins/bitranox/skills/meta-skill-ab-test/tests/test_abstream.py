@@ -302,3 +302,19 @@ def test_a_model_usage_cost_reads_as_float_of_value_or_zero():
     assert acct.per_model() == {
         "claude-opus-5-5": {"new_tokens": 3, "cache_read": 0, "output_tokens": 0, "cost_usd": 1.25},
         "claude-haiku-5-5": {"new_tokens": 0, "cache_read": 0, "output_tokens": 0, "cost_usd": 0.0}}
+
+
+def test_a_wake_up_result_is_counted_and_its_duration_is_labelled_as_the_last_segment():
+    """A background-task wake-up emits a second result record covering only its own segment."""
+    acct = S.StreamAccount()
+    acct.feed(OPUS_INIT)
+    acct.feed({"type": "result", "subtype": "success", "duration_ms": 11_000_000})
+    acct.feed({"type": "result", "subtype": "success", "duration_ms": 2_079_193})
+    s = acct.summary()
+    assert (s["last_result_duration_ms"], s["result_events"]) == (2_079_193, 2)
+    assert "duration_ms" not in s, "an unlabelled duration_ms reads as the arm's elapsed time"
+
+
+def test_a_stream_with_one_result_reports_one_event():
+    s = S.account_stream_file(FIXTURE).summary()
+    assert (s["last_result_duration_ms"], s["result_events"]) == (1200, 1)

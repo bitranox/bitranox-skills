@@ -296,13 +296,29 @@ def _bounds_region_lines(compare, regions, flipped_ops, ops):
     return isinstance(op, flipped_ops) and _counts_a_region(right, regions) and fixed(left)
 
 
+def _region_names(node):
+    """Names `node` binds to a bounded slice: `r = s[a:b]`, or each pair of a tuple unpacking
+    (`r1, r2 = s[a:b], s[b:c]`) whose sides have the same length and no starred target."""
+    if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+        return []
+    target, value = node.targets[0], node.value
+    if isinstance(target, ast.Name):
+        return [target.id] if _region_bound_slice(value) else []
+    if not (isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple)
+            and len(target.elts) == len(value.elts)):
+        return []
+    return [t.id for t, v in zip(target.elts, value.elts)
+            if isinstance(t, ast.Name) and _region_bound_slice(v)]
+
+
 def region_lines_checked(program):
     """True when `program` asserts how many lines the region it cuts holds.
 
     Two unique anchors do not bound what lies between them: an END marker that is unique but sits
     further down than meant deletes everything up to it. A region is a slice with both bounds,
-    used directly or through a name assigned one. Accepted: `assert region.count("\\n") == 12`
-    (or `<=`, or `len(region.splitlines())`), or the matching `if ...: raise`. anchor_edit's
+    used directly or through a name assigned one (alone or by tuple unpacking). Accepted:
+    `assert region.count("\\n") == 12` (or `<=`, or `len(region.splitlines())`), or the matching
+    `if ...: raise`. anchor_edit's
     `--expect-removed-lines` is the same check.
 
     Examples:
@@ -317,9 +333,7 @@ def region_lines_checked(program):
             tree = ast.parse(program or "")
     except (SyntaxError, ValueError):
         return False
-    regions = {node.targets[0].id for node in ast.walk(tree)
-               if isinstance(node, ast.Assign) and len(node.targets) == 1
-               and isinstance(node.targets[0], ast.Name) and _region_bound_slice(node.value)}
+    regions = {name for node in ast.walk(tree) for name in _region_names(node)}
     for node in ast.walk(tree):
         if isinstance(node, ast.Assert):
             parts = node.test.values if isinstance(node.test, ast.BoolOp) and isinstance(node.test.op, ast.And) else [node.test]

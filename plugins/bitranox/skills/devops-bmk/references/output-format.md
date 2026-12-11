@@ -33,6 +33,14 @@ stage (`[coverage] Tests failed`) ends the run before the floor is checked, so a
 nothing about coverage: while a planned failing test sits on the branch, report coverage as
 UNMEASURED, never as fine.
 
+**The verdict line cannot show whether the Windows stage ran.** `windows_tests` counts as a passed
+stage when `[tool.ci].os` lists no Windows runner and when `BMK_SKIP_WINDOWS=1` skips it (that skip
+writes `bmk: Windows tests skipped (BMK_SKIP_WINDOWS=1)` on stderr), so a skipped run and a run
+that tested on Windows end with the same `{"result":"pass","stages":N,"scripts":M}`, and JSON mode
+prints no `Windows tests PASSED on <host>` line. To prove the Windows half ran, run the gate in
+text mode and require that line, or run `make test-windows` alone, whose verdict covers only the
+Windows run.
+
 **A stage missing from a failed run is not a stage that passed.** Order groups run one after
 another and the first group with a failure ends the run, so no stage of a LATER group ran at all.
 Inside the failing group every stage ran, and each failing one prints its own

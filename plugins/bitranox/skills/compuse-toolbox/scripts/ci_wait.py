@@ -50,8 +50,12 @@ The runs are asked for by sha (`gh run list --commit`), so newer runs of other c
 push them out of the `--limit` window. That sha-filtered listing can DROP a run it already
 returned - measured: a ci run listed in_progress for 27 polls vanished as it completed, and the
 listing answered [] for minutes - so every run once listed is remembered, and one missing from a
-later listing is re-read by id (`gh run view`), with a stderr line naming it. An empty listing then means "no runs" only
-for a sha never seen with any, and a failing run cannot drop out beside a listed success.
+later listing is re-read by id (`gh run view`), with a stderr line naming it. The same listing can
+also answer EMPTY for minutes while the sha's run exists (measured during an Actions outage and on
+ordinary days), so an empty answer is checked once against the newest `--limit` runs without
+`--commit`, matched on the full sha, with a stderr line when that finds them. An empty listing then
+means "no runs" only for a sha never seen with any in either listing, and a failing run cannot
+drop out beside a listed success.
 
 A run concluding `skipped` (a workflow whose jobs were all `if:`-gated off) does not fail the push;
 a push on which every run was skipped tested nothing and is reported `failed`, never green.
@@ -466,7 +470,10 @@ def no_runs_hint(on_remote: bool | None) -> str:
     return hint + (" If it was pushed, read the workflows' on: block: a push to a branch no "
                    "on: push: branches / paths filter names starts no run, and a workflow with no "
                    "push or pull_request trigger (schedule and workflow_dispatch only) starts none on "
-                   "any push - start one with gh workflow run <workflow> --ref <branch>.")
+                   "any push - start one with gh workflow run <workflow> --ref <branch>."
+                   " Neither the sha-filtered nor the recent-runs listing showed a run; during a "
+                   "GitHub Actions outage (githubstatus.com) both can lag, so if gh run list shows "
+                   "one for this sha, wait on it by id: gh run watch <id> --exit-status.")
 
 
 def require_full_sha(sha: str) -> str:
@@ -1184,6 +1191,7 @@ def gh_runs(
     event: str | None = None,
     on_not_counted: Callable[[int], None] | None = None,
     workflow: str | None = None,
+    report: Callable[[str], None] | None = None,
 ) -> list[dict[str, object]]:
     """Fetch the runs whose ``headSha`` is ``sha``: asked for SERVER-side, checked client-side.
 
@@ -1198,6 +1206,17 @@ def gh_runs(
     rows whose event is in :data:`_EXCLUDED_BY_DEFAULT` (``schedule``) client-side; ``any`` keeps
     every row.
 
+    The sha-filtered listing can answer EMPTY while the run exists. Measured three times on one
+    day (a GitHub Actions outage among them): `gh run list --commit <sha>` and
+    `actions/runs?head_sha=<sha>` returned nothing for minutes while the unfiltered recent-runs
+    listing carried the sha's run, in_progress or already green, and the wait ended `no-runs`
+    inside its appear grace. So an empty sha-filtered answer is checked once against the newest
+    ``limit`` runs WITHOUT `--commit`, matched client-side on the full ``headSha``, under the same
+    `--event` / `--workflow` filters; ``report`` is told which listing found them. That fallback
+    is best effort: if it fails, the empty answer stands and the appear grace runs on, so a second
+    call that only exists to second-guess an empty listing never turns the poll into a gh failure.
+    It costs one extra call per EMPTY poll only.
+
     ``on_not_counted`` is handed, once per answered call, how many of this sha's rows the event
     filter dropped. A callback rather than a second return value keeps the fetch shape that
     :func:`wait_for` and every injected fake share; the caller needs the number only to SAY a run
@@ -1209,24 +1228,51 @@ def gh_runs(
             API arrives here.
         GhUnavailable: `gh` could not be spawned at all - not installed, or not executable.
     """
-    argv = ["gh", "run", "list", "--commit", sha, "--json", _FIELDS, "--limit", str(limit)]
+    filters = ["--json", _FIELDS, "--limit", str(limit)]
     if repo:
-        argv += ["--repo", repo]
-    filtered = event not in (None, ANY_EVENT)
-    if filtered:
-        argv += ["--event", str(event)]
+        filters += ["--repo", repo]
+    if event not in (None, ANY_EVENT):
+        filters += ["--event", str(event)]
     if workflow:
         # Server-side only: gh takes a workflow NAME or its FILE name, and the rows carry only the
         # name, so a client-side check would drop every row asked for by file name.
-        argv += ["--workflow", workflow]
-    rows = _gh_json(argv, timeout_s)
-    if not isinstance(rows, list):
-        raise GhFailed(f"gh returned {type(rows).__name__}, not a list")
-    same_sha = [r for r in rows if isinstance(r, dict) and r.get("headSha") == sha]
+        filters += ["--workflow", workflow]
+    same_sha = _rows_for_sha(_gh_json(["gh", "run", "list", "--commit", sha, *filters], timeout_s),
+                             sha)
+    if not same_sha:
+        same_sha = _recent_runs_for_sha(["gh", "run", "list", *filters], sha, timeout_s, report)
     kept = [r for r in same_sha if _event_counts(r, event)]
     if on_not_counted is not None:
         on_not_counted(len(same_sha) - len(kept))
     return kept
+
+
+def _rows_for_sha(rows: object, sha: str) -> list[dict[str, object]]:
+    """The rows of one listing whose ``headSha`` is ``sha``.
+
+    Raises:
+        GhFailed: the listing is not a JSON list.
+    """
+    if not isinstance(rows, list):
+        raise GhFailed(f"gh returned {type(rows).__name__}, not a list")
+    return [r for r in rows if isinstance(r, dict) and r.get("headSha") == sha]
+
+
+def _recent_runs_for_sha(argv: list[str], sha: str, timeout_s: float,
+                         report: Callable[[str], None] | None) -> list[dict[str, object]]:
+    """``sha``'s runs among the newest recent runs, for a sha-filtered listing that came back empty.
+
+    Best effort (see :func:`gh_runs`): a failing call answers ``[]``, so the empty sha-filtered
+    answer stands.
+    """
+    try:
+        found = _rows_for_sha(_gh_json(argv, timeout_s), sha)
+    except GhFailed:
+        return []
+    if found and report is not None:
+        report(f"the sha-filtered listing (gh run list --commit) was empty; the recent-runs "
+               f"listing has {len(found)} run(s) for this sha, read from there")
+    return found
 
 
 def gh_run(run_id: object, *, repo: str | None = None,
@@ -1774,7 +1820,7 @@ def _run(args: argparse.Namespace) -> int:
         return gh_runs(
             sha, repo=repo, limit=args.limit, timeout_s=deadline.listing_bound(),
             event=args.event, on_not_counted=not_counted.append if args.event is None else None,
-            workflow=args.workflow,
+            workflow=args.workflow, report=lambda line: print(line, file=sys.stderr, flush=True),
         )
 
     def fetch_one(run_id: object) -> dict[str, object]:

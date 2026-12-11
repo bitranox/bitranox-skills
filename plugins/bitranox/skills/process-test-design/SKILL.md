@@ -546,6 +546,8 @@ check the fixture's pairing before suspecting it.
   `TCP_NODELAY` on the socket), and the test does not pin how many bytes arrive inside a budget:
   assert the outcome class and that the reported byte count equals the bytes on disk. Measured:
   with Nagle on, macOS delivered 6 of 18 bytes where Linux and Windows delivered all.
+  A stand-in's own hang guard whose client is a child process the test starts covers that
+  child's interpreter start too (`references/silent-test-defeaters.md`).
 - **Inject time and randomness.** No bare now-clock, RNG, or UUID call in code under test - pass a
   clock / seed so the test is reproducible. (`datetime.now()`/`random`/`uuid4` in Python;
   `Date.now()`/`Math.random()`/`crypto.randomUUID()` in JS, or `vi.useFakeTimers()` at the edge;
@@ -964,7 +966,10 @@ override or fallback knob it sets, a file it plants), feeds a FIFO from a writer
 its input from a constant you are about to mutate. Read it too when a test proves an input was
 refused before any side effect, proves a timed wake or poll fires, runs `git commit` under a
 sandboxed or fresh home directory, or cancels an operation at every await or step to check what it
-leaves behind.
+leaves behind. Read it too when a test asserts a killed child process is gone, runs property tests
+under a per-example deadline (Hypothesis), proves a refusal on a machine that has the real
+expensive tool, judges the fix of a timing-dependent test, or sizes a fake server's timeout for a
+client it starts as a child process.
 
 ## Quick checklist
 

@@ -211,6 +211,9 @@ class RenameReport:
     level: str
     renamed: bool = False
     refs_rewritten: list[RewrittenRef] = field(default_factory=list[RewrittenRef])
+    #: (file, line number, line) for each place that still names the OLD slug outside a [[ref]]:
+    #: backticked or bare prose that no rename may rewrite on its own (it can be history).
+    prose_mentions: list[tuple[str, int, str]] = field(default_factory=list[tuple[str, int, str]])
     refused: str | None = None
     warnings: list[str] = field(default_factory=list[str])
 
@@ -231,8 +234,8 @@ class RetitleReport:
 
 @dataclass
 class HealReport:
-    """What `heal` repaired and what it reported. `skipped` holds the refusal line when memory
-    writes are off, in which case every list is empty and nothing was looked at."""
+    """What `heal` repaired and what it reported. `skipped` holds why nothing was looked at (memory
+    writes are off, or the directory to heal does not exist); every list is then empty."""
 
     healed: list[str] = field(default_factory=list[str])
     orphans: list[LevelSlug] = field(default_factory=list[LevelSlug])
@@ -2003,6 +2006,36 @@ def _dangling_inbound_after_move(src: Path, dst: Path, slugs: Sequence[str]) -> 
     return out
 
 
+def _stranded_outbound_after_move(src: Path, dst: Path, moving: Sequence[Entry],
+                                  bodies: Mapping[str, str],
+                                  anchor: _StrPath) -> list[tuple[str, str, str]]:
+    """[(moved_slug, target, target_level)] for every outbound `[[ref]]` an UP-move of `moving`
+    from `src` to its ancestor `dst` would turn into a downward ref.
+
+    Only a target the move strands counts: one pointed at from `src` or a level between `src` and
+    `dst`, which the citer could reach before the move and cannot after it (`--check-tree` reports
+    such a ref as sideways/downward). A target in the moving set lands at `dst` too, and one placed
+    by topic resolves wherever its lines stand, so neither counts; a target that was already out of
+    reach before the move is not this move's doing. Reads the levels of that span only."""
+    span = [src] + [p for p in src.parents if dst in p.parents]
+    where: dict[str, tuple[str, str]] = {}          # canonical slug -> (its real slug, level)
+    for level in span:
+        _scope, entries, _bodies = read_store(str(level))
+        for e in entries:
+            where.setdefault(canon_slug(e.slug), (e.slug, str(level)))
+    co_movers = {canon_slug(e.slug) for e in moving}
+    out: list[tuple[str, str, str]] = []
+    for e in moving:
+        cited = mask_code_regions("%s\n%s" % (e.hook or "", bodies.get(e.slug, "")))
+        targets = {ref_slug(m.group(1)) for m in _WIKILINK_RX.finditer(cited)}
+        for target in sorted(t for t in targets if t and t in where and t not in co_movers):
+            out.append((e.slug, where[target][0], where[target][1]))
+    if out:
+        placed = _placed_slugs(anchor, {t for _s, t, _l in out})
+        out = [row for row in out if row[1] not in placed]
+    return out
+
+
 def _dedup_pick(entry: Entry | us.Pointer, dst_entry: Entry | us.Pointer) -> tuple[tuple[str, str, bool], str]:
     """Forced dedup of a divergent duplicate pointer: keep the information-richer (LONGER) hook
     regardless of move DIRECTION, OR the pin. Direction-independent by construction, so it can
@@ -2091,7 +2124,10 @@ def move_entry(from_level: _StrPath, to_level: _StrPath, slug: str | Iterable[st
     dangling. That is the only non-forced way to demote a MUTUALLY-CITING pair: each one's inbound
     ref is the other, so single-slug moves refuse in BOTH orders and the sole escape was `--force`,
     which is how a ref actually gets stranded. A citer OUTSIDE the set still refuses - the guard is
-    made set-aware, not weakened.
+    made set-aware, not weakened. An UP-move refuses the mirror case without `force`: a member
+    citing a fact that sits at the from-level or between it and the to-level, outside the set and
+    not placed by topic, would leave that ref pointing below its citer (see
+    `_stranded_outbound_after_move`).
 
     ATOMIC ON REFUSAL: the entire set is validated (present at the from-level, non-legacy, refs,
     duplicate pointers at the target) BEFORE anything is written, so a refusal leaves every pointer
@@ -2194,6 +2230,17 @@ def _move_entry(from_level: _StrPath, to_level: _StrPath, slug: str | Iterable[s
                 rep.refused = "down-move would dangle inbound [[refs]]: %s (use --force to move anyway)" % what
                 return rep
             rep.warnings.append("moved despite dangling inbound [[refs]]: %s" % what)
+    else:
+        # the mirror image: a lifted fact must not leave a fact it cites BELOW its new home
+        stranded = _stranded_outbound_after_move(src, dst, moving, _bodies, a_from)
+        if stranded:
+            what = ", ".join("%s cites [[%s]] at %s" % row for row in stranded)
+            if not force:
+                rep.refused = ("up-move would strand outbound [[refs]]: %s; move each target up "
+                               "first or in the same set, replace the [[ref]] with a backticked "
+                               "slug, or use --force to move anyway" % what)
+                return rep
+            rep.warnings.append("moved despite stranded outbound [[refs]]: %s" % what)
 
     # Duplicate-pointer handling (defect A): the target may ALREADY point at a moving slug - either a
     # crash-interrupted move (add succeeded, drop did not) or a real DIVERGENT duplicate from drift
@@ -2511,11 +2558,17 @@ def heal(proj: _StrPath) -> HealReport:
     'retirements_held' with why. Without this a retired body whose slug no add ever names again
     would sit in `facts/` for good.
     FAIL-OPEN (never raises). Returns a `HealReport`.
+    A `proj` that is not an existing directory (a session cwd renamed or deleted mid-session) is
+    never created: nothing is touched and `skipped` names it.
     Under BITRANOX_MEMORY_WRITES=off it touches nothing and returns every list empty, with
     `skipped` holding the refusal line (SessionStart calls it on every start, so it must not
     raise)."""
     if sig.memory_writes_off():
         return HealReport(skipped=sig.MEMORY_WRITES_OFF_LINE)
+    if not os.path.isdir(str(proj)):
+        # The session's cwd no longer exists (renamed or deleted mid-session): healing it would
+        # create the directory again as an empty level.
+        return HealReport(skipped="no directory at %s; nothing healed" % proj)
     report = HealReport()
     try:
         levels = sig.altitude_chain(proj)            # level dirs, narrowest -> the tree's anchor
@@ -3280,8 +3333,37 @@ def _rename_entry(level: _StrPath, slug: str, to_slug: str) -> RenameReport:
     # After the pointer swaps, so the renamed fact's OWN body already sits at the new path and a
     # self-reference is repointed along with everyone else's.
     rep.refs_rewritten = _rewrite_inbound_refs(anchor, slug, to_slug)
+    rep.prose_mentions = prose_mentions(anchor, slug)
     rep.renamed = True
     return rep
+
+
+_WIKILINK_SPAN = re.compile(r"\[\[[^\]\n]*\]\]")
+
+
+def prose_mentions(anchor: _StrPath, slug: str) -> list[tuple[str, int, str]]:
+    """(file, line number, line) for every line of the tree's fact bodies and pointer blocks that
+    names `slug` outside a `[[ref]]`. Never raises; an unreadable file is skipped.
+
+    A rename repoints every `[[ref]]`, but a slug quoted as prose (`the-old-slug`, or bare) is
+    read as a name by the next session and found only by a later grep (measured 2026-12-02). Such
+    a mention may be history the author meant, so it is reported for the caller to fix, never
+    rewritten."""
+    word = re.compile(r"(?<![\w-])%s(?![\w-])" % re.escape(slug))
+    files: list[Path] = []
+    with contextlib.suppress(OSError):
+        files += sorted(us.central_facts_dir(anchor).glob("*.md"))
+    files += [Path(sig.claude_local_md_path(level)) for level in curated_levels_under(anchor)]
+    found: list[tuple[str, int, str]] = []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for number, line in enumerate(text.splitlines(), start=1):
+            if word.search(_WIKILINK_SPAN.sub(" ", line)):
+                found.append((str(path), number, line.strip()))
+    return found
 
 
 def _rename_locked(anchor: _StrPath, lvl: Path, *, others: Sequence[str], slug: str, to_slug: str,
@@ -4555,6 +4637,18 @@ def level_topics_stale(level: _StrPath) -> tuple[bool, str]:
     return False, ""
 
 
+#: Substrings that mark a line as one of the pointer block's own markers. Descriptor text built
+#: from a CLAUDE.local.md copy (everything above `# Memory index`) carries them, and written back
+#: they nest a second block inside the first while the verb reports success.
+_MANAGED_MARKER_STEMS = ("BITRANOX-MEMORY-INDEX:", "BITRANOX-UUID-INDEX:", SCOPE_BEGIN, SCOPE_END)
+
+
+def _managed_marker_lines(text: str) -> list[str]:
+    """The lines of `text` that hold a pointer-block marker, stripped, in order."""
+    return [line.strip() for line in text.splitlines()
+            if any(stem in line for stem in _MANAGED_MARKER_STEMS)]
+
+
 def scope_keeping_topics(old_scope: str, new_scope: str, stored_in: _StrPath | None = None) -> str:
     """`new_scope` for a descriptor write, with the stored `TOPICS:` line carried over when the
     new text has none. The one gate every descriptor writer passes: set-scope, add's --scope (an
@@ -4565,8 +4659,24 @@ def scope_keeping_topics(old_scope: str, new_scope: str, stored_in: _StrPath | N
     neither drop nor change them by accident; a never-tagged level gains no line this way either,
     not even an empty one. Raises TopicRefusal too when the stored line does not parse (carried
     over or dropped, the result would be a guess; set-level-topics replaces it), and InvalidTopic
-    when the new text's line does not parse. `stored_in` names the CLAUDE.md whose legacy block
-    holds `old_scope`: no verb rewrites that block, so the refusal names the file to fix by hand."""
+    when the new text's line does not parse, and TopicRefusal when the new text holds one of the
+    pointer block's own marker lines. `stored_in` names the CLAUDE.md whose legacy block
+    holds `old_scope`: no verb rewrites that block, so the refusal names the file to fix by hand.
+
+    Decisions:
+      - A marker line in the new text is REFUSED, not stripped. Why: text carrying the block's own
+        markers was copied from the file rather than written as a descriptor, so other copied
+        lines may ride along, and only the caller knows which lines it meant. Evidence: five
+        set-scope calls with such text each reported success and nested a second block. Reopen
+        if a legitimate writer needs to pass marker text through. Pinned by
+        tests/test_memory_engine_scope_markers.py.
+    """
+    markers = _managed_marker_lines(new_scope)
+    if markers:
+        raise TopicRefusal(["the new descriptor text holds the managed block's own marker line(s) "
+                            "%s; pass only the descriptor (WHAT:, STACK:, ... lines), never text "
+                            "copied with the block around it"
+                            % ", ".join(repr(m) for m in markers)])
     try:
         old = tp.descriptor_topics(old_scope)
     except tp.InvalidTopic as exc:
@@ -5590,7 +5700,8 @@ def _main(argv: Sequence[str] | None = None) -> int:
                          "mutually-citing pair without --force. All or nothing: one bad member "
                          "refuses the whole set and writes nothing")
     mv.add_argument("--force", action="store_true",
-                    help="down-move even when inbound [[refs]] would dangle, OR dedup a divergent "
+                    help="down-move even when inbound [[refs]] would dangle, up-move even when an "
+                         "outbound [[ref]] would point below the moved fact, OR dedup a divergent "
                          "duplicate-target pointer by keeping the longer hook (warning instead of refusal)")
 
     rl = sub.add_parser("relocate",
@@ -5757,6 +5868,8 @@ def _main(argv: Sequence[str] | None = None) -> int:
         print("renamed %s -> %s at %s" % (rep.slug, rep.to_slug, rep.level))
         for lvl, citer, where in rep.refs_rewritten:
             print("    ref repointed: %s (%s) [%s]" % (citer, where, lvl))
+        for path, number, line in rep.prose_mentions:
+            print("    prose still names %s: %s:%d: %s" % (rep.slug, path, number, line[:160]))
         return 0
 
     if args.cmd == "retitle":
