@@ -81,9 +81,10 @@ switch-model-or-continue (the main agent cannot self-switch its model). See
   size of each, so it bounds time or refuses abuse, never memory; bound the other factor with a
   byte limit per item. "Validate everything before acting" still iterates: a check pass that
   discards each result, then an action pass. What does grow (errors, findings, caches) keeps the
-  first N plus a total. Hold the whole only where the output must be built in memory as one piece
-  (a complete file that can be streamed does not qualify), behind a byte limit with a typed
-  refusal. Asked at review instead, the same question means a rewrite.
+  first N plus a total, and an item that must still decide the outcome is counted, never dropped.
+  Hold the whole only where the output must be built in memory as one piece (a complete file that
+  can be streamed does not qualify), behind a byte limit with a typed refusal. Asked at review
+  instead, the same question means a rewrite.
 - **When the design detects change by a checksum of an item's own bytes** (versions, cache
   invalidation, skip-if-unchanged), check whether the derived output it stores reads OTHER items
   too; if so, decide with the user what a change in those others does before sign-off.

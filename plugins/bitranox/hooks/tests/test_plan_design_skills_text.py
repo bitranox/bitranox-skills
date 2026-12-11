@@ -77,3 +77,10 @@ def test_a_brainstorm_that_settles_a_design_loads_the_same_skills_first():
         assert f"`bitranox:{skill}`" in rule
     assert "`bitranox:coding-resilience` when the code uses an external resource" in rule
     assert "`bitranox:coding-input-sanitization` when it takes untrusted input" in rule
+
+
+def test_brainstorming_counts_an_item_that_decides_the_outcome():
+    assert (
+        "an item that must still decide the outcome is counted, never dropped"
+        in _flat(_body(BRAINSTORMING))
+    )
