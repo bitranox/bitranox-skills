@@ -66,6 +66,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - `coding-bash-clean-architecture`: the strict-mode row of Common Mistakes no longer suggests
   `|| true` for an expected failure.
 
+## [12.7.2]
+
+- `devops-bmk`: a linked worktree made with plain `git worktree add` breaks git on the bmk Windows host (`gitfile does not point to a valid repository`, reported as failed tests); gate from the main checkout, or use `--relative-paths` after asking the repo owner.
+
 ## [12.7.1]
 
 ### Fixed
