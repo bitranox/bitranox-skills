@@ -1,6 +1,6 @@
 ---
 name: coding-python-clean-architecture
-description: Use when structuring Python projects with layered ports-and-adapters architecture - typing.Protocol ports, frozen dataclass entities, Pydantic only at the edges, import-linter layers, independence or forbidden contracts, a UnitOfWork or port bundle, a FastAPI, Django or SQLAlchemy dependency kept out of the domain, a typed facade for an untyped library, async or sync use cases, or deciding where a module belongs across domain, application, adapter and composition packages. Loads alongside bitranox:coding-clean-architecture.
+description: Use when structuring Python projects with layered ports-and-adapters architecture - typing.Protocol ports, frozen dataclass entities, Pydantic only at the edges, import-linter layers, independence or forbidden contracts, a UnitOfWork or port bundle, a FastAPI, Django or SQLAlchemy dependency kept out of the domain, a typed facade for an untyped library, async or sync use cases, or deciding where a module belongs across domain, application, adapter and composition packages. Also use when writing or reviewing a Python function by the house rules - keyword-only parameters, no boolean flag arguments, command-query separation, Google-style docstrings with doctests, no bare except, imports at module top, __all__. Loads alongside bitranox:coding-clean-architecture.
 ---
 
 # Layered Architecture for Python
@@ -113,6 +113,43 @@ and dataclasses; the `Protocol` lives in the inner layer and the outer layer imp
 
 **Config is a Pydantic model.** Paths, URLs and hostnames reach adapters as a Pydantic model passed
 from the composition root, never as an env var read in the core.
+
+## Code inside a module
+
+The layers decide where code lives; these rules decide how a function inside any layer reads.
+The size targets (about 20 lines, nesting at most 2) and the two gates (cyclomatic complexity 10,
+ruff `C90`; 5 parameters, ruff `PLR0913`) live in **bitranox:coding-refactoring**
+(`references/refactoring-job.md`).
+
+- **Signatures:** beyond one positional argument, make the rest keyword-only (`*,`). No boolean
+  flag argument that switches behaviour (ruff `FBT` flags a positional one): split the function or
+  pass a strategy.
+- **Command-query separation:** a function either returns a value or changes state, not both. A
+  name that reads as a question (`get_`, `is_`, `find_`) has no side effect.
+- **Names:** classes and modules are nouns, functions are verbs, both in the domain's own words.
+- **Types:** pyright strict; write `X | None`, never `Optional[X]`.
+- **Imports** sit at module top. A function-local import needs a stated reason (an import cycle,
+  an optional or platform-only dependency, a monkeypatch seam), marked
+  `# noqa: PLC0415 - <reason>`.
+- **Exports:** every module states its public surface with `__all__`.
+- **Errors:** no bare `except:` and no `except Exception: pass`. Catch the specific type, keep the
+  `try` around the one call that can fail, and re-raise with context
+  (`raise NewError(...) from exc`).
+- **Subprocess:** `subprocess.run([...], check=True, timeout=...)` with an argument list; never
+  `shell=True` with input that came from outside.
+- **Docstrings (Google style):** a one-line imperative summary of at most 79 characters ("Return
+  the user", not "Returns the user"), then `Args`, `Returns` or `Yields`, `Raises`, `Examples`, in
+  that order, without repeating the type hints. A public function's docstring states its
+  preconditions, postconditions and every exception it raises. `Examples` holds a doctest showing
+  typical use and one edge case, run by `pytest --doctest-modules`.
+- **Property and golden tests:** an invariant is tested with Hypothesis (`@given`), a rendered
+  output (a report, CLI help, a file format) against a golden file compared byte for byte.
+- **Do not fake the operating system to reach another OS's code path.** Monkeypatching
+  `sys.platform` or `os.name` runs the Windows branch on Linux with Linux's filesystem and process
+  behaviour underneath, so it tests a machine that does not exist. Mark the test for its OS
+  (`pytest.mark.skipif(sys.platform != "win32", reason=...)`) and let that OS's CI cell run it.
+  The one exception is a pure selection that only reads the value and calls no OS API (a lookup
+  table keyed by platform): patch `os.name` there and assert the choice.
 
 ## Data Modeling
 
@@ -400,63 +437,13 @@ def create_app() -> Application:
 
 ## Import Enforcement (pyproject.toml)
 
-```toml
-[tool.importlinter]
-root_package = "<pkg>"
-
-[[tool.importlinter.contracts]]
-name = "Clean layers"
-type = "layers"
-# HIGHEST first: a module may import only layers listed BELOW its own
-layers = ["<pkg>.composition", "<pkg>.adapters", "<pkg>.application", "<pkg>.domain"]
-
-[[tool.importlinter.contracts]]
-name = "No cross-context imports"
-type = "independence"
-modules = ["<pkg>.orders", "<pkg>.billing", "<pkg>.shipping"]
-```
-
-Multi-context: add per-context layering + independence contracts. See `review-checklists.md`.
-
-**A `layers` list runs from the HIGHEST layer to the lowest.** Written domain-first, the contract
-forbids every adapter from importing the domain and lets the domain import adapters - the exact
-inversion - and `lint-imports` reports correct code as broken
-(`<pkg>.adapters is not allowed to import <pkg>.domain`). List `composition` too: nothing may
-import it, and a contract that does not list it cannot see an adapter reaching it. A package with
-no `composition` subpackage drops that entry: `lint-imports` refuses a layer that does not exist
-("Missing layer").
-
-**These contracts are `root_package`-scoped, so a THIRD-PARTY import into the domain is INVISIBLE to
-them.** `layers` and `independence` reason only about modules under `root_package`; `myapp.domain`
-importing `pydantic`, `sqlalchemy` or `httpx` violates nothing they can see, and `lint-imports`
-passes. A green run is therefore NOT evidence that the domain is dependency-free - the check most
-people believe they are making is the one it does not make. Add an explicit `forbidden` contract
-naming the third-party packages the domain must stay clear of:
-
-```toml
-[[tool.importlinter.contracts]]
-name = "Domain imports no frameworks"
-type = "forbidden"
-source_modules = ["<pkg>.domain"]
-forbidden_modules = ["pydantic", "sqlalchemy", "httpx", "fastapi"]
-```
-
-Note also that an `independence` contract needs 2+ modules to assert anything: listed with a single
-module it is vacuous and passes unconditionally. And none of these see a DYNAMIC import
-(`importlib.import_module`, a string-keyed plugin registry). Prove any contract bites by injecting a
-violation once and watching it go red.
-
-A `forbidden` contract cannot name a SUBMODULE of an external package (import-linter refuses it:
-"subpackages of external packages are not valid"). To ban part of a library from the domain, list
-the library under `root_packages` beside your own package: its submodules are then internal, so a
-`forbidden` contract can name one (`forbidden_modules = ["lib.web"]`) and goes red on a violation
-(measured, import-linter 2.17, with a kept control arm). Where the library cannot be listed there,
-a rule like "the domain may import only `lib.core` and `lib.*.model`" needs an AST test in the
-consuming repo instead. Before banning a library from the domain to keep "own types", check
-whether it already has a dependency-free model layer (one its own import-isolation test
-enforces): banning it makes each app copy those types and map between them. Measured: such a ban
-produced 2-3 identical copies of about 20 types and 3-4 conversion hops per flow, where the
-decision had expected one small mapping per object, and it was reversed.
+Enforce the layers with `import-linter` contracts in `pyproject.toml`: a `layers` contract listed
+from the HIGHEST layer down (`composition` first), an `independence` contract across contexts,
+and a `forbidden` contract naming the third-party packages the domain must not import, because
+`layers` and `independence` see only modules under `root_package`. Prove each contract bites by
+planting one violation and watching it go red. The contracts, these traps and the rule for
+banning a SUBMODULE of a library are in `import-enforcement.md`; read it before writing or
+reviewing a contract.
 
 The last step of the router's Refactoring Path is, in Python: add the `import-linter` contracts
 and run them clean.
@@ -473,13 +460,14 @@ and run them clean.
 
 ## Reference Files
 
-| File                   | Content                                                                                                           |
-|------------------------|-------------------------------------------------------------------------------------------------------------------|
-| `port-contracts.md`    | Standard Protocol definitions with full code: UnitOfWork, Outbox, IdempotencyStore, IdProvider, Clock, repository |
-| `canonical-example.md` | Complete Money Transfer example (domain through composition)                                                      |
-| `library-mode.md`      | Library/SDK development: public API, versioning, plugins, packaging                                               |
-| `script-mode.md`       | Single-file scripts: PEP 723, exit codes, logical layout                                                          |
-| `review-checklists.md` | REVIEW mode checklists: architecture, reliability, boundaries, observability, tests, error handling, imports      |
+| File                    | Content                                                                                                                         |
+|-------------------------|---------------------------------------------------------------------------------------------------------------------------------|
+| `port-contracts.md`     | Standard Protocol definitions with full code: UnitOfWork, Outbox, IdempotencyStore, IdProvider, Clock, repository               |
+| `canonical-example.md`  | Complete Money Transfer example (domain through composition)                                                                    |
+| `library-mode.md`       | Library/SDK development: public API, versioning, plugins, packaging                                                             |
+| `script-mode.md`        | Single-file scripts: PEP 723, exit codes, logical layout                                                                        |
+| `review-checklists.md`  | REVIEW mode checklists: architecture, reliability, boundaries, observability, tests, error handling, imports                    |
+| `import-enforcement.md` | import-linter contracts in full: layer order, `forbidden` contracts for third-party packages, submodule bans, vacuous contracts |
 
 Use the Read tool to load the relevant reference file for full detail.
 
