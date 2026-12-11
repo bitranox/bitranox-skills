@@ -37,7 +37,8 @@ JOB_HEADINGS = (
     "## Judge the result",
     "## Sources",
 )
-JOB_MAX_WORDS = 2000
+# 2000 held until the house gates (cyclomatic 10, 5 parameters) took about 50 words of the page.
+JOB_MAX_WORDS = 2100
 ROUTER_MAX_WORDS = 1900
 # A key starts with a letter and holds only letters, digits and hyphens, so `[<start>:<end>]` (a
 # pylint report excerpt) and `[tool.pylint]` are not keys; `[text](url)` is a Markdown link.
@@ -208,3 +209,44 @@ def test_the_in_task_refactor_rule_is_unchanged():
     bullets = [line for line in lines[start:end] if line.startswith("- ")]
     assert len(bullets) == 3, f"the rule lists {len(bullets)} conditions, not 3: {bullets}"
     assert tuple(bullets) == IN_TASK_BULLETS, bullets
+
+
+# The house size numbers: the Fallback cell of each Targets row starts with its number. Two of them
+# are gates because the bitranox templates select the ruff rules that enforce them (`C90`, `PLR`).
+HOUSE_TARGETS = {
+    "Function length": "20 lines",
+    "Cyclomatic complexity": "10 (gate)",
+    "Nesting depth": "2",
+    "Parameters": "5 (Python, gate)",
+}
+GATE_RULE = "Two numbers are gates: the bitranox templates select ruff `C90`"
+STALE_FALLBACKS = (
+    "nloc=25",
+    "max-nested-blocks = 3",
+    "too-many-lines-threshold = 25",
+    "excessive-nesting-threshold = 3",
+)
+
+
+def _fallback_cells() -> dict[str, str]:
+    """Metric -> Fallback cell of the Targets table rows that carry a house number."""
+    cells = {}
+    for row in _target_rows(_job_text()):
+        parts = [cell.strip() for cell in row.strip().strip("|").split("|")]
+        if parts[0] in HOUSE_TARGETS:
+            cells[parts[0]] = parts[1]
+    return cells
+
+
+@pytest.mark.parametrize("metric", sorted(HOUSE_TARGETS))
+def test_job_fallback_is_the_house_number(metric):
+    assert _fallback_cells()[metric].startswith(HOUSE_TARGETS[metric])
+
+
+def test_job_names_the_two_gates():
+    assert GATE_RULE in " ".join(_job_text().split())
+
+
+@pytest.mark.parametrize("stale", STALE_FALLBACKS)
+def test_job_keeps_no_stale_fallback_number(stale):
+    assert stale not in _job_text()
