@@ -29,6 +29,39 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.8.0]
+
+### Added
+
+- `docs-write-architecture`: a new skill for architecture docs and code comments - a lean
+  `docs/systemdesign/module_reference.md` (context, one-line components, one diagram, key
+  decisions), comments that say why, a README quickstart and `.env.example`, and Quickstart
+  notebooks the CI notebook job can judge (`assert _exit_code` after every `!`).
+- `coding-python-clean-architecture`: section "Code inside a module" with the Python house rules
+  for signatures, command-query separation, names, types, imports, `__all__`, exceptions,
+  subprocess calls, Google-style docstrings with doctests, property and golden tests, and not
+  faking the operating system in tests.
+- `coding-clean-architecture`: section "Engineering practices around the layers" - extension points
+  only with two real variants, stated assumptions, recorded violations, reversible contract and
+  schema changes, risky changes behind a switch, least privilege, cache invalidation, actionable
+  review findings.
+- `coding-bash-clean-architecture`: section "House rules for scripts" - strict mode with an ERR
+  trap, dependency checks, GNU/BSD adapters, NUL-safe file lists, guarded destructive operations,
+  output rules, idempotence, deterministic tests.
+
+### Changed
+
+- `coding-refactoring`: the fallback targets are 20 lines per function and nesting depth 2. Two
+  numbers are gates, because the bitranox templates select their rules: cyclomatic complexity 10
+  (ruff `C90`) and 5 parameters for Python (ruff `PLR0913`).
+- `process-plan-brainstorming`: an item that must still decide the outcome is counted, never
+  dropped.
+
+### Fixed
+
+- `coding-bash-clean-architecture`: the strict-mode row of Common Mistakes no longer suggests
+  `|| true` for an expected failure.
+
 ## [12.7.1]
 
 ### Fixed
