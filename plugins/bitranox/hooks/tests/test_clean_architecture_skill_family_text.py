@@ -30,6 +30,7 @@ ROUTER_SECTIONS = (
     "## Route by language",
     "## Layers & Dependency Rule",
     "## Design Principles",
+    "## Engineering practices around the layers",
     "## Core Patterns",
     "## Non-Negotiables Checklist",
     "## Boundaries, packaging and decoupling",
@@ -146,3 +147,22 @@ def test_a_must_hold_section_survives_a_compaction(heading):
     body = _text(GENERIC).split("\n---\n", 1)[1]
     offset = body.index("\n" + heading + "\n")
     assert offset < COMPACTION_KEEP, f"{heading} starts at body character {offset}"
+
+
+# The import-linter detail the Python companion's "Import Enforcement" section points at.
+PY_IMPORT_PAGE = "import-enforcement.md"
+PY_IMPORT_RULES = (
+    "**A `layers` list runs from the HIGHEST layer to the lowest.**",
+    'type = "forbidden"',
+    "an `independence` contract needs 2+ modules to assert anything",
+    "A `forbidden` contract cannot name a SUBMODULE of an external package",
+)
+
+
+def test_the_python_companion_links_its_import_enforcement_page():
+    skill = "coding-python-clean-architecture"
+    assert f"`{PY_IMPORT_PAGE}`" in _text(skill)
+    page = (SKILLS_DIR / skill / PY_IMPORT_PAGE).read_text(encoding="utf-8")
+    flat = " ".join(page.split())
+    missing = [rule for rule in PY_IMPORT_RULES if " ".join(rule.split()) not in flat]
+    assert missing == [], f"{PY_IMPORT_PAGE} lost: {missing}"

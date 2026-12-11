@@ -148,6 +148,37 @@ Your top-level directory structure should tell readers about the **system**, not
 
 **Invert dependencies with a port.** When the natural direction of a function call opposes the desired dependency direction, introduce an interface in the inner layer and implement it in the outer layer. This is what makes the dependency rule possible.
 
+## Engineering practices around the layers
+
+- **Add an extension point only with two real variants.** A strategy, plugin hook or registry
+  that chooses between implementations earns its place when two exist or one is scheduled; with
+  one, write the concrete code and extract the seam when the second arrives. A port that keeps an
+  outer dependency (a provider SDK, a database) out of the inner layers is not such a choice: the
+  dependency rule requires it, and its in-memory test adapter is the second implementation.
+- **State the assumptions and the alternative you rejected.** A design or refactor proposal names
+  what it assumes about missing context and the option it turned down, with the reason.
+- **A deliberate violation is recorded.** A layer rule broken on purpose (a framework constraint,
+  a measured performance need) gets a comment or decision-log entry naming the rule, the reason
+  and a date to review it; an unrecorded violation is a defect.
+- **Keep ports narrow by count too:** a port past about seven methods serves several clients and
+  splits.
+- **Time is timezone-aware UTC** in the domain and in storage; local time appears only where a
+  person reads it.
+- **Contract and schema changes are reversible.** A schema migration ships with its down step and
+  a test that runs both; a change to a public contract (API, CLI output, file format) ships with a
+  rollback or migration note.
+- **A risky production change sits behind a switch:** behind a feature flag or kill switch, with
+  the monitoring that would show the harm and a rollback that takes minutes.
+- **Least privilege and data minimisation:** each adapter gets the narrowest credential that
+  works; data is encrypted in transit and at rest; personal data is kept only as long as a stated
+  purpose needs it.
+- **A cache states its invalidation rule** next to the cache, before it ships.
+- **Review output is actionable.** Each finding carries a severity (Blocker, High, Medium, Low),
+  the principle it breaks and `file:line` evidence; each fix step is at most a day of work,
+  independently safe, with its test, its risk and how to undo it. Flag a type switch (an
+  `isinstance` chain, a `match` on a type tag) that a new variant would extend, and a visibility
+  widened (a private name made public) without a caller that needs it.
+
 ## Core Patterns
 
 ### Ports (application-owned interfaces)
@@ -249,6 +280,9 @@ just renders it, with zero logic.
 | **Contract**    | Same suite against all port implementations (parameterized) |
 | **Integration** | Real infra via composition root                             |
 | **E2E**         | Public surface (HTTP/CLI)                                   |
+
+Contract tests are complemented by a property-based test for an invariant, a golden file for a
+rendered output.
 
 ### The Test Boundary
 
