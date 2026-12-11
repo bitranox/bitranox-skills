@@ -927,7 +927,12 @@ subagents to edit SKILL.md files runs `start` itself BEFORE the first dispatch, 
 only after the last of them has reported or been stopped: with no receipt armed, every subagent
 edit is denied however correctly it loaded the skill. A subagent that edits no SKILL.md needs
 neither the receipt nor the skill load. A SKILL.md edit that no skill-loading subagent will make
-is applied in the agent that ran this procedure. A marketplace repo may additionally require a
+is applied in the agent that ran this procedure.
+A probe that a skill-writing subagent dispatches can have its hand-back refused ("the agent that
+spawned you is no longer running") while that subagent is still running, and the report then
+reaches the session's main agent instead. So a skill-writing subagent tells each probe to deliver
+its report by SendMessage to the subagent's name AND as its final text, and a coordinator that
+receives a probe report forwards it to the author it names and never acts on it. A marketplace repo may additionally require a
 committed review artifact (a `.skillwriter/checklist-<date>.md` next to the SKILL.md, all boxes
 checked) co-changed with any SKILL.md change - its commit gate enforces that; see the repo's CONTRIBUTING.
 That gate checks each skill DIRECTORY on its own. A change that lands in several skills of the

@@ -1,7 +1,8 @@
 # skill-writer checklist - meta-skill-writer (queued contributions 2026-12-11)
 
-Entries E011, E021, E104, E105, E170, E171, E172 (applied); E051, E136 (already covered); E103,
-E148 (not applied); E155 (applied to CONTRIBUTING.md, the repo's plumbing doc).
+Entries E011, E021, E104, E105, E170, E171, E172 (applied); E148 (applied after the user's
+decision, superseding d-20261115-0a37a1d3); E051, E136 (already covered); E103 (not applied);
+E155 (applied to CONTRIBUTING.md, the repo's plumbing doc).
 
 - [x] Change: SKILL.md, outgoing-prompt check: a probe question must not reuse an example value of
       the text (E011). Decisions line: a `none -` reason names another skill, never its id
@@ -12,7 +13,13 @@ E148 (not applied); E155 (applied to CONTRIBUTING.md, the repo's plumbing doc).
       arm" (E021: collect every probe, recover a withheld report from the probe's transcript,
       re-run one that is missing) and "A headless probe runs the user's hooks" (E170, E172).
 - [x] Change: `references/decision-ledger.md`: all three lists are required, `[]` when empty (E105).
-- [x] Decisions: none - additive guidance under live rules; nothing reverses or adds a ledger rule
+- [x] Change: SKILL.md Step 0 gains the probe-delivery rule for skill-writing subagents (E148):
+      probes deliver by SendMessage to the author's name and as final text; a coordinator
+      forwards a stray probe report to its author and never acts on it.
+- [x] Decisions: d-20261211-8c995fbe
+- [x] GREEN (E148): a haiku baseline-probe given the new paragraph put the SendMessage-to-author
+      line in its RED probe's brief and, as coordinator, forwarded a stray report without acting
+      on it, quoting the deciding sentence for each.
 - [x] Step 0b: `skill_decisions.py show meta-skill-writer` read before the first edit. The lost-arm
       paragraph names no cause for a failed hand-back, so it neither adopts nor contradicts the
       rejected entry on probe hand-backs from a subagent.
