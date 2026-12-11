@@ -42,7 +42,8 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   subprocess calls, Google-style docstrings with doctests, property and golden tests, and not
   faking the operating system in tests.
 - `coding-clean-architecture`: section "Engineering practices around the layers" - extension points
-  only with two real variants, stated assumptions, recorded violations, reversible contract and
+  only with two real variants (a port for an outer dependency is still required), stated
+  assumptions, recorded violations, reversible contract and
   schema changes, risky changes behind a switch, least privilege, cache invalidation, actionable
   review findings.
 - `coding-bash-clean-architecture`: section "House rules for scripts" - strict mode with an ERR
@@ -56,6 +57,9 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   (ruff `C90`) and 5 parameters for Python (ruff `PLR0913`).
 - `process-plan-brainstorming`: an item that must still decide the outcome is counted, never
   dropped.
+- `coding-python-clean-architecture`: the import-linter contract detail moved to the reference
+  page `import-enforcement.md`; SKILL.md keeps the summary and the pointer.
+- `coding-bash-clean-architecture`: strict mode is `set -Eeuo pipefail` throughout SKILL.md.
 
 ### Fixed
 

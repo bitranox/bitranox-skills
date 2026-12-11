@@ -195,7 +195,10 @@
   "entities",
   "pydantic",
   "edges",
-  "import-linter"
+  "import-linter",
+  "keyword-only",
+  "command-query",
+  "google-style"
  ],
  "coding-python-consistency": [
   "python",
@@ -213,8 +216,7 @@
   "method",
   "inclusive",
   "round_half_up",
-  "word-boundary",
-  "all__"
+  "word-boundary"
  ],
  "coding-python-data-architecture": [
   "refactoring",
@@ -822,6 +824,24 @@
   "reviewing",
   "files",
   "contain"
+ ],
+ "docs-write-architecture": [
+  "writing",
+  "reviewing",
+  "project",
+  "architecture",
+  "documentation",
+  "code",
+  "comments",
+  "docs",
+  "systemdesign",
+  "module_reference.md",
+  "design",
+  "part",
+  "readme",
+  "quickstart",
+  "per-function",
+  "config-key"
  ],
  "files-edit-json": [
   "creating",
