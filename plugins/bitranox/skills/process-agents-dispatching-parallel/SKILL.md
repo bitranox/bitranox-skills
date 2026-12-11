@@ -365,6 +365,11 @@ undoes the picks). Then, per branch:
    names, then re-run the linter (import order, unused imports) before continuing. A conflict can
    also mean two batches fixed one defect that was queued twice under different targets: keep the
    code already landed, take only the later batch's new tests, and close both entries.
+   Two agents that each export a DIFFERENT thing under the SAME name in one facade or `__all__`
+   (both add their own `Layout`) cannot both be kept: one must be renamed, through its callers,
+   tests and docs. Prevent it in the briefs: when two briefs may add public names to the same
+   facade, assign the names there, or tell each agent to grep the facade for a name before
+   choosing it.
 3. **Keep red commits off main, so it stays bisectable.** When a fixer reports a commit that is
    not green on its own because a later commit repairs it, squash the pair as you pick:
    `git cherry-pick -n A B`, then one commit. For a red commit already made, add the repair as a

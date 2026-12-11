@@ -1,6 +1,6 @@
 ---
 name: coding-python-use-modern-libraries
-description: Use when choosing a Python library for a task (HTTP, JSON, XML, TOML, YAML, data models, enums, dates, compression, database, testing, linting and formatting, type checking, CLI parsing, retry/backoff, text encoding, layered configuration, MCP servers), writing new Python code that needs a dependency, or reviewing imports for dated defaults. For building/editing JSON/XML/YAML files specifically, see bitranox:files-edit-json, bitranox:files-edit-xml, bitranox:files-edit-yml. Public, mainstream defaults; adjust per project.
+description: Use when choosing a Python library for a task (HTTP, JSON, XML, TOML, YAML, data models, enums, dates, compression, database, testing, linting and formatting, type checking, CLI parsing, retry/backoff, text encoding, layered configuration, MCP servers), writing new Python code that needs a dependency, writing a subagent brief or design that names a library API, or reviewing imports for dated defaults. For building/editing JSON/XML/YAML files specifically, see bitranox:files-edit-json, bitranox:files-edit-xml, bitranox:files-edit-yml. Public, mainstream defaults; adjust per project.
 ---
 
 # Modern Python library choices
@@ -205,3 +205,18 @@ swap it out.
   replacement then keeps as stray backslashes. If it must stay a string, double only the
   backslashes (`text.replace("\\", "\\\\")`). A batch loop over many files doing this should be
   idempotent, so a mid-loop crash can simply be re-run.
+- **The `mcp` SDK is heavy to import and pins `pywin32` on Windows.** Importing
+  `mcp.server.mcpserver` takes about 0.35 s warm (measured with `mcp` 2.3.0; about 0.8 s cold),
+  more than many CLIs need to start. A CLI that adds an `mcp` subcommand loads it lazily: a click
+  group whose `list_commands` names the command and whose `get_command` imports its module only
+  when that command runs (click documents this as a lazy-loading group), so `--help` and every
+  other command never pay for the SDK. A Nuitka-compiled CLI must include that module explicitly,
+  since a computed import is not followed. On Windows `mcp` 2.x requires
+  `pywin32>=311; sys_platform == "win32"`, and pywin32 312 ships no free-threaded wheel (no
+  `cp314t`/`cp315t`, and no sdist), so a package depending on `mcp` cannot be installed on
+  free-threaded CPython on Windows: a CI matrix with Windows x 3.14t/3.15t cells fails at
+  resolution. Leave those cells out, or make `mcp` an optional extra.
+- **A subagent brief or design that names a library API passes it on as fact.** The agent reading
+  the brief trusts the name (a class, an import path, a flag) and may build on a removed or
+  renamed API. Check every library API a brief names against this table or the installed package
+  before sending it.

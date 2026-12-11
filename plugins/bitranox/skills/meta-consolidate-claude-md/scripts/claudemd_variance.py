@@ -15,6 +15,10 @@ files were gitignored. This tool never shells out at all (no `grep`, no `git`), 
 inherit that blind spot. It does not follow symlinked directories (a symlink loop would hang an
 unbounded walk) and does not descend into `.git`/`.hg`/`.svn`/`.bzr`.
 
+A SYMLINKED CLAUDE.md IS ONE FILE: it is analysed once, under its target's path, and
+`data.symlinked_files` (stderr in text mode) names each link with its target. Two such paths
+read byte-identical, yet replacing either with a pointer at the other deletes the text at both.
+
 COPIES ARE PRUNED: a CLAUDE.md under a virtualenv (`.venv`, `.venv-3.12`, ...), `node_modules`,
 `site-packages` or `__pycache__`, under `.claude/worktrees/`, or inside a linked git worktree (a
 directory whose `.git` FILE points into another repository's `worktrees/`) is a copy nobody edits,
@@ -534,10 +538,13 @@ class Report:
     levels: tuple[int, ...] = DEFAULT_LEVELS
     files_without_sections: tuple[Path, ...] = ()
     dirs_pruned: int = 0
+    symlinked_files: tuple[tuple[Path, Path], ...] = ()
 
     def all_paths(self) -> set[Path]:
-        """Every path the report names: roots, members and common ancestors."""
+        """Every path the report names: roots, members, common ancestors and symlinked files."""
         paths = set(self.roots) | set(self.files_without_sections)
+        for link, target in self.symlinked_files:
+            paths.update((link, target))
         for group in self.heading_groups:
             for variant in group.variants:
                 paths.update(variant.members)
@@ -558,6 +565,8 @@ class Report:
             "levels": list(self.levels),
             "files_without_sections": [p.as_posix() for p in self.files_without_sections],
             "dirs_pruned": self.dirs_pruned,
+            "symlinked_files": [{"path": link.as_posix(), "target": target.as_posix()}
+                                for link, target in self.symlinked_files],
             "undecodable_paths": undecodable_paths(self.all_paths()),
         }
 
@@ -584,11 +593,16 @@ def analyze(
     resolved_roots = tuple(Path(r).resolve() for r in roots) or (Path(".").resolve(),)
     seen: dict[Path, Path] = {}
     pruned: list[Path] = []
+    links: set[tuple[Path, Path]] = set()
     for root in resolved_roots:
         for match in iter_claude_md(root, filenames=filenames, max_files=max_files, warn=warn,
                                     prune=prune, pruned=pruned):
             resolved = match.resolve()
             seen.setdefault(resolved, resolved)
+            # The walk never enters a symlinked directory and every root is resolved, so a match
+            # that resolves elsewhere is itself a symlink: one file read at two places.
+            if match != resolved:
+                links.add((match, resolved))
     matched = sorted(seen.values())
 
     sections: list[SectionInstance] = []
@@ -629,6 +643,7 @@ def analyze(
         levels=tuple(levels),
         files_without_sections=tuple(without),
         dirs_pruned=len(set(pruned)),
+        symlinked_files=tuple(sorted(links)),
     )
 
 
@@ -846,6 +861,9 @@ def _emit(report: Report, *, as_json: bool, warnings: list[str]) -> None:
     )
     for path in report.files_without_sections:
         print(f"  no section: {_shown(path)}", file=sys.stderr)
+    for link, target in report.symlinked_files:
+        print(f"  symlink: {_shown(link)} -> {_shown(target)} (one file, analysed once as its "
+              f"target: an edit to either path changes both)", file=sys.stderr)
 
 
 def main(

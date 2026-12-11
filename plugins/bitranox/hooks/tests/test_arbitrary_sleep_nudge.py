@@ -303,3 +303,28 @@ def test_a_long_bare_sleep_stays_advisory():
     proc = _run_hook("sleep 300 && echo done")
     assert proc.returncode == 0
     assert "ARBITRARY SLEEP" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.parametrize("command", [
+    "mkdir -p probe && ./app demo --port 8791 > probe/demo.log 2>&1 &\nsleep 0; echo started",
+    "(cargo build > b.log 2>&1; echo RC=$? >> b.log) &\necho started",
+])
+def test_a_background_task_detaching_any_job_is_refused(command):
+    # The task ends with its shell, so it reports the launcher and the job runs untracked
+    # (corpus replay: 4 such calls, each followed by `echo started`).
+    proc = _run_hook(command, background=True)
+    assert proc.returncode == 2
+    assert "exits at once" in proc.stderr
+
+
+@pytest.mark.parametrize("command", [
+    "(make a > a.log 2>&1) & (make b > b.log 2>&1) & wait",
+    "./app demo --port 8791 > demo.log 2>&1",
+])
+def test_a_background_task_with_a_collected_or_no_detached_job_passes(command):
+    assert _run_hook(command, background=True).returncode == 0
+
+
+def test_a_foreground_call_detaching_a_daemon_still_passes():
+    # Outside a background task a daemon may be meant to outlive the call; only waiters are refused.
+    assert _run_hook("./app demo --port 8791 > demo.log 2>&1 &", background=False).returncode == 0

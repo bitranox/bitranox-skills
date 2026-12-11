@@ -32,6 +32,7 @@ _HOOK_MODULES = {
     "block-or-echo-verdict": "block_or_echo_verdict",
     "block-commit-beside-sibling-gate": "block_commit_beside_sibling_gate",
     "block-index-splice": "block_index_splice",
+    "block-truncate-before-read": "block_truncate_before_read",
     "user-decision-log": "user_decision_log",
     "decision-claim-guard": "decision_claim_guard",
     "self-improve-gate": "self_improve_gate",

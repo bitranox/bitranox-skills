@@ -32,6 +32,13 @@ For the modern Python pick behind each, see `bitranox:coding-python-use-modern-l
   wait and on the whole operation - an unbounded retry with no timeout is a hang, not resilience.
   Python: `tenacity` (`@retry(stop=stop_after_attempt(n), wait=wait_exponential_jitter())`); set an
   explicit client timeout (`httpx2.Client(timeout=...)`) and `asyncio.wait_for(coro, timeout=)`.
+- **A client timeout ends the WAIT, not the work.** Before calling a timeout protection, check
+  whether the other side stops when the caller leaves. A server whose handler runs on after the
+  connection drops, a job handed to a thread pool, a child process that outlives the parent's
+  timeout (a timeout kills only the direct child): each keeps working, so a timed-out call has an
+  UNKNOWN outcome, not a failed one. Before retrying a non-idempotent call after a timeout,
+  re-read the state it would have changed (does the VM run, was the row written, did the job
+  start), and report "outcome unknown" when the state cannot be read.
 - **A strict status read stays strict for a DECISION, not inside a bounded WAIT.** Making a read
   strict (an unparseable or failed answer now raises instead of being read as a negative) is right
   where one answer decides what to do. But inside a loop that polls until a state is reached (wait

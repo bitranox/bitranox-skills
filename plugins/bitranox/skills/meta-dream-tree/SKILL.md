@@ -314,7 +314,8 @@ the success line, abort-and-show on a miss).
    promotion in every mode, a misplacement re-home to the tree top only as Mode says
    (references/dream-core.md: proposed in propose mode and under `off`, applied in auto) - and
    require its success line (`! refused:` aborts that move - a down-move with inbound refs needs the
-   refs re-pointed first, or stays). When the
+   refs re-pointed first, or stays; an up-move citing a fact left below lifts that fact in the
+   same set, or the ref becomes a backticked slug). When the
    citer blocking a down-move belongs at the target TOO, move them in ONE call by repeating
    `--slug`: the guard then judges each member by where the WHOLE set lands, which is the only way
    a mutually-citing pair goes down at all (no ordering releases it). Never reach for `--force`

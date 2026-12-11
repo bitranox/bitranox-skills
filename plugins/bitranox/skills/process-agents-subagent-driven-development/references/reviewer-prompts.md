@@ -88,6 +88,14 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   `USER-DECISIONS.jsonl` at the main checkout's root. A remedy that removes, suppresses or changes
   an output the user required is the user's decision, decided as for a fix that changes the plan
   text, even when the finding itself is real.
+- A finding carried instead of fixed with words like "kept as designed", "an owner or design
+  call" or "named for a later checkpoint" is an open question for your human partner, unless a
+  line in the decisions file or `USER-DECISIONS.jsonl` records their answer. Before each
+  milestone closes and before the final message, list every such item (in the plan, the
+  decisions file, the ledger) and put each to your partner as its own question; a carried design
+  call never closes a milestone unasked. Measured: a review finding written into the plan as
+  "kept as designed, an owner or design call" rode through a whole milestone, and the owner,
+  asked when it came up again, chose the opposite.
 - A further instance of a defect CLASS your human partner already ordered
   fixed in this pass is in scope, even when the order named only two
   instances: fix it in the same round or ask the one question. Recording it
@@ -108,6 +116,11 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   set at the field's own maximum turn a visible error into silent truncation (set it one past)?
   Measured in one run: a dropped new base reverted saved values, a new setter accepted a bool for
   a number field and wedged the form, and `maxlength` at the maximum truncated pastes silently.
+  A concern the fixer labels "pre-existing, out of scope" is checked against MERGE_BASE before
+  you record it (`git blame` or `git log -L` on the line): code this branch added is never
+  pre-existing, and a concern that breaks a stated contract (a parser that must never raise) is
+  a defect for this fix round, not a Minor. Measured: a fixer called a crash in code its own
+  branch had written "pre-existing", and it needed an extra fix dispatch after the run was done.
 - When the plan requires each commit of a task to stand alone (it may be cut
   upstream by itself), verify per commit: cherry-pick ONLY that commit onto
   the task's parent in a throwaway worktree and run the repo's lint and suite
@@ -142,8 +155,10 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   writes code like an implementer, and one committing beside
   other writers needs the same no-amend rule and the same way to wait for a gate. Name the
   covering test files in the dispatch and put them in the gate.py command as its suite  -  a
-  one-line fix does not need the whole suite. Before you check the fixer's work, confirm the fix
-  report contains the covering tests, the command run, and the output.
+  one-line fix does not need the whole suite. Have each fix commit message name the review and
+  the finding ids it answers, so your check and the fix-diff review can pair each fix with its
+  finding. Before you check the fixer's work, confirm the fix report contains the covering
+  tests, the command run, and the output.
 - If an end review returns findings, dispatch ONE fix
   subagent with the complete findings list  -  not one fixer per finding.
   Per-finding fixers each rebuild context and re-run suites; a real

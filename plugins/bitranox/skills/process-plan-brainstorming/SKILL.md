@@ -18,7 +18,11 @@ Start by understanding the current project context, then ask questions one at a 
 ## The Process
 
 **Understanding the idea:**
-- Check out the current project state first (files, docs, recent commits)
+- Check out the current project state first (files, docs, recent commits), and look for an
+  earlier DECIDED design of the same feature: grep the backlog (an `OPEN-WORK.md`, a TODO file)
+  and `docs/plans/` for it. If one exists, build the questions on it and ask only what differs; a
+  decided design sitting unbuilt in a backlog line is not in the files or the commits, and answers
+  given without it contradict it and have to be asked again
 - **Ground the first question in what exists and what it costs.** When the work redesigns an
   existing component, first show the user what it holds today (its tables or records, one line
   each, with counts). When it builds a new feature or device, measure its hard prerequisites
@@ -56,6 +60,22 @@ Start by understanding the current project context, then ask questions one at a 
 - Propose 2-3 different approaches with trade-offs
 - Present options conversationally with your recommendation and reasoning
 - Lead with your recommended option and explain why
+- **Back every option with the evidence its premise rests on, or write "unverified" into the
+  option itself.** The user chooses on the option's text; a premise found false later means that
+  question, and every question built on its answer, is asked again. Before offering an option:
+  - that depends on how existing code behaves, read that code path and quote its `file:line`;
+  - that chooses WHICH cases or inputs the feature handles, map every recorded incident (incident
+    notes, log or journal counts) onto those cases and show which option covers which: an option
+    that covers no recorded case reads as the safe, narrow choice and solves nothing that happened;
+  - that quotes a measurement, name the METHOD measured ("dragging the existing wires", not
+    "turned"), and list a method nobody tried as an option of its own, marked "unmeasured";
+  - that carries a default taken from surveyed prior art (read-only mode, a gate, a limit), state
+    why it holds for THIS project's own use cases, or drop it: what peers do is not a requirement.
+
+  When a later review overturns a chosen option, ask it again with the evidence and record the
+  new answer as superseding the old one.
+- **When the user's reply removes ONE reason for your recommendation,** list its other reasons and
+  check each still holds before switching; say which reason fell and which remain.
 
 **Capability check.** Generating and weighing 2-3 genuinely different designs is capability-sensitive -
 a weaker model produces shallow, near-duplicate options. If the session is on a lesser tier, delegate
@@ -98,7 +118,9 @@ switch-model-or-continue (the main agent cannot self-switch its model). See
 - Optional: the `writing-clearly-and-concisely` skill, which ships in the SEPARATE
   `elements-of-style` plugin (`/plugin install elements-of-style@superpowers-marketplace`),
   not in this one - skip this line if you do not have it installed
-- Commit the design document to git
+- Commit the design document to git, after `git check-ignore -q <path>` (exit 0: ignored). Where
+  the path is ignored (a public repo keeping its design records local), tell the user the doc stays
+  local and uncommitted; never promise a commit before this check
 
 **Implementation (if continuing):**
 - Ask: "Ready to set up for implementation?"

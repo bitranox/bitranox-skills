@@ -29,6 +29,58 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.8.0]
+
+### Added
+
+- New PreToolUse guard `block-truncate-before-read.py`: refuses a Python program run through Bash
+  that opens a file for writing before it reads the same file back (the truncate-then-read loss).
+- meta-dream-tree: read-only `bodyshrink.py` lists fact bodies now under half their earlier size in
+  the store's history; the deep crosstree dream runs it as step 3c.
+- compuse-toolbox: `conflict_resolve --show N` prints one hunk's sides in full; `anchor_edit
+  --include-end`; `gate` prints a `[CHANGED BY GATE]` line naming files a gate rewrote.
+- Backlog tools (`backlog_list`, `backlog_add`, `backlog_close`) take an optional `repo` argument.
+
+### Changed
+
+- meta-skill-ab-test: run dir, `--repo`, `--skills-repo` and `--credentials` are made absolute at
+  start; `run` refuses a skills repo lacking the pinned commit; failed dry arms are journaled
+  `dry-failed` and re-run; each arm's `.bitranox/` is kept; `score` reads pytest's summary line;
+  `result.json` records `frozen.hashes`; `duration_ms` is now `last_result_duration_ms` beside a
+  `result_events` count. Long detail moved into four reference pages.
+- memory_engine: `move` refuses an up-move that would strand a `[[ref]]` below it (unless
+  `--force`); SessionStart heal skips a level directory that no longer exists instead of
+  recreating it. `backlog_add` refuses a rank a commit message already cites.
+- compuse-toolbox: `ci_wait` falls back to the recent-runs list when the sha-filtered listing is
+  empty; `mutation_arm` names tests that failed before a timeout, runs every arm's tests in the
+  battery baseline and calls a zero-test `--cmd` arm INCONCLUSIVE; `mdwrap` ends a paragraph at a
+  code fence.
+- task_brief.py notes plan headings a task names but its brief does not carry.
+- audit_local.py skips `~/.claude/skills/.trash/`; claudemd_variance.py reports symlinked
+  CLAUDE.md files; pluginprune.py retries once when Claude Code writes `.orphaned_at` mid-delete.
+- Hooks: shell-prefix-selfref-guard, block-cmd-if-chain, block-index-splice, repo-gate,
+  post-compact-nudge, tmp_prune, toolbox-nudge, arbitrary-sleep-nudge and the pre-push hook carry
+  narrower or clearer firing rules and messages; the pre-push hook skips the gate for a push that
+  only deletes remote refs.
+
+### Fixed
+
+- Skill text corrections and new rules across 50+ skills from queued field reports, each checked
+  against the current code or a measurement first: devops-bmk, coding-python-layered-config,
+  coding-python-logging, coding-python-new-public-library (the release workflow is Trusted
+  Publisher only), coding-python-pwshpy, process-agents-subagent-driven-development,
+  process-agents-dispatching-parallel, meta-skill-writer, meta-audit-local-skills-and-hooks,
+  meta-prune-plugin-cache, meta-consolidate-claude-md, process-plan-writing-plans (new
+  references/proving-the-plan.md), process-plan-brainstorming, meta-context-watcher, the meta-dream
+  family, meta-self-improve, meta-claude-hooks (onFailure on mcp_tool hooks, the Interrupt event),
+  process-test-design, coding-full-review, coding-consistency, coding-python-consistency,
+  coding-failure-modes, coding-resilience, coding-performance-review,
+  coding-python-performance-review (the uncompiled-regex finder no longer flags short quantified
+  patterns as quadratic), coding-python-uv, coding-python-use-modern-libraries,
+  coding-python-data-architecture, files-edit-yml, files-edit-toml, docs-convert-markitdown,
+  net-firewall-pfsense, infra-proxmox, compuse-git, compuse-bash, compuse-ssh,
+  infra-windows-servicing, infra-chrome-remote-desktop, net-tailscale and web-seo-crawl-indexing.
+
 ## [12.7.1]
 
 ### Fixed

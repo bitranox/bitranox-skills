@@ -105,6 +105,11 @@ in code. The language skills add their own tools on top of this one; the method 
     just after the reset. Interleave at least two input sizes, three runs each as in step 4, and
     report growth as a multiple of the input size: about 1x for a 64 MiB and a 128 MiB input
     means the whole input is held; flat growth across sizes means it streams.
+    Two sizes of ONE shape bound one shape only. A parser or splitter pays its overhead per
+    ITEM, so the worst case is the shape with the most items per byte: list the shapes that
+    maximise it (many tiny items, one huge item, deep nesting) and give each its own bound,
+    proven RED on the old code. Measured: Python's `str.split` held 4.3 bytes per input byte on
+    one-character words and 1.0 on 1,000-character words of the same total size.
 14. **A change that buys cheaper queries with setup cost is measured on small instances too.**
     An index, a compiled table or a per-object cache pays off on the large workload it targets
     and can slow many short-lived objects with few queries each. Time the setup alone per item,

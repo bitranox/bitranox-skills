@@ -19,10 +19,13 @@ tail bound inside a `+` chain, calls find/index twice and writes. The detector i
 The exemption (user decision 2026-10-30): a program that checks EVERY find/index anchor it uses
 is unique - `assert s.count(A) == 1`, or `if s.count(A) != 1: raise ...` - AND asserts how many
 lines the cut region holds (`region = s[a:b]; assert region.count("\\n") == 12`, or the matching
-`if ...: raise`) is let through. Uniqueness alone does not bound the region: a unique end marker
-further down than meant deletes everything before it, and the program still exits 0. A partly
-checked program is refused, and an anchor that cannot be paired with its count (an f-string, a
-value built in a loop) counts as unchecked.
+`if ...: raise`) is let through. The checks may sit in a loop over a literal tuple of anchors, and
+a region may be bound by tuple unpacking (`one, two = s[a:b], s[b:c]`): replayed over 3,758
+recorded heredoc programs that call find/index, accepting the unpacked form let exactly one more
+through, the checked splice that was refused in a real session. Uniqueness alone does not bound
+the region: a unique end marker further down than meant deletes everything before it, and the
+program still exits 0. A partly checked program is refused, and an anchor that cannot be paired
+with its count (an f-string, a value built in a loop) counts as unchecked.
 
 What is NOT refused, and why the nudge stays for it: a script AUTHORED through Write/Edit or
 `cat > f.py <<EOF` (that is how a tool which legitimately splices, `anchor_edit.py` itself among

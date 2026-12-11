@@ -65,6 +65,12 @@ Two limits on what counts as a pair:
 - **A named constant is still a literal when the real value differs per item.** `RATE = 0.75`
   used where every team has its own configured rate is pairing 4 with a name on it. A constant
   is the held value only when the spec or the configuration gives one value for everything.
+- **A literal that equals the held value TODAY is still pairing 4** (help text saying `16M`
+  beside a configured size limit of 16 MiB). When the held value can change without anyone
+  editing the literal (configured, per instance), the row is `DISAGREE` and its concrete input is
+  the held value set to anything else. When it changes only by a code edit (a named constant in
+  another module), the row is `AGREE` today and the literal goes in the suspicions list, naming
+  the constant it should read.
 
 ---
 
@@ -143,7 +149,8 @@ review that lists findings without it has not shown what was compared.
    - source 5: every point of the spec or plan that fixes a number, a set, an order, a name or a
      signature, and every "everywhere", "the same", "whichever is more", "stays as it is";
    - source 6: every claim in a comment, docstring, notes or amendment file about what the code
-     does;
+     does, the help text and CHANGELOG included; after a stated departure, every sentence that
+     still describes the point as the spec had it;
    - source 7: every public name whose signature, column or field the diff touches.
 2. **Fill each row:**
 
@@ -186,6 +193,23 @@ review that lists findings without it has not shown what was compared.
      outside the change is ruled on the same way: sound, it is `DEPARTED (sound)` and its
      row names the callers it breaks where known and says whether callers outside the tree
      were checked.
+
+   Four cases the verdicts above leave open:
+   - **A change sound in one part and overreaching in another is two rows**: the sound part
+     `DEPARTED (sound)` or `ADDED (sound)`, the rest `DISAGREE` or `ADDED (unsound)`, each with
+     its own ruling.
+   - **A sound departure on one path that its sibling path does not follow** keeps its
+     `DEPARTED (sound)` row; the two paths now disagreeing is a pairing-1 row of its own, ruled
+     and rated as usual.
+   - **A condition that ADDS an output** the spec did not promise (a warning, a notice, a retry
+     the user sees) is ruled like one that holds an output back, with "holds back no more than
+     that takes" read as "fires on no more inputs than its ground needs". One that fires in
+     ordinary use where nothing it names goes wrong is `ADDED (unsound)`: readers learn to skip
+     it.
+   - **A spec rule the code cannot meet because of a library it uses** (a match the library folds
+     to one case on one operating system) is a changed fixed point. It is `DEPARTED (sound)` when
+     the spec or the project fixes that library and no other way meets the rule, the row naming
+     the library, its version and what it does; it is `DISAGREE` when another way would meet it.
 3. **Write one finding per row that is not `AGREE`, `ADDED (sound)` or `DEPARTED (sound)`:**
    - both locations;
    - a concrete input on which the two sides give different results, with the two results
@@ -221,6 +245,10 @@ review that lists findings without it has not shown what was compared.
    - low: nothing a user sees, stores or configures changes (prose only, an interface drift
      with every caller updated). Where no outside caller is known, the finding says that
      callers outside the tree were not checked.
+
+   When the dispatch names its own scale (the Severity rubric of a full review: Critical,
+   Important, Minor), rate on that scale instead, by its own reach rule; the three levels above
+   apply where none is named.
 
    An `ADDED (unsound)` row is rated by what it holds back, on the same scale. An
    `ADDED (sound)` row carries no rating, `stated` or `silent`; its entry says what it holds

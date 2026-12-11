@@ -20,6 +20,11 @@ orphaned - no completion notice, its verdict only in a redirect file. A `( ... )
 2026-10-15 (143,483 shell commands): 21 waiter firings and 30 gate firings, 48 of them real
 detached jobs.
 
+Inside a run_in_background call ANY job detached with `&` and no later `wait` is refused too (a
+server, a build in `( ... ) &`): the task ends with its shell and tracks nothing. Corpus replay
+2026-12-11 (7,867 run_in_background calls of 267,424): 4 new refusals beside the waiter and gate
+ones, and reading each, all 4 were such a detached job followed by an `echo started`.
+
 The long sleep is a NUDGE (additionalContext, exit 0). The detached waiter or gate is a REFUSAL
 (stderr, exit 2): the warning recurred while it existed, including a subagent's `make test &`, so
 the user turned it into a block on 2026-10-12. Fail-open on any error. ASCII only.
@@ -205,8 +210,8 @@ def _is_lone_ampersand(text, at):
 
 _WAITER_REFUSAL = {
     True: ("`%s` ends in `&` inside a run_in_background task, so the task exits at once and "
-           "nothing is armed - the completion notice will be about the launcher, not the wait. Let "
-           "the task itself BE the waiter: drop the `&`."),
+           "nothing is armed - the completion notice will be about the launcher, not the job. Let "
+           "the task itself BE the waiter, the build or the server: drop the `&`."),
     False: ("`%s` ends in `&` in a foreground call, so it is orphaned: untracked, no completion "
             "notice, its verdict only in a redirect file. Run it with run_in_background and no "
             "`&`, so the harness tells you when it ends."),
@@ -238,6 +243,26 @@ def backgrounded_waiter(command, tool_name="Bash"):
         start = _unit_start(masked, at, and_or=True)
         if _runs_a_background_gate(masked, start, at, tool_name):
             return " ".join(raw[start:at].split())[:100]
+    return None
+
+
+def detached_job_in_a_background_task(command, tool_name="Bash"):
+    """The first job a lone `&` detaches with no later `wait`, or None. Bash only.
+
+    Asked only of a run_in_background call, where ANY detached job defeats the task: the task ends
+    when its shell does, so it reports the launcher and the job runs on untracked (a demo server
+    started with `cmd > log 2>&1 &`, a build in `( ... ) &`). `backgrounded_waiter` judges waiters
+    and gates in every call; this one covers the rest, in background tasks alone.
+    """
+    if tool_name != "Bash" or not command or not isinstance(command, str):
+        return None
+    raw = blank_heredoc_bodies(command)
+    masked = mask_data_regions(raw, tool_name=tool_name)
+    for at in (i for i, char in enumerate(masked) if char == "&" and _is_lone_ampersand(masked, i)):
+        if _LATER_WAIT.search(masked[at + 1:]):
+            continue
+        unit = " ".join(raw[_unit_start(masked, at):at].split())
+        return unit[:100] or "&"
     return None
 
 
@@ -277,6 +302,8 @@ def main() -> int:
     tool_input = event.get("tool_input") or {}
     tool_name = event.get("tool_name") or "Bash"
     waiter = backgrounded_waiter(tool_input.get("command"), tool_name)
+    if not waiter and tool_input.get("run_in_background") is True:
+        waiter = detached_job_in_a_background_task(tool_input.get("command"), tool_name)
     if waiter:
         # A refusal, not a nudge: the warning recurred while it existed (user decision 2026-10-12).
         # The sleep notice is not added here - the re-sent command gets it, if it still applies.

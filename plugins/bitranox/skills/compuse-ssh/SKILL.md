@@ -85,6 +85,9 @@ An SSH session is a flaky external resource: it can drop, hang, or time out mid-
   the install `powershell -NoProfile -EncodedCommand <UTF-16LE base64>` (no quoting layers; cmd's
   8191-character line holds about 3,000 characters of script once encoded), and for a member of
   Administrators write the key to the file named under "Key-only login needs two settings" below.
+- **Testing a client's password-prompt handling** (an askpass route, a `BatchMode` guard) needs a
+  host that actually prompts; a key-only host never calls the askpass program. Start a throwaway
+  unprivileged sshd on a loopback port instead: `references/throwaway-sshd-password-prompt.md`.
 - **Installing a key for root when only the sudo user can log in.** Ubuntu's default
   `PermitRootLogin prohibit-password` accepts a root KEY but refuses a root PASSWORD, so a fresh host
   gives you the sudo account only - and writing root's `authorized_keys` through `sudo` needs the tty
@@ -275,6 +278,15 @@ scp user@host:C:/Windows/Temp/result.json ./ && test -s ./result.json &&
 ```
 
 That sequence is what avoids the cmd-quoting trap.
+
+**A probe `.ps1` run by Windows PowerShell 5.1 must not set `$ErrorActionPreference = 'Stop'`
+around native commands.** Over ssh the native command's stderr is redirected, and 5.1 turns ANY
+stderr line into a terminating `NativeCommandError`, even with `2>$null` on the call: a
+`python.exe` printing one warning aborts the script after its first run. Use `'Continue'` and
+check `$LASTEXITCODE` after each native call yourself, or run the script under pwsh 7, where
+stderr no longer feeds `$ErrorActionPreference` (checked on pwsh 7.6: a native stderr line under
+`'Stop'` did not stop the script) and `$PSNativeCommandUseErrorActionPreference = $true` turns a
+non-zero EXIT CODE into the error instead.
 
 To parse-check SEVERAL files, never append them after `-Command`: pwsh joins every word after
 `-Command` into the command TEXT, so the paths are parsed and run as code instead of reaching the

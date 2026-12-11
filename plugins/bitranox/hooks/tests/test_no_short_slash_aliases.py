@@ -22,11 +22,12 @@ SKILLS = REPO / "plugins" / "bitranox" / "skills"
 def _alias_pattern() -> re.Pattern[str]:
     """`/<rest>` (optionally `bitranox:`-qualified) for each skill `<category>-<rest>` whose
     `<rest>` is not itself a skill. The lookbehind skips path segments (`bin/x`, `$(...)/bmk`,
-    `~/x`); the lookahead skips longer names (`self-improve-audit`) and file names (`x.py`)."""
+    `~/x`, and one after a placeholder: `<common>/worktrees`, `[dir]/worktrees`); the lookahead
+    skips longer names (`self-improve-audit`) and file names (`x.py`)."""
     names = {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
     rests = sorted({n.split("-", 1)[1] for n in names if "-" in n} - names, key=len, reverse=True)
     alt = "|".join(re.escape(r) for r in rests)
-    return re.compile(r"(?<![\w./:~$)-])/(?:bitranox:)?(" + alt + r")(?![\w/-]|\.\w)")
+    return re.compile(r"(?<![\w./:~$)>\]-])/(?:bitranox:)?(" + alt + r")(?![\w/-]|\.\w)")
 
 
 def _shipped_texts() -> list[Path]:
@@ -41,8 +42,10 @@ def test_pattern_flags_an_alias_and_spares_real_names() -> None:
     assert pat.search('on "nap", "/dream-nap", "quick tidy"')
     assert pat.search("via /collect-knowledge. Counts")
     assert pat.search("`/bitranox:dream-tree`")
+    assert pat.search("then run /worktrees there")
     for fine in ("/bitranox:meta-dream-nap", "/meta-dream-nap", "$(uv tool dir --bin)/bmk",
-                 "~/.claude/self-improve-audit/x", "hooks/self-improve-gate.py", "/usr/bin/git"):
+                 "~/.claude/self-improve-audit/x", "hooks/self-improve-gate.py", "/usr/bin/git",
+                 "`<common>/worktrees`", "[dir]/worktrees"):
         assert not pat.search(fine), fine
 
 
@@ -56,4 +59,6 @@ def test_no_shipped_text_names_a_short_alias() -> None:
         for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
         for m in pat.finditer(line)
     ]
-    assert not hits, "short slash aliases are not commands; write /bitranox:<skill>:\n" + "\n".join(hits)
+    assert not hits, ("short slash aliases are not commands; write /bitranox:<skill> (a path "
+                      "segment that only looks like one: put a word character or `.` before "
+                      "its `/`):\n" + "\n".join(hits))

@@ -44,6 +44,7 @@ PRE_TOOL_USE_HOOKS = [
     "venv-guard.py", "warn-inline-powershell.py", "warn-ps1-copy.py",
     "block-pgrep-self-match.py", "block-sed-structured-files.py", "commit-tell-sweep.py",
     "enter-worktree-first-refusal.py", "git-commit-branch-guard.py", "retry-with-a-flag-nudge.py",
+    "block-truncate-before-read.py",
 ]
 
 # A call each of these hooks reacts to (refuses or advises), from its own tests, so its
@@ -57,6 +58,8 @@ FIRING = {
                               "a = s.index('<' * 7 + ' ours\\n')\n"
                               "b = s.index('>>>>>>> theirs\\n') + len('>>>>>>> theirs\\n')\n"
                               "p.write_text(s[:a] + KEEP + s[b:])\nPY\n"),
+    "block-truncate-before-read.py": ("Bash", "python3 - <<'PY'\n"
+                                      "open(p, 'w').write(open(p).read())\nPY\n"),
     "block-write-after-sibling-cd.py": ("Bash", "cd /opt && lane1 & ./lane2 & wait"),
     "bmk-gate-nudge.py": ("Bash", "bmk test"),
     "gated-prep-nudge.py": ("Bash", "git pull && git push"),

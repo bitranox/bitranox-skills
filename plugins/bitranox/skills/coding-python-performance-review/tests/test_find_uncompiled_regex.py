@@ -326,6 +326,29 @@ def test_word_boundary_does_not_hold_back_a_mixed_run():
     assert fur.quadratic_verdict(r"\b\w+\.py") is None  # a pure word run has no inner boundary
 
 
+def test_a_minimum_count_longer_than_the_short_witness_is_not_a_quadratic_start():
+    # Every start of a run shorter than {40,} fails on length alone; the witness must outgrow
+    # the minimum, or this linear pattern (a word boundary sits after every word character of
+    # the run) reads as quadratic.
+    pattern = r"\b[A-Za-z0-9+/]{40,}={0,2}\b"
+    assert fur.quadratic_verdict(pattern) is None
+    assert _is_linear(pattern, "0+", 25000)
+
+
+def test_a_minimum_count_keeps_a_real_quadratic_start_flagged():
+    pattern = r"[a-z]{40,}x"
+    verdict = fur.quadratic_verdict(pattern)
+    assert verdict is not None and "'a' * N (end of text)" in verdict.witnesses
+    assert _is_quadratic(pattern, "a", 2000)
+
+
+def test_a_minimum_count_above_the_witness_cap_is_not_modelled():
+    check = fur._check_pattern(r"[a-z]{300,}x", 0)
+    assert check.check is fur._Check.NOT_MODELLED
+    assert check.why == ("a repeat of at least 300, longer than the 256 its witness runs are "
+                         "built for")
+
+
 def test_trailing_blanks_fail_only_before_a_terminator():
     # A run of blanks at the end of the text matches \s+$ from its first start; the run is
     # rescanned only when something other than a blank follows it.

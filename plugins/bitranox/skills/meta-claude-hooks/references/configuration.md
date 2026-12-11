@@ -111,6 +111,7 @@ run for Monitor.
 | `ConfigChange` | configuration source | `user_settings`, `project_settings`, `local_settings`, `policy_settings`, `skills` |
 | `DirectoryAdded` | how the directory was added | `slash_command`, `register_repo_root` |
 | `FileChanged` | literal filenames to watch | `.envrc\|.env` |
+| `Interrupt` | interrupt source | `user`, `session`, `system` |
 | `StopFailure` | error type | `rate_limit`, `overloaded`, `authentication_failed`, `oauth_org_not_allowed`, `account_on_hold`, `billing_error`, `invalid_request`, `model_not_found`, `server_error`, `max_output_tokens`, `cloud_credential_error` (2.1.267+), `unknown` |
 | `PreModelSwitch`, `PostModelSwitch` | canonical target model name | `claude-opus-5`, `claude-opus-4-6\|claude-opus-5`, `.*opus.*`. A target with no canonical name runs every hook regardless |
 | `InstructionsLoaded` | load reason | `session_start`, `nested_traversal`, `path_glob_match`, `include`, `compact` |
@@ -180,10 +181,11 @@ handler stays separate.
 | `statusMessage` | no       | spinner message shown while it runs                                                                                                                                                                                                                             |
 | `once`          | no       | remove the hook after its first **successful** run; a run that fails, blocks with exit 2 or times out leaves it in place. **Only honoured in skill frontmatter**; ignored in settings files and agent frontmatter                                               |
 
-Timeout overrides by event: `UserPromptSubmit`, `PreModelSwitch` and `PostModelSwitch` lower `command`/`http`/`mcp_tool`
-to 30s, `MessageDisplay` to 10s. On `PreModelSwitch` a timed-out hook **blocks** the switch.
-`SessionEnd` hooks share a **1.5-second budget** across all of them, raised to match a longer per-hook `timeout`
-up to 60s; a hook without its own `timeout` still gets 1.5s (details in `events.md`).
+Timeout overrides by event: `UserPromptSubmit`, `Interrupt`, `PreModelSwitch` and `PostModelSwitch`
+lower `command`/`http`/`mcp_tool` to 30s, `MessageDisplay` to 10s. On `PreModelSwitch` a timed-out
+hook **blocks** the switch. `SessionEnd` hooks share a **1.5-second budget** across all of them,
+raised to match a longer per-hook `timeout` up to 60s; a hook without its own `timeout` still gets
+1.5s (details in `events.md`).
 
 `if` holds exactly one rule. There is no `&&`, `||` or list syntax; use a separate handler per condition.
 
@@ -246,23 +248,61 @@ In exec form, `command` is the executable name or path **only**. A bare name con
 
 The event JSON is the POST body with `Content-Type: application/json`.
 
+**A resident loopback server is a working guard transport.** An `http` hook pointed at
+`http://127.0.0.1:<port>/...` on a server that stays up for the session acts as a `PreToolUse`
+guard: a 2xx body with `hookSpecificOutput.permissionDecision: "deny"` blocks, a 2xx body `{}` gives
+no opinion. The debug log marks each call with `Hooks: HTTP hook POST to <url>`, then `Hooks: HTTP
+hook response status 200, body length N`, then `Successfully parsed and validated hook JSON output`;
+POST to parsed is the transport round trip (measured median 1 ms on Linux, CLI 2.1.337, against 2 ms
+for an `mcp_tool` stdio call). A Python `http.server` there must speak HTTP/1.1 keep-alive, and
+Claude Code resets the connection at session end, which `http.server` logs as a
+`ConnectionResetError` traceback per session while it keeps serving.
+
 ### MCP tool handler fields
 
-| Field    | Required | Description                                                                                                                                 |
-|----------|----------|---------------------------------------------------------------------------------------------------------------------------------------------|
-| `server` | yes      | a configured server name, or the scoped `plugin:<plugin-name>:<server-name>`. The hook never triggers OAuth: authenticate from `/mcp` first |
-| `tool`   | yes      | tool name on that server                                                                                                                    |
-| `input`  | no       | arguments. String values support `${path}` substitution from the hook input, e.g. `"${tool_input.file_path}"`                               |
+| Field       | Required | Description                                                                                                                                 |
+|-------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------|
+| `server`    | yes      | a configured server name, or the scoped `plugin:<plugin-name>:<server-name>`. The hook never triggers OAuth: authenticate from `/mcp` first |
+| `tool`      | yes      | tool name on that server                                                                                                                    |
+| `input`     | no       | arguments. String values support `${path}` substitution from the hook input, e.g. `"${tool_input.file_path}"`                               |
+| `onFailure` | no       | `"continue"` or `"block"`, as for a command hook (`io-contract.md`, "Blocking when the hook fails"). Claude Code 2.1.328+ on `mcp_tool`     |
 
-The tool's text content is parsed exactly like command-hook stdout on exit 0 (JSON decision or plain text). A tool
-returning `isError: true` is a **non-blocking error** and execution continues.
+The tool's text content is parsed exactly like command-hook stdout on exit 0 (JSON decision or plain
+text). A tool returning `isError: true` is a **non-blocking error** and execution continues, unless
+`onFailure` is `"block"`. An answer Claude Code cannot read (a message from the server too large, or
+a result without its text) gives no verdict: on `PreToolUse` the call is refused, elsewhere it is a
+non-blocking error; return less data.
 
-**A server that is still connecting** is waited for only where the hook can block or change the result
-(`PreToolUse`, `Stop` and the like): at most `MCP_TIMEOUT`, and within the hook's own `timeout`. On observational
-events (`Notification`, `SessionEnd`) there is no wait. A server in the `cached` state connects when the hook calls
-it. If the server is not connected when the tool is called - the wait ran out, or the event never waited - the
-hook is a **non-blocking error**: the action proceeds and the transcript shows a hook error, so an `mcp_tool` hook
-cannot fail closed on a missing server.
+**What `input` carries, measured on CLI 2.1.337.** The template passes ONLY the fields it names, so
+every event key the handler code reads must be listed: enumerate them by AST over the handler and
+its helpers (`event.get("...")`, `event["..."]`) and pin that set with a test, since a parity test
+that feeds the full stdin event to both paths cannot see a missing one. Beyond `hook_event_name`,
+`tool_name`, `tool_input`, `cwd`, `session_id`, `transcript_path` and `permission_mode`, PreToolUse
+code commonly reads `tool_use_id` (same-message sibling lookups) and `agent_id` / `agent_type`
+(per-agent state); the stdin event also carries `prompt_id` and `effort` (an object).
+`"${tool_input}"` substitutes the WHOLE object as one compact JSON string, so the server can rebuild
+the event; there is no second substitution pass over the substituted text. A field the event lacks
+(`${agent_id}` in the main session, a misspelt name) becomes `""`, never the literal text.
+
+**A plugin's own server, resident.** A plugin's `.mcp.json` server is named from its `hooks.json` as
+`plugin:<plugin>:<server>`. It is one process per session (three sessions, three PIDs, each seeing
+only its own events), started with the session and kept until the session ends; `/clear` changes
+`session_id` without restarting it. PreToolUse hooks for several tool calls in ONE assistant message
+arrive one after another as each `tool_use` block finishes streaming, but background subagents of
+one session call it concurrently, so a server that swaps process-wide state per event must serialise
+its requests. Its stdin is the JSON-RPC request pipe and its stdout the reply channel: a child it
+starts without `stdin=` inherits fd 0 and can steal requests or wedge the server, and anything
+written to fd 1 corrupts the protocol. Move both to private duplicates at start and point fd 0 at
+the null device.
+
+**A server that is still connecting** is waited for only where the hook can block or change the
+result (`PreToolUse`, `Stop` and the like): at most `MCP_TIMEOUT`, and within the hook's own
+`timeout`. On observational events (`Notification`, `SessionEnd`) there is no wait. A server in the
+`cached` state connects when the hook calls it. If the server is not connected when the tool is
+called - the wait ran out, or the event never waited - the hook **fails**: with `onFailure` unset
+that is a non-blocking error (the action proceeds, and a server that never starts leaves only a
+`hook_non_blocking_error` attachment and a debug-log line), while `"onFailure": "block"` (2.1.328+)
+blocks every matched call, so the guard fails closed.
 
 `SessionStart` and `Setup` can fire before MCP servers are available to hooks, and then their `mcp_tool` hooks are
 **skipped without a call or an error** (the debug log says `no MCP client context`):

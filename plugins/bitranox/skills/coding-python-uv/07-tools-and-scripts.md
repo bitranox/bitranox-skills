@@ -120,6 +120,17 @@ $ uv tool install --exclude-newer "14 days" ruff@latest
   cutoff: "No solution found when resolving: `hatchling>=X`", with a hint naming
   `exclude-newer-package`). Keep the project's own cooldown at least as long as the one its
   installs use, or exempt that package on the install line.
+- Exempt a package on the same line with `--exclude-newer-package <name>=false` (repeat it per
+  package). `uv tool install`, `uv tool upgrade` and `uvx` all take it, and an install stores it in
+  the receipt as `exclude-newer-package = { <name> = false }`.
+- A tool installed WITHOUT a cooldown takes one from `uv tool upgrade --exclude-newer "7 days"
+  [--exclude-newer-package <name>=false ...] <tool>` only when that upgrade changes the
+  environment (a new release, or a Python move as below): the receipt then gains `exclude-newer`,
+  `exclude-newer-span` and the exemptions. An upgrade that prints `Nothing to upgrade` leaves the
+  receipt as it was, so retrofit with `uv tool install --force` and the full flag set, then read
+  the receipt. Measured on uv 0.13.0.
+- The cutoff filters index uploads by their upload time; a Git dependency has none and is not held
+  back (two git dependencies with commits 3 and 5 days old installed under a 7-day cutoff).
 - Prove an install line with a scratch install BEFORE the deploy: the same flags, a throwaway
   `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR`, and `--no-cache`. A cached build of the same commit skips
   resolving `build-system.requires`, so without `--no-cache` the floor gap above stays hidden until
@@ -479,6 +490,16 @@ $ uv tool upgrade --python 3.10 ruff
 ```
 
 If the Python version used by a tool is _uninstalled_, the tool environment will be broken and the tool may be unusable.
+
+**Moving an installed tool to a newer Python (measured on uv 0.13.0).** A plain `uv tool upgrade
+<tool>` keeps the tool on the Python it was installed with, so after the package raises its
+`requires-python` past that version the upgrade fails and the tool stays on the old release.
+`uv tool upgrade --python 3.15 --managed-python <tool>` recreates the environment on a uv-managed
+3.15 (downloading it if needed) and prints
+``Upgraded tool environment for `<tool>` to Python 3.15``; a second run prints
+`Nothing to upgrade` in about 0.2 s, and a later plain upgrade keeps 3.15. That makes it safe in a
+launcher that runs on every start: it repairs a tool left on an older Python and costs almost
+nothing otherwise. Add the tool's cooldown flags to the same line.
 
 ### Tool Executables
 

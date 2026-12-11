@@ -142,3 +142,22 @@ API by alias at handshake time, so it appears in no static dependency list. Read
 log before touching the passphrase (`journalctl -t modulejail --since -10m` shows `blocked: ccm`
 per attempt) and allow `ccm cmac gcm` with the wireless driver's closure; see
 `bitranox:infra-modulejail`.
+
+## A bridge that changes role: snapshots still name it
+
+A `qm`/`pct` snapshot stores the guest config as it was at snapshot time, in its own
+`[<snapname>]` section of `/etc/pve/lxc/<id>.conf` (`/etc/pve/qemu-server/<id>.conf` for a VM).
+Moving a guest's NIC to another bridge (`pct set <id> --net0 ...,bridge=vmbr1`) changes only the
+live section, so a later rollback silently puts the NIC back on the OLD bridge. That matters when
+a bridge changes role, for example a LAN bridge that becomes the WAN bridge to a modem: a rollback
+then plugs the guest straight into the upstream network, past the firewall.
+
+Before giving a bridge a new role, list every section, live and snapshot, that still names it:
+
+```bash
+awk 'FNR==1{s="live"} /^\[/{s=$0} /^net[0-9]+:/ && /bridge=vmbr0([,[:space:]]|$)/ {
+  print FILENAME, s, $0 }' /etc/pve/lxc/*.conf /etc/pve/qemu-server/*.conf
+```
+
+For each snapshot hit, delete the snapshot (`pct delsnapshot` / `qm delsnapshot`) or rewrite its
+`netN` line, writing the conf back whole (read, change, write; `sed -i` fails on pmxcfs).

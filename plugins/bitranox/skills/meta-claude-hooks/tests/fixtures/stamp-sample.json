@@ -18,10 +18,10 @@
       "name": "hooks-sample",
       "url": "https://example.com/docs/en/hooks.md",
       "tier": "api",
-      "raw_bytes": 3538,
-      "normalised_lines": 191,
-      "content_sha256": "27890196df56dc54fbeeb318fff830d82415fe217a90eb459e4e578f1390e441",
-      "structure_sha256": "103a982feb4f443da20188d1df650715d05d8feb46557af323360e7f7edb5fe1",
+      "raw_bytes": 3596,
+      "normalised_lines": 195,
+      "content_sha256": "42f45403f57163f57137ed6c772956017681fe8b6ee4169b945263928a5c2b02",
+      "structure_sha256": "7b04d74a54220c85d8e992f1e6ce5290c0eb56c37a52c1f94e2e482054f3ca64",
       "max_cli_version_mentioned": null,
       "control": {
         "min_raw_bytes": 1660,
@@ -34,8 +34,8 @@
         "min_events": 18
       },
       "counts": {
-        "headings": 39,
-        "events": 34,
+        "headings": 40,
+        "events": 35,
         "json_fields": 14,
         "output_fields": 9,
         "handler_types": 5,
@@ -56,6 +56,7 @@
           "H3:FileChanged",
           "H3:Hook handler fields",
           "H3:InstructionsLoaded",
+          "H3:Interrupt",
           "H3:MessageDisplay",
           "H3:Notification",
           "H3:PermissionDenied",
@@ -92,6 +93,7 @@
           "ElicitationResult",
           "FileChanged",
           "InstructionsLoaded",
+          "Interrupt",
           "MessageDisplay",
           "Notification",
           "PermissionDenied",
@@ -278,6 +280,11 @@
           "path": "## Hook events > ### StopFailure",
           "lines": 3,
           "sha256": "a07193b95a0cd79b1f7788b1288158da2e1d3df7647aca7301cdc912d65b8b3f"
+        },
+        {
+          "path": "## Hook events > ### Interrupt",
+          "lines": 3,
+          "sha256": "9ae6f697be4a395f30a5ea39f957f59d22301a98f504563539d6125f840f5660"
         },
         {
           "path": "## Hook events > ### TeammateIdle",

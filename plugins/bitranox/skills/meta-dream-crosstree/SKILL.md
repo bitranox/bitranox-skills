@@ -156,8 +156,17 @@ Create one todo per step.
    returns the word you were hoping for. So open the store
    (`~/.claude/self-improve-audit/promotion-candidates.json` maps slug -> its list of project keys),
    confirm those keys are genuinely DIFFERENT projects, and reuse the spelling earlier runs used
-   instead of inventing one. Treat a verdict whose provenance you cannot establish as `hold`:
-   holding costs one more dream, a wrong promote costs a permanently always-loaded line.
+   instead of inventing one. A key is an opaque hash of the path's absolute spelling (symlinks NOT
+   resolved), so map the candidate level paths to keys with the store's own function and match:
+
+   ```bash
+   python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import self_improve_signals as s
+   for p in sys.argv[2:]: print(s.proj_key(p), p)' <plugin>/hooks <level> [<level> ...]
+   ```
+
+   A key no listed path produces is another spelling to find, not a second project. Treat a
+   verdict whose provenance you cannot establish as `hold`: holding costs one more dream, a wrong
+   promote costs a permanently always-loaded line.
 4b. **Misplacement audit (wrong-TREE facts).** ONLY the cross-tree modes can see this: a fact
    captured while cwd was another repo lands in the WRONG tree's store, and nothing in that tree's
    own integrity checks knows it is foreign (`meta-dream-tree` sees one tree and structurally
@@ -233,12 +242,14 @@ Create one todo per step.
    you find it (`contrib_queue.py add --what ...
    --target skill:<name> --why ...`) so it survives this session, then - as a REQUIRED end-of-dream
    action, not an optional one - DELIVER them via `bitranox:meta-self-improve` -> "Propagating skill
-   (or hook) improvements upstream" (self-PR in `propose`, commit-or-PR in `auto`, skipped in `off`).
-   Verify each candidate against the CURRENT skill content FIRST - some may already be shipped ->
-   drop, do not re-add. Close each delivered one individually with `contrib_queue.py ship --match
-   <unique text> --note <where it landed>`, and each disproven one with `drop` - `--match` not
-   `--index`, which shifts under the previous close, and never `drain`, which closes the WHOLE
-   queue and so fits only a sweep where every entry shipped. Leave a contribution queued for a
+   (or hook) improvements upstream" (self-PR in `propose`, commit-or-PR in `auto`, skipped in
+   `off`); when subagents apply the batch, its "Applying a batch through subagents" paragraph says
+   what each brief and the commit need. Verify each candidate against the CURRENT skill content
+   FIRST - some may already be shipped -> drop, do not re-add. Close each delivered one
+   individually with `contrib_queue.py ship --match <unique text> --note <where it landed>`, and
+   each disproven one with `drop` - `--match` not `--index`, which shifts under the previous
+   close, and never `drain`, which closes the WHOLE queue and so fits only a sweep where every
+   entry shipped. Leave a contribution queued for a
    later session ONLY when it genuinely needs user input or the mode is `off`, never as the default
    for a deliverable one (a queued-but-deliverable contribution evaporates until a manual re-prompt).
 7b. **Toolbox pass (contribute; PROPOSE-ONLY).** Run the CONTRIBUTE delta per

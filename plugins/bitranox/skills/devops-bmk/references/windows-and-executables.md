@@ -33,6 +33,27 @@ that names the step (config, ssh, share mapping, sync or timeout).
 - Only pytest runs there, with the same worker and marker decision as `make test`'s pytest stage.
   pyright already type-checks for every OS in `[tool.ci].os` on Linux, and coverage is measured on
   Linux only.
+- It runs on ONE Python, the newest your classifiers declare, and has no option for another;
+  `make test-all` covers the other declared Pythons on Linux only. So a fault that only an older
+  Python shows on Windows (a child started with a fresh `env` dict on 3.10, say) passes the local
+  gate. To prove a fix for one, run the suite on the host under that interpreter by hand.
+- The checkout must lie below `local_share_root`, or the stage stops with
+  `Windows gate could not run: <path> is not below windows.local_share_root (<root>)` (exit 2),
+  after the Linux stages already rewrote the tree. Put a worktree you gate inside the share (the
+  repo's own `.claude/worktrees/`), not in a home or temp directory. A linked worktree's `.git` is a
+  FILE naming the common git dir by its path on THIS machine, which git on Windows cannot follow
+  (`gitfile does not point to a valid repository`), so a test that runs git fails on the Windows
+  stage only. Gate such a repo from the main checkout, or create the worktree with
+  `git worktree add --relative-paths` (git 2.48 and later; it sets `extensions.relativeWorktrees`
+  in the shared config, which the Windows host's git must also support).
+- A host that stops answering mid-run ends the stage with `Windows gate could not run on <host>:
+  ssh exited 255 without a verdict from the agent`, followed by ssh's last line (such as
+  `Timeout, server <host> not responding`): a lost connection, not a test result. Check that the
+  host answers again (and that no `python.exe` from the aborted run is left on it), then re-run.
+- To prove ONE Windows-only test ran there rather than skipped: `make test-windows ARGS=--human`.
+  Text mode runs pytest with `[tool.scripts.test] pytest-verbosity` (`-v` by default), so each node
+  id prints with `PASSED` or `SKIPPED`; require the test's node id with `PASSED`. JSON mode runs
+  `-q` and keeps no per-test line, so a green JSON run cannot show it.
 
 ### Executables (`make build-exe`, and `make release` attaching them)
 
@@ -78,6 +99,20 @@ include-package-data = true # optional (default): ship the entry package's data 
   that one alone, with its own arguments. The `build-exe` JSON adds `entries` (every executable the
   run set out to build) and an `entry` on each asset and failure. Every build runs the executable
   once with `--version`, so a window program must exit 0 on `--version` without a console.
+- That `--version` run is the first time the compiled program imports its dependencies, and it
+  catches what the compile does not:
+  - A onefile build carries a package's metadata only when Nuitka sees it asked for, so a
+    dependency that reads its own version on import (`importlib.metadata.version()`,
+    `Distribution.from_name()`) can die with `PackageNotFoundError`. Add one
+    `--include-distribution-metadata=<distribution name>` per such package to `nuitka-args`;
+    before the first build, grep the runtime dependencies in the venv's site-packages for
+    `metadata.version(` and `Distribution.from_name(`.
+  - Nuitka follows an import only when it is a literal `import` statement. A lazy import through
+    `importlib.import_module()` or `__import__()` with a name taken from a table or a variable (a
+    PEP 562 `__getattr__` lazy export) is invisible to it: the compile succeeds and the program
+    dies with `ModuleNotFoundError` at first use. In your own code write the literal statement
+    inside the function; for a dependency, `--include-package=<package>` is the workaround until
+    that library ships the literal form.
 - An executable's name (its `[project.scripts]` key) names its files, so it must be a plain file
   name: a letter or digit first, then only letters, digits and `. _ + -`, at most 64 characters.
   Any other name is refused before anything builds, exit 78, from `entry`, an `executables` item,

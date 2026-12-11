@@ -20,6 +20,16 @@ shell expands (unquoted or double-quoted) is flagged.
 Pure standard library. Reads the PreToolUse event JSON on stdin. Exit 2 blocks the
 call and shows stderr to the model; every other path (including any error) exits 0
 so a broken guard never wedges a turn.
+
+Decisions:
+  - The short `-m` counts as prose only in a git commit, tag, merge, stash, notes or commit-tree
+    statement (and hg/svn commit); the long text flags stay unscoped. Why: `-m` is also a mode,
+    a module, a pytest marker, `git branch -m` and `realpath -m`, where a substitution is meant
+    to run. Evidence: replayed over 267,424 recorded Bash calls, the only two `-m` firings were
+    of that kind and the change blocks nothing new. Reopen if a commit-message substitution
+    reaches a program outside that list. Pinned by
+    test_a_short_m_that_is_not_a_message_runs_its_substitution and
+    test_a_short_m_message_with_a_substitution_is_still_caught.
 """
 
 import json
@@ -99,6 +109,14 @@ _TEXT_ARG_RX = re.compile(
 )
 _SUBSTITUTION_RX = re.compile(r"`[^`]*`|\$\(")
 
+# The short `-m` is prose only for a version-control MESSAGE. Elsewhere it is a mode (`mkdir -m`,
+# `install -m`), a module or pytest marker, a branch move (`git branch -m`) or `realpath -m`, and a
+# substitution there is meant to run. Replayed over the transcript corpus: the two `-m` firings
+# were `git branch -m "$(git branch --show-current)"` and `realpath -m "$(cat gitdir)"`, both meant
+# to run, and no commit or tag message held a substitution. The long flags stay unscoped.
+_GIT_MESSAGE_VERBS = frozenset({"commit", "tag", "merge", "stash", "notes", "commit-tree"})
+_OTHER_VCS_MESSAGE = re.compile(r"^(?:\w+=\S*\s+)*(?:hg|svn)\s+(?:commit|ci)\b")
+
 # gh's SHORT spellings of --title and --body. Scoped to the gh subcommands that take prose, because
 # elsewhere `-b` and `-t` carry a branch name, an image tag or a block size, where substituting a
 # value in is ordinary work (`git checkout -b "x-$(date +%s)"`, `docker build -t "img:$(...)"`).
@@ -135,9 +153,38 @@ def substitutes_inside_text_arg(command: str, *, tool_name: str = "Bash") -> boo
     # It deliberately leaves DOUBLE-quoted text alone, which is where a real `$( )` expands - the
     # very thing this guard looks for - so a broader mask would delete the finding. Under
     # PowerShell a backtick escapes, so `` `$(x) `` is literal text and is blanked with the escape.
-    text = blank_unexpanded_text(strip_heredoc_bodies(command), tool_name=tool_name)
-    return any(_SUBSTITUTION_RX.search(arg)
-               for arg in _TEXT_ARG_RX.findall(text) + _gh_short_text_args(text, tool_name))
+    raw = strip_heredoc_bodies(command)
+    text = blank_unexpanded_text(raw, tool_name=tool_name)
+    # Statements are found in the RAW text: blanking turns an escaped `\ ` into spaces, after which
+    # a following `#` reads as a comment that swallows the next statement. Blanking keeps every
+    # offset, so a match in `text` sits at the same offset in `raw`.
+    statements = raw if len(raw) == len(text) else text
+    for match in _TEXT_ARG_RX.finditer(text):
+        if not _SUBSTITUTION_RX.search(match.group(1)):
+            continue
+        if _is_short_m(match.group(0)) and not _takes_a_message(statements, match.start(),
+                                                                tool_name):
+            continue
+        return True
+    return any(_SUBSTITUTION_RX.search(arg) for arg in _gh_short_text_args(text, tool_name))
+
+
+def _is_short_m(matched: str) -> bool:
+    """True when a `_TEXT_ARG_RX` match is the short `-m` flag rather than a long one."""
+    return re.match(r"-m(?![\w-])", matched) is not None
+
+
+def _takes_a_message(text: str, at: int, tool_name: str = "Bash") -> bool:
+    """Whether the statement holding offset `at` of `text` is one whose `-m` is a message.
+
+    The raw walk ends a statement at `$(`, so a `-m` inside a substitution is judged by the
+    command it belongs to (`wt=$(realpath -m "$(cat f)")` by `realpath`), not by the outer one."""
+    for start, segment in iter_segments(text, tool_name):
+        if start <= at < start + len(segment):
+            statement = segment.strip().lstrip("(").strip()
+            return (shell_text.is_git_verb(statement, _GIT_MESSAGE_VERBS, tool_name)
+                    or _OTHER_VCS_MESSAGE.match(statement) is not None)
+    return True                                       # unplaceable: keep the guard's verdict
 
 
 def _gh_short_text_args(text: str, tool_name: str = "Bash") -> list[str]:

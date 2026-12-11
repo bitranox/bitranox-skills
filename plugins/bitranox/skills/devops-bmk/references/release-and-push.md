@@ -52,6 +52,19 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
 
   If your release commit was never pushed (your branch and the remote have diverged), no gate has
   run on the merged result: integrate, run `make push` (its gate covers the merge), then release.
+- **A step that must follow the release (copying an executable to an install share, a deploy)
+  goes into an overlay on the pipeline `rel`, the one `make release` runs:** `build_exe` (order 5)
+  then `release` (order 10, the tag and the GitHub release). A table named
+  `[tool.bmk.pipelines.release]` is a separate pipeline that only `make custom release` runs.
+
+  ```toml
+  [tool.bmk.pipelines.rel]
+  add = [{ name = "publish-exe", order = 20, argv = ["uv", "run", "scripts/publish_exe.py"] }]
+  ```
+
+  A failed `release` stops before that stage. A second `make release` of the same version finds the
+  tag (`Tag v<version> already exists locally`), pushes it again and runs the stage again, so write
+  the stage to be safe to repeat.
 - **Release from a checkout on the default branch.** Run on a topic branch (a worktree is the usual
   case), `release` creates or updates THAT branch on the remote, a public one included, where it
   reads as real work; nothing in the output flags it. Fast-forwarding the default branch first does
@@ -63,7 +76,16 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
   by name, so a DETACHED worktree is refused before anything is tagged
   (`[release] HEAD is detached`). `release` never rewrites the Makefile (every other target updates
   it to the running bmk), so a bmk version published since the last `make` does not dirty the tree
-  in the middle of a release.
+  in the middle of a release. `release` itself commits nothing; a commit you make in that worktree
+  (the bump, bmk's churn) moves the branch the main checkout has checked out too: its HEAD follows,
+  its index and files stay at the old commit, so `git status` there shows the new commits REVERSED
+  as staged changes, and a commit there would revert the release. So commit before creating the
+  worktree where you can. Otherwise, after removing it, repair the main checkout from the commit
+  it had (`<old>`, the branch tip before the worktree's first commit, listed by
+  `git reflog show <branch>`): `git diff --cached --quiet <old>` must exit 0 (nobody staged
+  anything), then for each path in `git diff --name-only <old> HEAD` whose file is unedited
+  (`git diff --quiet <old> -- <path>` exits 0) run `git checkout HEAD -- <path>`; a path the other
+  session edited needs its edit re-applied on the new content, so leave it to that session.
 - **Before a bump, check whether the current version was ever released**: `git ls-remote --tags
   origin v<version>` (the remote, since `git tag --list` misses a tag pushed from another clone)
   and `https://pypi.org/pypi/<pkg>/<version>/json` (a 404 means PyPI does not have it). A version
@@ -82,9 +104,12 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
   multi-repo batch, read each repo's log; one premise for the whole batch ("every repo only
   carries skill text") is a guess about each repo until its log says so.
 - `release` counts only TRACKED changes as dirty (`git diff`, `git diff --cached`); an untracked
-  file does not stop it. On `[release] Working tree not clean. Commit or stash changes first.`, do
-  not commit an edit that is not part of this release to get past it: the tag lands on HEAD, so it
-  would land on a commit no gate ever ran on. Copy the edit aside (or
+  file does not stop it, except in a project with a `[tool.bmk.nuitka]` table, whose release
+  refuses untracked files too because the executable build copies them
+  (`references/windows-and-executables.md`); move such a file aside for the release. On
+  `[release] Working tree not clean. Commit or stash changes first.`, do not commit an edit that
+  is not part of this release to get past it: the tag lands on HEAD, so it would land on a commit
+  no gate ever ran on. Copy the edit aside (or
   `git stash push -m <name>`, then pop the `stash@{N}` that `git stash list` shows under that
   name, never a bare `pop`: the stash list is shared by every worktree), run `release`, then
   restore it. An edit that belongs in the
@@ -140,7 +165,9 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
 - **For a quick signal mid-task, skip the gate and its churn:** run the project venv's own tools
   (`.venv/bin/python -m ruff check`, `-m ruff format --check`, `-m pyright`, `-m pytest -q`, as far
   as the `dev` extra installs them). `make test` stays the gate before a push: it runs bmk's own
-  toolchain, raises the floors and checks the coverage floor.
+  toolchain, raises the floors and checks the coverage floor. In a fresh worktree, build that venv
+  with `uv sync --frozen --extra dev` (or one `make test`): a plain `uv sync` leaves the `dev` extra
+  out, and with it the tools; say so in every brief that has a subagent set up a worktree.
 - **On an already-committed tree, the `push` commit's subject is the only record of what the push
   carried.** That empty commit is titled `<timestamp> - <message>`, where the message is the
   trailing words (`make push fix login bug`), else `MSG="..."` (the safe channel for punctuation,
@@ -173,9 +200,14 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
   then `make push` is gated; a `git push` after the bump is not. In a script or by hand, run
   `make test` again on the bump commit and refuse to push when it fails or leaves the tree dirty
   (commit what it changed, then gate again). `make bump-*` renames the CHANGELOG's `[Unreleased]`
-  heading to `## [X.Y.Z] - YYYY-MM-DD` (Keep a Changelog, no time of day) and syncs `__init__conf__.py` and `plugin.json`, so of these pins only the SKILL.md
-  floors can fail (the other pins fail after a hand or script bump): nothing in bmk edits a
-  SKILL.md, so raise its `uvx` floors yourself, in the same release commit.
+  heading to `## [X.Y.Z] - YYYY-MM-DD` (Keep a Changelog, no time of day) and syncs
+  `__init__conf__.py` and `plugin.json`, so of these pins only the SKILL.md floors can fail (the
+  other pins fail after a hand or script bump): nothing in bmk edits a SKILL.md, so raise its `uvx`
+  floors yourself, in the same release commit. The `__init__conf__.py` sync rewrites only its
+  `version = "..."` line: `title`, `name`, `homepage` and `shell_command` are kept by hand and go
+  stale after a rename or a new description, so pin them to `pyproject.toml` with a test (`title`
+  equals `[project].description`, `shell_command` is a `[project.scripts]` name, `homepage`
+  equals `[project.urls].Homepage`).
   In a release, and in a sweep over several repos, also gate BEFORE the bump: run `make test`,
   commit only bmk's churn (`uv.lock`, the `pyproject.toml` floors and cooldown pins, the
   Makefile), and gate again until the tree stays clean. A third-party release can cross the
@@ -239,6 +271,15 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
   than reading once, treat the release as served only once both list it, and treat it as an upload
   problem only when both still lack it after several minutes. Never delete or re-cut the version on
   this evidence: a deleted filename is burned for good (next point).
+- **On a repository using the public CI template, `make release` succeeding does not mean PyPI
+  has the version.** The tag starts its release workflow, which publishes only through a PyPI
+  Trusted Publisher (OIDC). Its publish job stops before any upload when the repository or its
+  `pypi` environment still has a `PYPI_API_TOKEN` secret (`PyPI API token present`), and when PyPI
+  accepts no Trusted Publisher for the run (`No PyPI Trusted Publisher`, naming the values to
+  enter). Nothing was uploaded, so the version is not burned: the repository owner deletes the
+  secret in both places and adds the Trusted Publisher on PyPI (owner, repository, workflow
+  `default_release_public.yml`, environment `pypi`); then `gh run rerun <run-id> --failed`, and
+  poll both PyPI endpoints (previous point).
 - **A publish that fails with this `400` has burned that version for good:**
   `400 This filename was previously used by a file that has since been deleted.` (followed by
   `Use a different version.`). PyPI never frees a filename once any upload of it existed, even

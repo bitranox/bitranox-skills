@@ -503,6 +503,43 @@ def test_the_pre_push_hook_runs_the_gate_off_the_project_on_the_plugin_floor(tmp
     assert argv[-2:] == [str(repo / "plugins/bitranox/hooks/repo-gate.py"), "--pre-push"], argv
 
 
+_ZERO = "0" * 40
+_SHA = "1" * 40
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a bash hook; bare `bash` on Windows is the WSL stub")
+@pytest.mark.parametrize("lines,runs", [
+    ("(delete) %s refs/heads/old %s\n" % (_ZERO, _SHA), False),
+    ("(delete) %s refs/heads/a %s\n(delete) %s refs/heads/b %s\n" % (_ZERO, _SHA, _ZERO, _SHA),
+     False),
+    ("(delete) %s refs/heads/a %s\nrefs/heads/m %s refs/heads/m %s\n" % (_ZERO, _SHA, _SHA, _ZERO),
+     True),
+    ("refs/heads/m %s refs/heads/m %s\n" % (_SHA, _ZERO), True),
+    ("", True),
+], ids=["one-delete", "two-deletes", "delete-and-update", "update", "no-lines"])
+def test_the_pre_push_hook_skips_only_a_delete_only_push(tmp_path, lines, runs):
+    """A push that only deletes remote refs ships no tree; any other push, or none, is gated."""
+    root = Path(RG.__file__).resolve().parents[3]
+    repo = tmp_path / "repo"
+    (repo / "plugins/bitranox/hooks").mkdir(parents=True)
+    shutil.copy(root / "githooks" / "pre-push", repo / "pre-push")
+    ran = tmp_path / "ran.txt"
+    (repo / "plugins/bitranox/hooks/repo-gate.py").write_text(
+        f"import sys\nif '--pre-push' in sys.argv:\n    open({str(ran)!r}, 'w').write('x')\n",
+        encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("git", "python3"):
+        os.symlink(shutil.which(tool), bin_dir / tool)
+    proc = subprocess.run([shutil.which("bash"), str(repo / "pre-push"), "origin", "url"],
+                          cwd=repo, env={**os.environ, "PATH": str(bin_dir)}, input=lines,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    assert proc.returncode == 0, proc.stderr
+    assert ran.exists() is runs
+    assert ("delete-only push" in proc.stderr) is not runs
+
+
 def test_main_malformed_stdin_passes(tmp_path, monkeypatch):
     make_repo(tmp_path)
     _in_repo(monkeypatch, tmp_path)
@@ -6051,6 +6088,27 @@ def test_a_replayable_or_harmless_prelude_is_not_refused(tmp_path, cmd):
     assert RG.chained_commit_refusal(cmd, "Bash", str(tmp_path)) is None
 
 
+@pytest.mark.parametrize("cmd", [
+    "git -C /x push -q origin HEAD:master && git -C /x merge -q --ff-only origin/master",
+    "git push && git stash && git rm -q f.txt",
+    "git push origin master; git add -p",
+])
+def test_a_command_without_a_commit_gets_no_prelude_refusal(tmp_path, cmd):
+    # An index-changing verb is a prelude only to a commit that follows it: a push followed by a
+    # fast-forward merge was refused as running "before its `git commit`".
+    _unbumped_edit_on_disk(tmp_path)
+    assert RG.chained_commit_refusal(cmd, "Bash", str(tmp_path)) is None
+
+
+def test_a_heredoc_before_the_commit_still_leaves_its_prelude_judged(tmp_path):
+    # The commit count must read the command, not its heredoc-stripped text: stripping twice reads
+    # the bare `<<'EOF'` opener as an unterminated heredoc and drops the commit after it.
+    _unbumped_edit_on_disk(tmp_path)
+    cmd = "cat > m <<'EOF'\nsubject\nEOF\ngit stash && git commit -F m"
+    message = RG.chained_commit_refusal(cmd, "Bash", str(tmp_path))
+    assert message is not None and "in its own call first" in message
+
+
 def test_the_hook_refuses_an_unreplayable_prelude_and_names_the_route(tmp_path, monkeypatch, capsys):
     target = _init_git(make_repo(tmp_path / "bitranox-skills"))
     _hook_event(monkeypatch, target, "git rm -q x.txt && git commit -m x")
@@ -6380,3 +6438,54 @@ def test_the_real_environment_sees_a_new_commit_in_a_mirror_twin(tmp_path):
     assert twins() == first                       # uncommitted: not what a push compares
     _g(twin, "commit", "-qam", "next")
     assert twins() != first
+
+
+# --- the --mirrors AUDIT reads the tool repo's linked worktrees too ------------------------------
+#
+# Measured 2026-11-27: one change made in fresh worktrees on both sides read DRIFT for every pair,
+# because the audit read only the tool repo's main checkout; each pair had to be diffed by hand.
+
+
+def test_audit_mirrors_finds_the_twin_edit_in_a_tool_worktree(tmp_path, capsys):
+    public, root, tool = _published_pair(tmp_path)
+    twt = _tool_worktree(tool, public / "libs" / "thing-wt-audit", branch="audit")
+    _drift(twt / TW_SKILL, TWIN_BODY)                       # uncommitted in the tool worktree
+    _drift(root / MP_SKILL, MIRROR_BODY)
+
+    assert RG.audit_mirrors(root, mirrors=THING) == 0
+    out = capsys.readouterr().out
+    assert "in sync coding-python-thing" in out and str(twt) in out
+
+
+def test_audit_mirrors_names_the_closest_tool_checkout_when_none_matches(tmp_path, capsys):
+    # Control: the worktree holds a near but different edit, so the pair is still drift, and the
+    # audit names the checkout its first lines were diffed against.
+    public, root, tool = _published_pair(tmp_path)
+    twt = _tool_worktree(tool, public / "libs" / "thing-wt-audit", branch="audit")
+    _drift(twt / TW_SKILL, TWIN_BODY)
+    _drift(root / MP_SKILL, MIRROR_BODY.replace("Use when doing the thing.", "Use for the thing."))
+
+    assert RG.audit_mirrors(root, mirrors=THING) == 1
+    out = capsys.readouterr().out
+    assert "DRIFT   coding-python-thing" in out and "closest checkout: %s" % twt in out
+
+
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_help_prints_the_modes_before_reading_stdin(flag):
+    # Measured: `--help` fell through to hook mode, which waited on stdin past a 120 s timeout.
+    # stdin stays open and unwritten here, so a gate that read it would never print the modes.
+    gate = Path(RG.__file__)
+    proc = subprocess.Popen([sys.executable, str(gate), flag], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            encoding="utf-8")
+    try:
+        rc = proc.wait(timeout=10)                # the usage text fits the pipe buffer
+    except subprocess.TimeoutExpired:
+        rc = None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        out, _err = proc.communicate()
+    assert rc == 0, "the gate waited on stdin instead of printing its modes"
+    for mode in ("--ci", "--pre-push", "--mirrors", "--mirror-of", "--pytest-only"):
+        assert mode in out

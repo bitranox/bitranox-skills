@@ -92,8 +92,21 @@ class ContribQueued:
         return {"queued": False, "reason": self.reason}
 
 
+def _repo(inp, cwd):
+    # The work of a session often lands in a repo other than its cwd; without this every backlog
+    # call answered for the cwd's repo and an item for the work repo was a hand edit there. A
+    # relative path is read against the session cwd, never the bridge's own working directory.
+    value = inp.get("repo")
+    if value is None:
+        return cwd
+    if not isinstance(value, str) or not value.strip():
+        raise BadInput("repo must be a non-empty string (a directory inside the repository), or "
+                       "absent for the session cwd")
+    return Path(cwd) / Path(value).expanduser()
+
+
 def _backlog_list(inp, caller):
-    path = ow.backlog_path(caller.cwd)
+    path = ow.backlog_path(_repo(inp, caller.cwd))
     state = inp.get("state", "open")
     data = {"path": str(path), "items": [it.to_data() for it in ow.list_items(path, state=state)]}
     if not path.is_file():
@@ -155,13 +168,14 @@ def _approval_advice(inp, caller):
 
 def _backlog_add(inp, caller):
     advice = _approval_advice(inp, caller)
-    path = ow.backlog_path(caller.cwd)
+    where = _repo(inp, caller.cwd)
+    path = ow.backlog_path(where)
     created = not path.is_file()
     if created:
         _refuse_a_second_backlog(path, inp)
     data = _where(ow.add_item(path, inp.get("rank"), inp.get("origin"), inp.get("what"),
                               inp.get("size"), inp.get("open"), inp.get("next"),
-                              raised=inp.get("raised")).to_data(), path, caller.cwd)
+                              raised=inp.get("raised")).to_data(), path, where)
     if created:
         data["created"] = True
     if advice:
@@ -170,8 +184,9 @@ def _backlog_add(inp, caller):
 
 
 def _backlog_close(inp, caller):
-    path = ow.backlog_path(caller.cwd)
-    return _where(ow.close_item(path, inp.get("rank"), inp.get("reason")).to_data(), path, caller.cwd)
+    where = _repo(inp, caller.cwd)
+    path = ow.backlog_path(where)
+    return _where(ow.close_item(path, inp.get("rank"), inp.get("reason")).to_data(), path, where)
 
 
 def _optional_text(inp, name):

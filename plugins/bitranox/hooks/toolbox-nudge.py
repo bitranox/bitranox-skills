@@ -410,6 +410,20 @@ _ANY_TOOL_RULES = [
      "sweeping the fact store for status claims that shipped and were never updated"),
     (re.compile(r"\.claude-memory/facts/[^\n]*\.md"), "factedit",
      "editing a memory fact by hand - which level owns the slug, and is the hook under the cap"),
+    # `wintask` (LOCAL): a one-shot SYSTEM scheduled task registered and started by hand, the
+    # launcher shape wintask generates (triggerless task, start, unregister, marker-log verdict).
+    # A SYSTEM principal and a Start-ScheduledTask are both required, so a script that lists or
+    # reads tasks is not claimed; a task with a trigger is a scheduled or recurring job, not a
+    # one-shot run, and a text naming wintask is the answer. Replayed over the transcript corpus:
+    # 8 of 46 Bash, Write and Edit texts naming ScheduledTask, each a hand-written one-shot
+    # SYSTEM launcher; without the trigger exclusion 2 installs of a recurring task fired too.
+    (re.compile(r"(?s)\A(?!.*\bwintask\b)(?!.*(?i:New-ScheduledTaskTrigger))"
+                r"(?=.*(?i:New-ScheduledTaskPrincipal)[^\n]*(?:S-1-5-18|(?i:SYSTEM)))"
+                r"(?=.*(?i:Start-ScheduledTask))"),
+     "wintask",
+     "launching a .ps1 on a Windows host as a one-shot SYSTEM scheduled task by hand - it copies "
+     "the script, registers a triggerless task, unregisters it once started and waits on a "
+     "marker log for the verdict"),
     # The second half catches a rejoin-to-width loop written from scratch (no textwrap, no
     # fold): a re-wrap/reflow word, a width set to a column count, and a `len(...) > WIDTH`
     # test, all in one text. Any one alone is too common - prose saying a paragraph was
