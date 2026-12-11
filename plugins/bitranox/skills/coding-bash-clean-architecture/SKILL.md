@@ -13,7 +13,7 @@ holds how to do it in Bash.
 
 Framework-agnostic, structured Bash architecture optimized for **change**, **testability**, and **clear boundaries**. Inner layers never call outer layer functions directly. Domain stays pure (no I/O, no external commands).
 
-**Target:** Bash >=4.3 | `set -euo pipefail` | Pure domain | Tool-agnostic core | No global mutable state in domain
+**Target:** Bash >=4.3 | `set -Eeuo pipefail` | Pure domain | Tool-agnostic core | No global mutable state in domain
 
 ## When to Use
 
@@ -213,6 +213,39 @@ adapter__check_port_open() {
 | 126  | Permission denied                      |
 | 127  | Command not found (dependency missing) |
 
+## House rules for scripts
+
+These hold in every script, layered or single-file:
+
+- **Header:** `#!/usr/bin/env bash`, then `# shellcheck shell=bash`, then `set -Eeuo pipefail`
+  (the `-E` makes an `ERR` trap fire inside functions) and `IFS=$'\n\t'`.
+- **Error context:** one `ERR` trap in the composition root reports where it failed:
+  `trap 'on_err "$LINENO" "$?" "$BASH_COMMAND"' ERR`, with `on_err` printing the three to stderr.
+- **Never silence a failure with `|| true`.** Handle an expected failure where it is expected:
+  `if ! cmd; then ...; fi`, or `cmd || rc=$?` followed by a test of `rc`.
+- **Dependencies are checked first:** a `require_cmd` adapter runs `command -v` for each external
+  tool at start and exits 127 naming the missing tool.
+- **GNU and BSD tools differ** (`sed -i`, `date`, `stat`, `xargs`, `mktemp`, `readlink -f`): a
+  script that may run on macOS wraps each in an adapter that detects the variant, and resolves
+  paths with a portable `realpath` fallback.
+- **File lists are NUL-safe:** `find ... -print0 | while IFS= read -r -d '' path; do ...; done`;
+  never parse `ls` and never loop `for f in $(find ...)`.
+- **Destructive operations are guarded:** refuse an empty path or `/`, require an explicit
+  confirmation flag, and offer `--dry-run` that prints what would change.
+- **Secrets and privileged runs:** `umask 077` before writing a secret; a privileged script sets
+  `PATH` itself and calls tools by absolute path.
+- **Output:** data to stdout, logs to stderr; colour only when stderr is a terminal and
+  `NO_COLOR` is unset; `printf`, not `echo`, for anything with variables or escapes.
+- **Errors say what failed and what to do next.**
+- **Idempotent:** a second run with the same input changes nothing more; two concurrent runs
+  serialise with `flock`.
+- **No coupling to the caller's directory:** resolve paths from the script's own location or from
+  arguments, never from `$PWD` or a `cd` the caller made.
+- **Tests are deterministic:** run them under `LC_ALL=C TZ=UTC`, with bats or a `--selftest`
+  entry point.
+
+Size targets and the gates: **bitranox:coding-refactoring**.
+
 ## Naming Conventions
 
 | Layer                   | Prefix              | Example                                              |
@@ -299,7 +332,7 @@ test_load_settings() {
 - [ ] Dependencies point inward only (domain calls nothing external)
 - [ ] Domain pure: stdout only for return values, stderr only for an `error: ...` line before `return 1`; no other I/O, no external commands, no env mutation
 - [ ] Use cases receive port function names as parameters (DIP)
-- [ ] `set -euo pipefail` at script top
+- [ ] `set -Eeuo pipefail` at script top
 - [ ] Structured exit codes (not random numbers)
 - [ ] Boundary validation (arguments checked at adapter/composition boundary)
 - [ ] No global mutable state in domain/application (use namerefs or stdout)
@@ -324,7 +357,7 @@ test_load_settings() {
 4. Document port contracts for each adapter function signature
 5. Make use cases receive adapter function names as parameters
 6. Create `main()` as composition root: parse args, wire adapters, call use cases
-7. Add `set -euo pipefail` and structured exit codes
+7. Add `set -Eeuo pipefail` and structured exit codes
 8. Write domain unit tests (pure function tests, no mocking)
 9. Write stub adapter tests for use cases
 10. Register `trap` cleanup once in the composition root
@@ -346,18 +379,18 @@ yourself into. These thoughts mean STOP - you are rationalizing:
 
 ## Common Mistakes
 
-| Mistake                                          | Fix                                                                       |
-|--------------------------------------------------|---------------------------------------------------------------------------|
-| Calling `curl`/`grep`/`find` in domain functions | Domain is pure; wrap I/O commands in adapter functions                    |
-| Using global variables for data flow             | Use stdout + capture, or namerefs (`declare -n`)                          |
-| Logging to stdout                                | Stdout is for data; log to stderr (`>&2`)                                 |
-| Hardcoding file paths in use cases               | Pass paths as parameters; set defaults in composition root                |
-| Mixing argument parsing with business logic      | Parse in adapter/composition; pass validated values to use cases          |
-| No `set -euo pipefail`                           | Always set at script top; handle expected failures with `\| true` or `if` |
-| Random exit codes                                | Use structured exit code table; map in composition root                   |
-| `trap` cleanup in random functions               | Single `trap` in composition root; adapters provide cleanup functions     |
-| Sourcing everything at top level                 | Source only what each layer needs; domain sources nothing                 |
-| `eval` for dynamic dispatch                      | Use `"$fn_name" args` (indirect call)  -  safe, no eval needed            |
+| Mistake                                          | Fix                                                                                                   |
+|--------------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| Calling `curl`/`grep`/`find` in domain functions | Domain is pure; wrap I/O commands in adapter functions                                                |
+| Using global variables for data flow             | Use stdout + capture, or namerefs (`declare -n`)                                                      |
+| Logging to stdout                                | Stdout is for data; log to stderr (`>&2`)                                                             |
+| Hardcoding file paths in use cases               | Pass paths as parameters; set defaults in composition root                                            |
+| Mixing argument parsing with business logic      | Parse in adapter/composition; pass validated values to use cases                                      |
+| No `set -Eeuo pipefail`                          | Always set at script top; handle an expected failure with `if` or `cmd \|\| rc=$?`, never `\|\| true` |
+| Random exit codes                                | Use structured exit code table; map in composition root                                               |
+| `trap` cleanup in random functions               | Single `trap` in composition root; adapters provide cleanup functions                                 |
+| Sourcing everything at top level                 | Source only what each layer needs; domain sources nothing                                             |
+| `eval` for dynamic dispatch                      | Use `"$fn_name" args` (indirect call)  -  safe, no eval needed                                        |
 
 ## Reference Files
 
