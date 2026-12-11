@@ -20,10 +20,28 @@ that names the step (config, ssh, share mapping, sync or timeout).
 - `make push` runs it too, as part of its gate. `make test-windows` runs it alone, no Linux stage
   first, ignoring `[tool.ci].os` and the skip; `make test-windows FRESH=1` rebuilds the Windows
   venv first.
-- Runs never wait for each other, so two repos, two worktrees, or the same checkout twice can all
+- Runs never wait for each other, so two repos, two checkouts, or the same checkout twice can all
   test on Windows at once: each checkout path has its own venv, and a second run of the same
   checkout takes the next free one (`<venv>.1`, `.2`) and says so; a run alone reuses the warm
   first one.
+- **A linked worktree made with plain `git worktree add` breaks git on the Windows host.** Its
+  `.git` is a one-line file, `gitdir: <absolute path>` (`cat .git` in the worktree shows it),
+  naming a path on THIS machine that does not exist on Windows. Every git command a test runs
+  inside that checkout, even `git config --global --list`, exits 128 with
+  `fatal: gitfile does not point to a valid repository: //<server>/<share>/.../.git`. The stage
+  reports it as `Windows tests FAILED on <host> (pytest exit 1)`, not as
+  `Windows gate could not run`, so it reads like a defect in your change, while the same commit
+  passes from the main checkout. Gate from the main checkout, whose `.git` is a directory: commit
+  in the worktree, then in a clean main checkout on the default branch run
+  `git merge --ff-only <worktree branch>` and `make test` there. A worktree made with
+  `git worktree add --relative-paths` (git 2.48 or newer on both machines, `git --version` on
+  each) works on Windows too, but it writes `extensions.relativeWorktrees` and
+  `core.repositoryformatversion=1` into the repo's shared config, which every tool and session
+  using the repo must then support, so ask the repo's owner first; and
+  `git worktree repair --relative-paths` with no arguments rewrites every worktree of the repo,
+  other sessions' included. To undo, remove the relative worktree, then run
+  `git config --unset extensions.relativeWorktrees` and, when no other extension is set,
+  `git config core.repositoryformatversion 0`.
 - Keys: `host`, `user` (the ssh login, also used for the share), `ssh_key`, `share_unc` (the
   share as Windows names it) and `local_share_root` (the directory on this machine that share
   exposes), `password_file` (a path to the share password, never the password; it goes over

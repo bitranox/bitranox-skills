@@ -29,6 +29,10 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.7.2]
+
+- `devops-bmk`: a linked worktree made with plain `git worktree add` breaks git on the bmk Windows host (`gitfile does not point to a valid repository`, reported as failed tests); gate from the main checkout, or use `--relative-paths` after asking the repo owner.
+
 ## [12.7.1]
 
 ### Fixed
