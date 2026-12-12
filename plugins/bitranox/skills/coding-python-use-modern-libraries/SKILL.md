@@ -97,12 +97,15 @@ swap it out.
 
 ## Notes
 
-- **JSON through pydantic-core** (the table's JSON row). Declare `"pydantic>=2.14.4"` in
-  `[project].dependencies`, not `pydantic-core`: pydantic pins its pydantic-core exactly (2.14.4
-  pins pydantic-core 2.50.5, the release measured here on CPython 3.10, 3.14 and free-threaded
-  3.14t; its PyPI wheel list has cp314t and cp315t), and a separate pydantic-core floor (raised
-  by a dependency updater to the newest release) can outrun that pin and make the project
-  unresolvable. It is a drop-in for orjson only with these settings:
+- **JSON through pydantic-core** (the table's JSON row). Declare both `"pydantic>=2.14.4"` and
+  a bare `"pydantic-core"` with no version in `[project].dependencies`. The code imports
+  `pydantic_core`, so it names that distribution, and a check that every imported module comes
+  from a declared dependency refuses the project without it. It takes no version because
+  pydantic pins its pydantic-core exactly (2.14.4 pins pydantic-core 2.50.5, the release measured
+  here on CPython 3.10, 3.14 and free-threaded 3.14t; its PyPI wheel list has cp314t and cp315t):
+  a pydantic-core floor raised by a dependency updater to the newest release can outrun that pin
+  and make the project unresolvable, while bmk leaves a requirement with no version as written.
+  It is a drop-in for orjson only with these settings:
 
   ```python
   import math

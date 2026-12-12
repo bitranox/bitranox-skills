@@ -29,6 +29,13 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.9.1]
+
+### Fixed
+
+- coding-python-use-modern-libraries: the JSON note now says to declare a bare `"pydantic-core"` (no version) beside `"pydantic>=2.14.4"` when code imports `pydantic_core`: a check that every runtime import comes from a declared dependency refuses pydantic alone, and a requirement with no version cannot outrun pydantic's exact pin.
+- coding-python-logging: the install block drops the `lib_log_rich[orjson]` extra; lib_log_rich encodes JSON with pydantic-core on every build, free-threaded included, and has no JSON extra.
+
 ## [12.9.0]
 
 ### Changed
