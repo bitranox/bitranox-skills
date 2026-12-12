@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.9.2]
+
+### Changed
+
+- coding-python-layered-config: lib_layered_config reads and writes JSON with pydantic-core on
+  every build, free-threaded included, so the install section drops the `orjson` extra; `rtoml`
+  stays the one parser extra, for TOML on a GIL 3.14+.
+
 ## [12.9.1]
 
 ### Fixed
