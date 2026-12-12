@@ -29,6 +29,12 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.9.0]
+
+### Changed
+
+- coding-python-use-modern-libraries: JSON is now parsed and written with `pydantic_core.from_json` / `to_json` through a dependency on `pydantic`, which ships free-threaded (3.14t, 3.15t) wheels; `orjson` moves to Avoid (no free-threaded build, four unpatched advisories). A new note gives the dependency line, a strict parse adapter that also refuses a number overflowing to infinity, a sorted UTF-8 writer and the measured differences from orjson; the large-array recipe parses each element with that adapter.
+
 ## [12.8.0]
 
 ### Added
