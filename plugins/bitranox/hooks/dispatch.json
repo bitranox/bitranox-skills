@@ -70,6 +70,7 @@
     {"script": "config-edit-guard.py", "when": "Edit|Write|MultiEdit|NotebookEdit"},
     {"script": "unchained-gate-in-doc.py", "when": "Edit|Write|MultiEdit|NotebookEdit"},
     {"script": "stamp-clock-nudge.py", "when": "Edit|Write|MultiEdit|NotebookEdit"},
+    {"script": "open-work-line-guard.py", "when": "Edit|Write|MultiEdit"},
     {"script": "decision-claim-guard.py", "when": "Edit|Write|MultiEdit|NotebookEdit"},
     {"script": "jig-repetition-nudge.py", "when": "Write|Bash|PowerShell"},
     {"script": "recovery-retry-gate.py", "when": "Bash|PowerShell|Write|Edit|NotebookEdit"},
