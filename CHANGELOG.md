@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.9.3]
+
+### Changed
+
+- ai-llm-jev-judge: the five `uvx --from` lines name `btx-skill-jev-judge>=0.3.11`, the release
+  that reads `--set` values with pydantic-core instead of orjson; `JEV_JUDGE_FLOOR` in
+  meta-self-improve's `jev_shadow.py` follows.
+
 ## [12.9.2]
 
 ### Changed
