@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.14"
-# dependencies = ["orjson"]
+# dependencies = ["pydantic-core"]
 # ///
 """How much of real working time goes to the INSTRUMENTATION - memory upkeep, handovers, and
 detours into the tooling itself - and what started each stretch of it?
@@ -63,10 +63,19 @@ from _cli_envelope import EXIT_ERROR, EXIT_NO, EXIT_YES, EnvelopeArgumentParser,
 from corpus_prompts import iter_transcript_lines
 
 try:                                                     # pragma: no cover - speed, not behaviour
-    import orjson
+    import pydantic_core
 
     def _loads(raw: str) -> Any:
-        return orjson.loads(raw)
+        """pydantic-core reads; a str holding a lone surrogate, which it refuses as a TypeError,
+        and a value nested past its ~200 levels are read by the stdlib instead."""
+        try:
+            return pydantic_core.from_json(raw, allow_inf_nan=False)
+        except TypeError:
+            return json.loads(raw)
+        except ValueError as exc:
+            if not str(exc).startswith("recursion limit exceeded"):
+                raise
+            return json.loads(raw)
 except ImportError:                                      # a bare interpreter provisions no deps
     def _loads(raw: str) -> Any:
         return json.loads(raw)

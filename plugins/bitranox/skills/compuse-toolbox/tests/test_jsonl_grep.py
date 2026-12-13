@@ -366,18 +366,18 @@ def test_an_invalid_pattern_is_a_usage_error(tmp_path, capsys, extra):
 
 # --- both JSON backends read and print the same records ----------------------------------------
 
-# Runs the script with orjson unimportable, so the stdlib fallback is the reader - the arm CI takes,
-# since CI does not install orjson. Blocking the import is the one seam: the script picks its
+# Runs the script with pydantic-core unimportable, so the stdlib fallback is the reader - the arm a
+# bare interpreter takes. Blocking the import is the one seam: the script picks its
 # backend at import time. The script's own directory goes first on sys.path, as `uv run` and
 # `python3 script.py` put it, so its sibling `_cli_envelope` imports the same way.
-_STDLIB_SHIM = ("import os, runpy, sys; sys.modules['orjson'] = None; script = sys.argv[1]; "
+_STDLIB_SHIM = ("import os, runpy, sys; sys.modules['pydantic_core'] = None; script = sys.argv[1]; "
                 "sys.path.insert(0, os.path.dirname(os.path.abspath(script))); "
                 "sys.argv = sys.argv[1:]; runpy.run_path(script, run_name='__main__')")
 
 
 def _run_backend(backend, args, stdin=b"", preexec_fn=None):
-    if backend == "orjson":
-        pytest.importorskip("orjson", reason="the orjson arm needs orjson installed")
+    if backend == "pydantic_core":
+        pytest.importorskip("pydantic_core", reason="the pydantic_core arm needs pydantic-core installed")
         cmd = [sys.executable, str(SCRIPT), *args]
     else:
         cmd = [sys.executable, "-c", _STDLIB_SHIM, str(SCRIPT), *args]
@@ -423,9 +423,9 @@ def test_a_bounded_child_stack_makes_the_stdlib_decoder_raise_recursionerror(tmp
     assert out.stdout.strip() == "RecursionError", (out.stdout, out.stderr)
 
 
-@pytest.mark.parametrize("backend", ["stdlib", "orjson"])
+@pytest.mark.parametrize("backend", ["stdlib", "pydantic_core"])
 def test_a_non_standard_constant_is_unparseable_and_its_string_prints_bare(tmp_path, backend):
-    # NaN and Infinity are not JSON. orjson refuses them; the stdlib accepted them, so the same
+    # NaN and Infinity are not JSON. pydantic-core refuses them; the stdlib accepted them, so the same
     # line parsed or not depending on what was installed, and the string "NaN" printed quoted on
     # one backend and bare on the other.
     p = tmp_path / "c.jsonl"
@@ -437,7 +437,7 @@ def test_a_non_standard_constant_is_unparseable_and_its_string_prints_bare(tmp_p
     assert b"2 unparseable line(s)" in proc.stderr
 
 
-@pytest.mark.parametrize("backend", ["stdlib", "orjson"])
+@pytest.mark.parametrize("backend", ["stdlib", "pydantic_core"])
 def test_absurdly_deep_nesting_is_an_unparseable_line_not_a_traceback(tmp_path, backend):
     p = tmp_path / "deep.jsonl"
     p.write_text(_DEEP_LINE + '\n{"x":"ok"}\n', encoding="utf-8")
@@ -449,14 +449,14 @@ def test_absurdly_deep_nesting_is_an_unparseable_line_not_a_traceback(tmp_path, 
         assert b"1 unparseable line(s)" in proc.stderr
 
 
-@pytest.mark.parametrize("backend", ["stdlib", "orjson"])
+@pytest.mark.parametrize("backend", ["stdlib", "pydantic_core"])
 @pytest.mark.parametrize(("depth", "readable"), [(500, True), (1024, False)])
-def test_nesting_past_orjsons_limit_is_unparseable_on_both_backends(tmp_path, backend, depth, readable):
-    """orjson refuses past 1024 levels, counting the record's own object: 1024 lists inside
+def test_nesting_past_1024_levels_is_unparseable_on_both_backends(tmp_path, backend, depth, readable):
+    """Past 1024 levels is refused, counting the record's own object: 1024 lists inside
     `{"x": ...}` do not parse. The stdlib must refuse them too on every interpreter - CPython 3.14
     reads 100,000 levels and then dies serialising them. The readable control sits at a depth
     every interpreter reads: before 3.12 the stdlib decoder stops near the recursion limit of
-    1000, so the exact boundary is orjson's alone."""
+    1000. 500 levels is past pydantic-core's own ~200, so that arm reads it through the stdlib."""
     p = tmp_path / "depth.jsonl"
     p.write_text('{"x":' + "[" * depth + "]" * depth + '}\n{"x":"ok"}\n', encoding="utf-8")
     proc = _run_backend(backend, [str(p), "--field", "x", "--count"])

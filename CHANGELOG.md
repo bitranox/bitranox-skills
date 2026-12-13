@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.9.5]
+
+### Changed
+
+- compuse-toolbox: `jsonl_grep.py`, `transcript_tail.py`, `guard_replay.py`, `corpus_prompts.py`
+  and `instrument_share.py` read and write JSON with pydantic-core instead of orjson when it is
+  installed (their PEP 723 dependency), and with the stdlib otherwise. pydantic-core stops at about
+  200 levels and refuses a string holding a lone surrogate, so such a value is read and written by
+  the stdlib; `jsonl_grep.py` keeps reading up to 1024 levels on both backends.
+
 ## [12.9.4]
 
 ### Changed

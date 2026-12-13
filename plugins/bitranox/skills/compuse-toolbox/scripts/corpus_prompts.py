@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.14"
-# dependencies = ["orjson"]
+# dependencies = ["pydantic-core"]
 # ///
 """Replay every PROMPT a person actually typed, from the Claude Code transcript corpus, through a
 predicate - and diff two predicates by the prompts they fire on, not by how many.
@@ -76,10 +76,19 @@ DEFAULT_FUNC = "notice"
 _BOM = b"\xef\xbb\xbf"
 
 try:                                                     # pragma: no cover - speed, not behaviour
-    import orjson
+    import pydantic_core
 
     def _loads(raw):
-        return orjson.loads(raw)
+        """pydantic-core reads; a str holding a lone surrogate, which it refuses as a TypeError,
+        and a value nested past its ~200 levels are read by the stdlib instead."""
+        try:
+            return pydantic_core.from_json(raw, allow_inf_nan=False)
+        except TypeError:
+            return json.loads(raw)
+        except ValueError as exc:
+            if not str(exc).startswith("recursion limit exceeded"):
+                raise
+            return json.loads(raw)
 except ImportError:                                      # a hook env provisions no PEP 723 deps
     def _loads(raw):
         return json.loads(raw)

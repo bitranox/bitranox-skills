@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.14"
-# dependencies = ["orjson"]
+# dependencies = ["pydantic-core"]
 # ///
 """Read a Claude Code JSONL transcript: the last user/assistant text, or the WHOLE thing.
 
@@ -43,13 +43,27 @@ from pathlib import Path
 from _cli_envelope import EXIT_ERROR, EXIT_NO, EXIT_YES, EnvelopeArgumentParser, emit, guarded
 
 try:                                                     # fast path when available (uv run installs it)
-    import orjson
+    import pydantic_core
 
     def _loads(raw):
-        return orjson.loads(raw)
+        """pydantic-core reads; a str holding a lone surrogate, which it refuses as a TypeError,
+        and a value nested past its ~200 levels are read by the stdlib instead."""
+        try:
+            return pydantic_core.from_json(raw, allow_inf_nan=False)
+        except TypeError:
+            return json.loads(raw)
+        except ValueError as exc:
+            if not str(exc).startswith("recursion limit exceeded"):
+                raise
+            return json.loads(raw)
 
     def _dumps(obj):
-        return orjson.dumps(obj).decode()
+        """pydantic-core writes; a value it cannot (a lone surrogate, nesting past its writer's
+        limit) is written by the stdlib."""
+        try:
+            return pydantic_core.to_json(obj).decode()
+        except ValueError:
+            return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 except ModuleNotFoundError:                              # stdlib fallback so the script runs anywhere
     def _loads(raw):
         return json.loads(raw)
@@ -101,7 +115,7 @@ def iter_records(path, *, skip_sidechain: bool = True, skip_meta: bool = True, m
         for lineno, raw in enumerate(handle, start=1):
             raw = raw.strip()
             if lineno == 1 and raw.startswith(_BOM):
-                raw = raw[len(_BOM):]                    # orjson refuses a BOM outright
+                raw = raw[len(_BOM):]                    # a JSON reader refuses a BOM outright
             if not raw:
                 continue
             try:
