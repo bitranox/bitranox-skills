@@ -37,8 +37,8 @@ rows silently competing for the same job:
 | Task | Use | Avoid |
 |---|---|---|
 | HTTP / REST | `httpx2` (HTTP/2; the new Pydantic-org successor to httpx) or httpx | `requests` |
-| JSON | `orjson` (fast, correct, bytes) | `json` stdlib for hot paths |
-| Large JSON array read one element at a time (memory must not grow with the record count) | stdlib `json.JSONDecoder().raw_decode(buf, i)` only to FIND where each element ends, then `orjson.loads(buf[i:end])` to parse it, reading the file in chunks (recipe in Notes below; orjson has no streaming API, only `loads`/`dumps`; records stay exactly orjson's, apart from nesting depth on Python 3.10 and 3.11); or `ijson.items(f, "item", use_float=True)` when a dependency is fine (without `use_float` numbers come back as `Decimal`) | `orjson.loads` / `json.load` of the whole array (holds every record); a hand-rolled byte or regex scanner that tracks strings, escapes and depth to find each element's end (slow, and a `(?:\\.[^"\\]*)*` string pattern costs memory per escape that tracemalloc cannot see; stepping over the `[`, `,` and `]` between elements is fine) |
+| JSON | `pydantic_core.from_json` / `pydantic_core.to_json`, through a dependency on `pydantic` (Rust, fast, and it ships free-threaded 3.14t/3.15t wheels, so one code path serves every build; adapter in Notes below) | `orjson` (no free-threaded build: installing it on 3.14t fails, and no dependency marker can tell 3.14t from 3.14; unpatched advisories PYSEC-2026-4403..4406), `json` stdlib for hot paths |
+| Large JSON array read one element at a time (memory must not grow with the record count) | stdlib `json.JSONDecoder().raw_decode(buf, i)` only to FIND where each element ends, then `pydantic_core.from_json(buf[i:end], allow_inf_nan=False)` to parse it, reading the file in chunks (recipe in Notes below; pydantic-core has no streaming API, only `from_json`/`to_json`); or `ijson.items(f, "item", use_float=True)` when a dependency is fine (without `use_float` numbers come back as `Decimal`) | `pydantic_core.from_json` / `json.load` of the whole array (holds every record); a hand-rolled byte or regex scanner that tracks strings, escapes and depth to find each element's end (slow, and a `(?:\\.[^"\\]*)*` string pattern costs memory per escape that tracemalloc cannot see; stepping over the `[`, `,` and `]` between elements is fine) |
 | TOML | `rtoml` | `tomllib`, `tomli` |
 | YAML | `ruamel.yaml` (round-trips comments) | `PyYAML` |
 | XML | `lxml` (XPath, schema validation, fast C parser) | `xml.etree`, `minidom`, `xmltodict` |
@@ -97,6 +97,61 @@ swap it out.
 
 ## Notes
 
+- **JSON through pydantic-core** (the table's JSON row). Declare both `"pydantic>=2.14.4"` and
+  a bare `"pydantic-core"` with no version in `[project].dependencies`. The code imports
+  `pydantic_core`, so it names that distribution, and a check that every imported module comes
+  from a declared dependency refuses the project without it. It takes no version because
+  pydantic pins its pydantic-core exactly (2.14.4 pins pydantic-core 2.50.5, the release measured
+  here on CPython 3.10, 3.14 and free-threaded 3.14t; its PyPI wheel list has cp314t and cp315t):
+  a pydantic-core floor raised by a dependency updater to the newest release can outrun that pin
+  and make the project unresolvable, while bmk leaves a requirement with no version as written.
+  It is a drop-in for orjson only with these settings:
+
+  ```python
+  import math
+  from pathlib import Path
+
+  import pydantic_core
+
+
+  def loads_strict(text: str | bytes) -> object:
+      """Parse JSON, refusing NaN, Infinity and a number that overflows to infinity."""
+      value = pydantic_core.from_json(text, allow_inf_nan=False)
+      pending = [value]  # allow_inf_nan=False still reads 1e400 as inf, so refuse that here
+      while pending:
+          item = pending.pop()
+          if isinstance(item, float) and math.isinf(item):
+              raise ValueError("number overflows to infinity")
+          if isinstance(item, dict):
+              pending.extend(item.values())
+          elif isinstance(item, list):
+              pending.extend(item)
+      return value
+
+
+  def _sorted(value: object) -> object:  # to_json has no sort_keys
+      if isinstance(value, dict):
+          return {key: _sorted(value[key]) for key in sorted(value)}
+      if isinstance(value, list):
+          return [_sorted(item) for item in value]
+      return value
+
+
+  def write_json(path: Path, data: object) -> None:
+      body = pydantic_core.to_json(_sorted(data), indent=2, inf_nan_mode="null")
+      path.write_bytes(body + b"\n")  # bytes, UTF-8, non-ASCII kept as is
+  ```
+
+  Every pydantic-core error is a `ValueError` (a parse error, and `PydanticSerializationError`, a
+  `ValueError` subclass, for a type it cannot write or a lone surrogate in a `str`), so catch
+  that, not `orjson.JSONDecodeError`; `_sorted` raises `TypeError` for a dict mixing key types,
+  so sort only string-keyed data. `inf_nan_mode="null"` writes NaN and infinity as `null`, as
+  orjson does; a writer that must refuse them checks the data first. Where it differs from
+  orjson: it writes a UTC datetime with `Z` (Python 3.10's `datetime.fromisoformat` refuses `Z`, so a 3.10
+  reader parses it with pydantic or replaces the `Z` first), a `Decimal` as a string, a set as a
+  list, and a non-string dict key as a string; it reads integers of any size exactly, and refuses
+  nesting deeper than 200 levels, a lone surrogate escape and trailing text.
+
 - **Reading a large JSON array one element at a time without a new dependency** (the table row
   above): open the file in binary mode and read chunks through
   `codecs.getincrementaldecoder("utf-8")()` into a `str` buffer, so a character split across two
@@ -111,26 +166,22 @@ swap it out.
   a limit the reader keeps reading to the end of the file before it refuses: set a maximum element
   size (a setting, counted in characters) and refuse once `len(buf) - i` exceeds it while the
   element is still incomplete. Deep nesting raises `RecursionError`, not `JSONDecodeError`: catch
-  it and refuse with its own message (it is not malformed input). Where it starts depends on the
-  interpreter. From Python 3.12 on, 5000 levels still parse (100000 do not), so up to orjson's own
-  limit the records match: 1024 pass, and orjson refuses 1025 in `orjson.loads`. On 3.10 and 3.11
-  `raw_decode` follows the recursion limit and stops at 997 levels at the default limit of 1000,
-  so an element nested 998-1024 deep is refused there although orjson takes it. That 997 counts
-  from a shallow stack, and every frame above the call takes one level (995 measured through a
-  CLI's reader), so pin the depth you promise through the production call path, in a test that
-  runs on every supported minor. Invalid UTF-8 raises
+  it and refuse with its own message (it is not malformed input). `raw_decode` stops near the
+  recursion limit (997 levels at the default 1000 on Python 3.10 and 3.11, 5000 and more from
+  3.12), well past pydantic-core's own limit of 200, so the depth to promise is 200 on every minor:
+  pydantic-core refuses deeper elements, and its `ValueError` is the refusal. Invalid UTF-8 raises
   `UnicodeDecodeError` from the decoder: map it to the same refusal. Then yield
-  `orjson.loads(buf[i:end])` and advance `i`; drop the consumed prefix only when reading the next
-  chunk (`buf = buf[i:] + new`), never per element, which would copy the buffer once per record. A
-  value `raw_decode` accepts but orjson refuses (`NaN`, `Infinity`, a lone surrogate) raises from
-  `orjson.loads`, as a whole-document orjson parse would. Peak memory is the buffer, bounded by the
-  maximum element size, whatever the record count; prove it with peak RSS at two file sizes, plus
-  one file whose FIRST element is malformed. Holding the whole file as one `str` instead grows with
-  the file. Each element is parsed twice (stdlib, then orjson): that buys orjson's exact records,
-  not speed.
+  `loads_strict(buf[i:end])` (the adapter in the note above) and advance `i`; drop the consumed
+  prefix only when reading the next chunk (`buf = buf[i:] + new`), never per element, which would
+  copy the buffer once per record. A value `raw_decode` accepts but the adapter refuses (`NaN`,
+  `Infinity`, `1e400`, a lone surrogate) raises from it, as a whole-document parse would. Peak
+  memory is the buffer, bounded by the maximum element size, whatever the record count; prove it
+  with peak RSS at two file sizes, plus one file whose FIRST element is malformed. Holding the
+  whole file as one `str` instead grows with the file. Each element is parsed twice (stdlib, then
+  pydantic-core): that buys pydantic-core's exact records, not speed.
 
 - Prefer a library over an external command-line tool: `httpx2` instead of shelling out to
-  `curl`, stdlib/`orjson` instead of `jq`, `re`/stdlib instead of `grep`/`sed`. Libraries are
+  `curl`, stdlib/`pydantic_core` instead of `jq`, `re`/stdlib instead of `grep`/`sed`. Libraries are
   the same on every OS; external commands may be missing or take different flags on Windows.
 - Reach for stdlib when no third-party library is warranted (small glue, no hot path): the
   point is "best tool", not "most dependencies".

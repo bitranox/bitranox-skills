@@ -29,7 +29,7 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
-## [12.8.0]
+## [12.10.0]
 
 ### Added
 
@@ -80,6 +80,95 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   coding-python-data-architecture, files-edit-yml, files-edit-toml, docs-convert-markitdown,
   net-firewall-pfsense, infra-proxmox, compuse-git, compuse-bash, compuse-ssh,
   infra-windows-servicing, infra-chrome-remote-desktop, net-tailscale and web-seo-crawl-indexing.
+
+## [12.9.5]
+
+### Changed
+
+- compuse-toolbox: `jsonl_grep.py`, `transcript_tail.py`, `guard_replay.py`, `corpus_prompts.py`
+  and `instrument_share.py` read and write JSON with pydantic-core instead of orjson when it is
+  installed (their PEP 723 dependency), and with the stdlib otherwise. pydantic-core stops at about
+  200 levels and refuses a string holding a lone surrogate, so such a value is read and written by
+  the stdlib; `jsonl_grep.py` keeps reading up to 1024 levels on both backends.
+
+## [12.9.4]
+
+### Changed
+
+- ai-llm-jev-judge: the five `uvx --from` lines name `btx-skill-jev-judge>=0.3.12`, the release
+  that keeps a `--set` value holding a byte that is not valid UTF-8 as text (0.3.11 raised
+  `TypeError` there) and requires `lib_layered_config>=9.1.1`; `JEV_JUDGE_FLOOR` in
+  meta-self-improve's `jev_shadow.py` follows.
+
+## [12.9.3]
+
+### Changed
+
+- ai-llm-jev-judge: the five `uvx --from` lines name `btx-skill-jev-judge>=0.3.11`, the release
+  that reads `--set` values with pydantic-core instead of orjson; `JEV_JUDGE_FLOOR` in
+  meta-self-improve's `jev_shadow.py` follows.
+
+## [12.9.2]
+
+### Changed
+
+- coding-python-layered-config: lib_layered_config reads and writes JSON with pydantic-core on
+  every build, free-threaded included, so the install section drops the `orjson` extra; `rtoml`
+  stays the one parser extra, for TOML on a GIL 3.14+.
+
+## [12.9.1]
+
+### Fixed
+
+- coding-python-use-modern-libraries: the JSON note now says to declare a bare `"pydantic-core"` (no version) beside `"pydantic>=2.14.4"` when code imports `pydantic_core`: a check that every runtime import comes from a declared dependency refuses pydantic alone, and a requirement with no version cannot outrun pydantic's exact pin.
+- coding-python-logging: the install block drops the `lib_log_rich[orjson]` extra; lib_log_rich encodes JSON with pydantic-core on every build, free-threaded included, and has no JSON extra.
+
+## [12.9.0]
+
+### Changed
+
+- coding-python-use-modern-libraries: JSON is now parsed and written with `pydantic_core.from_json` / `to_json` through a dependency on `pydantic`, which ships free-threaded (3.14t, 3.15t) wheels; `orjson` moves to Avoid (no free-threaded build, four unpatched advisories). A new note gives the dependency line, a strict parse adapter that also refuses a number overflowing to infinity, a sorted UTF-8 writer and the measured differences from orjson; the large-array recipe parses each element with that adapter.
+
+## [12.8.0]
+
+### Added
+
+- `docs-write-architecture`: a new skill for architecture docs and code comments - a lean
+  `docs/systemdesign/module_reference.md` (context, one-line components, one diagram, key
+  decisions), comments that say why, a README quickstart and `.env.example`, and Quickstart
+  notebooks the CI notebook job can judge (`assert _exit_code` after every `!`).
+- `coding-python-clean-architecture`: section "Code inside a module" with the Python house rules
+  for signatures, command-query separation, names, types, imports, `__all__`, exceptions,
+  subprocess calls, Google-style docstrings with doctests, property and golden tests, and not
+  faking the operating system in tests.
+- `coding-clean-architecture`: section "Engineering practices around the layers" - extension points
+  only with two real variants (a port for an outer dependency is still required), stated
+  assumptions, recorded violations, reversible contract and
+  schema changes, risky changes behind a switch, least privilege, cache invalidation, actionable
+  review findings.
+- `coding-bash-clean-architecture`: section "House rules for scripts" - strict mode with an ERR
+  trap, dependency checks, GNU/BSD adapters, NUL-safe file lists, guarded destructive operations,
+  output rules, idempotence, deterministic tests.
+
+### Changed
+
+- `coding-refactoring`: the fallback targets are 20 lines per function and nesting depth 2. Two
+  numbers are gates, because the bitranox templates select their rules: cyclomatic complexity 10
+  (ruff `C90`) and 5 parameters for Python (ruff `PLR0913`).
+- `process-plan-brainstorming`: an item that must still decide the outcome is counted, never
+  dropped.
+- `coding-python-clean-architecture`: the import-linter contract detail moved to the reference
+  page `import-enforcement.md`; SKILL.md keeps the summary and the pointer.
+- `coding-bash-clean-architecture`: strict mode is `set -Eeuo pipefail` throughout SKILL.md.
+
+### Fixed
+
+- `coding-bash-clean-architecture`: the strict-mode row of Common Mistakes no longer suggests
+  `|| true` for an expected failure.
+
+## [12.7.2]
+
+- `devops-bmk`: a linked worktree made with plain `git worktree add` breaks git on the bmk Windows host (`gitfile does not point to a valid repository`, reported as failed tests); gate from the main checkout, or use `--relative-paths` after asking the repo owner.
 
 ## [12.7.1]
 

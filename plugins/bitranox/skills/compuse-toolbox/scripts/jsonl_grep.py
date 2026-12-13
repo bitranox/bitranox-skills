@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.14"
-# dependencies = ["orjson"]
+# dependencies = ["pydantic-core"]
 # ///
 """Filter a JSONL stream (a Claude Code transcript or any JSONL) by top-level type / message.role,
 extract a dotted field, or regex over the raw line - the general form of transcript_tail's parsing.
@@ -33,8 +33,8 @@ Run:
   `uv run scripts/jsonl_grep.py ~/.claude/projects --field message.model --count`
   `... | uv run scripts/jsonl_grep.py --field message.model [--count]`     (stdin)
 
-NaN and Infinity are not JSON: a line holding one is unparseable on either backend (orjson or the
-stdlib fallback), as is a line nested too deep to decode. A named path is read whatever kind of
+NaN and Infinity are not JSON: a line holding one is unparseable on either backend
+(pydantic-core or the stdlib fallback), as is a line nested past 1024 levels. A named path is read whatever kind of
 file it is, so a process substitution (`jsonl_grep <(cmd)`) works.
 
 Exit codes: 0 something matched (a hit printed, a value tallied), 1 everything named was read and
@@ -46,6 +46,7 @@ cannot be opened, even beside others that were read (what was read is still prin
 import argparse
 import fnmatch
 import io
+import json
 import os
 import re
 import sys
@@ -54,62 +55,72 @@ from pathlib import Path
 
 from _cli_envelope import EXIT_ERROR, EXIT_NO, EXIT_YES, guarded
 
+_JSONDecodeError = json.JSONDecodeError
+_MAX_DEPTH = 1024                                        # the deepest record read; 1025 levels are refused
+
+
+def _reject_constant(name):
+    raise _JSONDecodeError(f"{name} is not JSON", name, 0)
+
+
+def _deeper_than(obj, limit: int) -> bool:
+    """Whether `obj` nests containers more than `limit` levels, walked without recursion."""
+    stack = [(obj, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if not isinstance(node, (dict, list)):
+            continue
+        if depth > limit:
+            return True
+        children = node.values() if isinstance(node, dict) else node
+        stack.extend((child, depth + 1) for child in children)
+    return False
+
+
+def _strict_loads(raw):
+    """Read with the stdlib, strictly, so the backend never decides what a line holds: NaN and
+    Infinity are refused, and nesting past 1024 levels is an unparseable line. The depth has to
+    be checked, not left to the stack: CPython 3.14 reads 100,000 levels without a RecursionError
+    and then fails serialising them, while older builds fail reading."""
+    try:
+        value = json.loads(raw, parse_constant=_reject_constant)
+    except RecursionError:
+        raise _JSONDecodeError("nesting too deep", raw[:40], 0) from None
+    opens = raw.count("[" if isinstance(raw, str) else b"[") + raw.count(
+        "{" if isinstance(raw, str) else b"{")
+    if opens > _MAX_DEPTH and _deeper_than(value, _MAX_DEPTH):  # the count skips every ordinary line
+        raise _JSONDecodeError("nesting too deep", raw[:40], 0)
+    return value
+
+
 try:                                                     # fast path when available (uv run installs it)
-    import orjson
+    import pydantic_core
 
     def _loads(raw):
-        return orjson.loads(raw)
-
-    _JSONDecodeError = orjson.JSONDecodeError
+        """pydantic-core reads, refusing NaN and Infinity as the stdlib reader does. It stops at
+        about 200 levels and refuses a str holding a lone surrogate (a TypeError), so those lines
+        go to the stdlib reader, which keeps the 1024-level limit on both backends."""
+        try:
+            return pydantic_core.from_json(raw, allow_inf_nan=False)
+        except TypeError:
+            return _strict_loads(raw)
+        except ValueError as exc:
+            if not str(exc).startswith("recursion limit exceeded"):
+                raise _JSONDecodeError(str(exc), raw[:40], 0) from None
+            return _strict_loads(raw)
 
     def _dumps(obj):
-        """orjson's serialiser stops far shallower than its reader ("Recursion limit reached", a
-        TypeError), so a value it read is written by the stdlib in orjson's compact form."""
+        """pydantic-core's writer stops shallower than the reader takes (and refuses a lone
+        surrogate), so such a value is written by the stdlib in the same compact form."""
         try:
-            return orjson.dumps(obj).decode()
-        except TypeError:
-            import json  # noqa: PLC0415 - only a value nested past orjson's writer needs it
+            return pydantic_core.to_json(obj).decode()
+        except ValueError:
             return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 except ModuleNotFoundError:                              # stdlib fallback so the script runs anywhere
-    import json as _json
-
-    _JSONDecodeError = _json.JSONDecodeError
-
-    def _reject_constant(name):
-        raise _JSONDecodeError(f"{name} is not JSON", name, 0)
-
-    _MAX_DEPTH = 1024                                    # orjson reads 1024 levels and refuses 1025
-
-    def _deeper_than(obj, limit: int) -> bool:
-        """Whether `obj` nests containers more than `limit` levels, walked without recursion."""
-        stack = [(obj, 1)]
-        while stack:
-            node, depth = stack.pop()
-            if not isinstance(node, (dict, list)):
-                continue
-            if depth > limit:
-                return True
-            children = node.values() if isinstance(node, dict) else node
-            stack.extend((child, depth + 1) for child in children)
-        return False
-
-    def _loads(raw):
-        """Read strictly as orjson does, so the backend never decides what a line holds: NaN and
-        Infinity are refused, and nesting past orjson's 1024 levels is an unparseable line. The
-        depth has to be checked, not left to the stack: CPython 3.14 reads 100,000 levels without
-        a RecursionError and then fails serialising them, while older builds fail reading."""
-        try:
-            value = _json.loads(raw, parse_constant=_reject_constant)
-        except RecursionError:
-            raise _JSONDecodeError("nesting too deep", raw[:40], 0) from None
-        opens = raw.count("[" if isinstance(raw, str) else b"[") + raw.count(
-            "{" if isinstance(raw, str) else b"{")
-        if opens > _MAX_DEPTH and _deeper_than(value, _MAX_DEPTH):  # the count skips every ordinary line
-            raise _JSONDecodeError("nesting too deep", raw[:40], 0)
-        return value
+    _loads = _strict_loads
 
     def _dumps(obj):
-        return _json.dumps(obj, ensure_ascii=False)
+        return json.dumps(obj, ensure_ascii=False)
 
 
 _MISS = object()                                         # a line that matched nothing, distinct from a falsy value

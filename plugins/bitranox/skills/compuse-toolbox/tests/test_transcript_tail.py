@@ -225,23 +225,23 @@ def test_cli_refuses_both_modes_at_once(tmp_path, capsys):
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "transcript_tail.py"
 
-# Runs the real script with orjson either blocked (the stdlib fallback) or required. The script's
+# Runs the real script with pydantic-core either blocked (the stdlib fallback) or required. The script's
 # own directory goes first on sys.path, as `uv run` puts it, so its sibling imports resolve.
 _LAUNCH = ("import os, runpy, sys\n"
            "if sys.argv[1] == 'stdlib':\n"
-           "    sys.modules['orjson'] = None\n"
+           "    sys.modules['pydantic_core'] = None\n"
            "else:\n"
-           "    import orjson\n"
+           "    import pydantic_core\n"
            "script = sys.argv[2]\n"
            "sys.path.insert(0, os.path.dirname(os.path.abspath(script)))\n"
            "sys.argv = [script] + sys.argv[3:]\n"
            "runpy.run_path(script, run_name='__main__')\n")
 
 
-@pytest.fixture(params=["stdlib", "orjson"])
+@pytest.fixture(params=["stdlib", "pydantic_core"])
 def backend(request):
-    if request.param == "orjson":
-        pytest.importorskip("orjson")
+    if request.param == "pydantic_core":
+        pytest.importorskip("pydantic_core")
     return request.param
 
 

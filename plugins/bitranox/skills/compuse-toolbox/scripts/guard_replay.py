@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.14"
-# dependencies = ["orjson"]
+# dependencies = ["pydantic-core"]
 # ///
 """Replay every real Bash command in a Claude Code transcript corpus through a guard predicate,
 and report BOTH how often it fires and how often it was RIGHT.
@@ -94,13 +94,27 @@ __all__ = [
 ]
 
 try:                                                     # fast path when available (uv run installs it)
-    import orjson
+    import pydantic_core
 
     def _loads(raw):
-        return orjson.loads(raw)
+        """pydantic-core reads; a str holding a lone surrogate, which it refuses as a TypeError,
+        and a value nested past its ~200 levels are read by the stdlib instead."""
+        try:
+            return pydantic_core.from_json(raw, allow_inf_nan=False)
+        except TypeError:
+            return json.loads(raw)
+        except ValueError as exc:
+            if not str(exc).startswith("recursion limit exceeded"):
+                raise
+            return json.loads(raw)
 
     def _dumps(obj):
-        return orjson.dumps(obj, option=orjson.OPT_INDENT_2).decode()
+        """pydantic-core writes; a value it cannot (a lone surrogate, nesting past its writer's
+        limit) is written by the stdlib."""
+        try:
+            return pydantic_core.to_json(obj, indent=2).decode()
+        except ValueError:
+            return json.dumps(obj, indent=2, ensure_ascii=False)
 except ModuleNotFoundError:                              # stdlib fallback so the script runs anywhere
     import json as _json
 

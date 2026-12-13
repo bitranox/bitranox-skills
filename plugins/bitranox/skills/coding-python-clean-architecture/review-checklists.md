@@ -159,7 +159,7 @@ package data.
   so a green gate proves nothing until N matches the contracts you declared.
 - **Contracts see only the internal import graph of `root_package`.** `layers` and `independence`
   never ban a third-party package such as `pydantic` from a layer; keeping a framework out of the
-  domain takes an explicit `forbidden` contract (see SKILL.md, Import Enforcement).
+  domain takes an explicit `forbidden` contract (see `import-enforcement.md`).
 - **When a contract breaks after a refactor, look at module PLACEMENT first, not at the dependency
   stack.** The cause is a move that changed which internal layer imports which: a model moved into a
   module that imports upward, or an adapter reaching into a root package that re-exports from

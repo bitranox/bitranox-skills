@@ -21,16 +21,20 @@ A limit is the project's only when its config file sets it, and then it wins ove
 
 | Metric | Fallback | Lint ceiling (tool default) | Evidence | Measured by |
 |---|---|---|---|---|
-| Function length | 25 lines | ruff: no line rule, PLR0915 counts statements (50); clippy `too_many_lines` 100 (pedantic) | CONVENTION: rounded from the MEASURED finding that methods of at most 24 SLOC (no blanks or comments) are less change- and bug-prone [Chowdhury22] | Python: lizard `-T nloc=25` (NLOC; `-L` also counts blanks and comments) or a reviewer count [lizard]; Rust: `clippy::too_many_lines` with `too-many-lines-threshold`; other: lizard |
-| Cyclomatic complexity | 10 | ruff C901 10; pylint none by default; clippy none | CONVENTION: McCabe's 10; NIST: significant supporting evidence, 15 also used successfully [NIST235] | Python: ruff C901 or lizard `-C 10`; Rust: lizard `-C 10`; other: lizard |
+| Function length | 20 lines | ruff: no line rule, PLR0915 counts statements (50); clippy `too_many_lines` 100 (pedantic) | CONVENTION: house target under the MEASURED finding that methods of at most 24 SLOC (no blanks or comments) are less change- and bug-prone [Chowdhury22] | Python: lizard `-T nloc=20` (NLOC; `-L` also counts blanks and comments) or a reviewer count [lizard]; Rust: `clippy::too_many_lines` with `too-many-lines-threshold`; other: lizard |
+| Cyclomatic complexity | 10 (gate) | ruff C901 10; pylint none by default; clippy none | CONVENTION: McCabe's 10; NIST: significant supporting evidence, 15 also used successfully [NIST235] | Python: ruff C901 or lizard `-C 10`; Rust: lizard `-C 10`; other: lizard |
 | Cognitive complexity | 15 | Sonar S3776 15; clippy `cognitive_complexity` 25 (restriction group; its docs disown it) [Clippy-CC]; complexipy 15 [complexipy] | CONVENTION: Sonar's rule default, "not a scientific constant" [Sonar-CC]; the metric MEASURED against comprehension time, no threshold [MunozBaron20] | Python: complexipy; Rust: `clippy::cognitive_complexity` with `cognitive-complexity-threshold`; other: Sonar |
-| Nesting depth | 3 | ruff PLR1702 5 (preview); pylint `max-nested-blocks` 5; clippy `excessive_nesting` inert (0) | CONVENTION: "more than 3 levels of indentation" is too many [Kernel] (counting the function body); evidence gives a direction, not a number | Python: ruff PLR1702 (preview) or reviewer; Rust: `excessive-nesting-threshold` in clippy.toml; other: reviewer |
-| Parameters | 5 (Python), 7 (Rust); else the project or reviewer decides | ruff PLR0913 and PLR0917 5; pylint `max-args` 5; clippy `too_many_arguments` 7 | CONVENTION: the tool defaults [Ruff-settings] [Pylint-opts] [Clippy-conf]; no study isolates a number | Python: ruff PLR0913, PLR0917 or lizard `-a 5`; Rust: `clippy::too_many_arguments`; other: lizard `-a` |
+| Nesting depth | 2 | ruff PLR1702 5 (preview); pylint `max-nested-blocks` 5; clippy `excessive_nesting` inert (0) | CONVENTION: house target, one level under "more than 3 levels of indentation" [Kernel] (counting the function body); evidence gives a direction, not a number | Python: ruff PLR1702 (preview) or reviewer; Rust: `excessive-nesting-threshold` in clippy.toml; other: reviewer |
+| Parameters | 5 (Python, gate), 7 (Rust); else the project or reviewer decides | ruff PLR0913 and PLR0917 5; pylint `max-args` 5; clippy `too_many_arguments` 7 | CONVENTION: the tool defaults [Ruff-settings] [Pylint-opts] [Clippy-conf]; no study isolates a number | Python: ruff PLR0913, PLR0917 or lizard `-a 5`; Rust: `clippy::too_many_arguments`; other: lizard `-a` |
 | Module length | none (review prompt: 1000) | pylint `max-module-lines` 1000; ruff and clippy: none | CONVENTION: pylint's default [Pylint-opts]; no empirical threshold exists | Python: pylint C0302 or `wc -l`; Rust and other: `wc -l` |
 
-None of these ruff rules is on by default [Ruff-settings]: a green gate says nothing about them.
+None of these ruff rules is on by default [Ruff-settings]: a green gate says nothing about one
+the project does not select.
 
-- **Targets, never gates.** A function over a target is a candidate, not a defect.
+- **Targets, never gates, except two.** A function over the length or nesting target is a
+  candidate, not a defect. Two numbers are gates: the bitranox templates select ruff `C90`
+  (`max-complexity` 10) and `PLR` (`PLR0913`, `max-args` 5), so there a function over either fails
+  the gate and is split, never waived with a `noqa`.
 - **Never split below usefulness:** no one- to three-line helper called once whose body reads
   as easily as its name [APOSD-CC] [Beck-TF].
 - **A long but simple function is fine:** one long `match` or case statement doing a small thing
@@ -51,9 +55,9 @@ Checked with ruff 0.17.6, lizard 1.26.1, complexipy 9.0.0, clippy 0.1.95, jscpd 
    ```bash
    uvx ruff check --preview --ignore-noqa --config 'lint.per-file-ignores = {}' \
      --select C901,PLR0912,PLR0913,PLR0915,PLR0917,PLR1702 \
-     --config 'lint.mccabe.max-complexity = 10' --config 'lint.pylint.max-nested-blocks = 3' \
+     --config 'lint.mccabe.max-complexity = 10' --config 'lint.pylint.max-nested-blocks = 2' \
      --config 'lint.pylint.max-args = 5' --config 'lint.pylint.max-positional-args = 5' <path>
-   uvx lizard -T nloc=25 -C 10 -a 5 <path>
+   uvx lizard -T nloc=20 -C 10 -a 5 <path>
    uvx complexipy <path> --max-complexity-allowed 15
    ```
 
@@ -61,16 +65,16 @@ Checked with ruff 0.17.6, lizard 1.26.1, complexipy 9.0.0, clippy 0.1.95, jscpd 
    revert it:
 
    ```toml
-   too-many-lines-threshold = 25
+   too-many-lines-threshold = 20
    cognitive-complexity-threshold = 15
-   excessive-nesting-threshold = 3
+   excessive-nesting-threshold = 2
    too-many-arguments-threshold = 7
    ```
 
    ```bash
    cargo clippy -- -W clippy::too_many_lines -W clippy::cognitive_complexity \
      -W clippy::excessive_nesting
-   uvx lizard -T nloc=25 -C 10 -a 7 <path>
+   uvx lizard -T nloc=20 -C 10 -a 7 <path>
    ```
 
    clippy exits 0 despite warnings; read them. An `allow` or `expect` attribute hides a lint
