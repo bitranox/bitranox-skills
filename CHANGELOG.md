@@ -29,6 +29,15 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.9.4]
+
+### Changed
+
+- ai-llm-jev-judge: the five `uvx --from` lines name `btx-skill-jev-judge>=0.3.12`, the release
+  that keeps a `--set` value holding a byte that is not valid UTF-8 as text (0.3.11 raised
+  `TypeError` there) and requires `lib_layered_config>=9.1.1`; `JEV_JUDGE_FLOOR` in
+  meta-self-improve's `jev_shadow.py` follows.
+
 ## [12.9.3]
 
 ### Changed
