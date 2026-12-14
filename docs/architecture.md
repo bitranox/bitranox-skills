@@ -147,6 +147,7 @@ read hooks.json, with every registration form expanded.
 | `PreToolUse` Bash | `block-unbounded-find.py` | Refuse `find /` with no `-maxdepth` and no `timeout` wrapper; name the roots to search instead |
 | `PreToolUse` Bash | `block-worktree-remove-in-use.py` | Refuse `git worktree remove` while a live process still has its working directory inside that worktree; name each holder |
 | `PreToolUse` Bash/Edit/Write | `stamp-clock-nudge.py` | Warn when a write to OPEN-WORK.md, a handover or EXECUTION-USER-REVIEW.md adds a same-day HH:MM far from the clock |
+| `PreToolUse` Edit/Write | `open-work-line-guard.py` | Warn when an edit touches an OPEN-WORK.md item that a branch this checkout has not merged changed since the merge base |
 | `PreToolUse` Bash | `shell-prefix-selfref-guard.py` | Block `VAR=x cmd "$VAR"`: the current shell expands `$VAR` before the prefix assignment binds, so the argument is silently empty |
 | `PreToolUse` Bash | `block-cmd-if-chain.py` | Block an ssh one-liner whose remote cmd.exe `if` is followed by `&`, `&&` or `\|\|`: cmd.exe makes the whole chain part of the `if`, so it runs only when the condition holds |
 | `PreToolUse` Bash | `bmk-gate-nudge.py` | Name `bitranox:devops-bmk` the first time a session runs a bmk gate (`make test`, `make push`, a bump, a release) |

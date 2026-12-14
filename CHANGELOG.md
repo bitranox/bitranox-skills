@@ -29,7 +29,7 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
-## [12.10.0]
+## [12.11.0]
 
 ### Added
 
@@ -80,6 +80,19 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   coding-python-data-architecture, files-edit-yml, files-edit-toml, docs-convert-markitdown,
   net-firewall-pfsense, infra-proxmox, compuse-git, compuse-bash, compuse-ssh,
   infra-windows-servicing, infra-chrome-remote-desktop, net-tailscale and web-seo-crawl-indexing.
+
+## [12.10.0]
+
+### Added
+
+- New PreToolUse hook `open-work-line-guard.py` (Edit, Write, MultiEdit): when an edit touches an
+  item of an `OPEN-WORK.md`, it compares that item with every local and remote-tracking branch
+  this checkout has not merged and that moved in the last 7 days. If such a branch changed the
+  item since its merge base with HEAD (edited it, closed it, or added an item with that rank) and
+  its text differs from the file on disk, the hook names the branch, the commit and both texts. It
+  is a nudge: it never refuses the edit, runs no `git fetch`, and stays silent outside a git
+  repository. Measured over one local transcript corpus, 0.14% of tool calls (1.65% of edit calls)
+  meet its precondition; one assessment took 19-27 ms on repositories with 13 and 55 refs.
 
 ## [12.9.5]
 

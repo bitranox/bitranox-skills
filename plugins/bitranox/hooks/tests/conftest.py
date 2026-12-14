@@ -28,6 +28,7 @@ _HOOK_MODULES = {
     "block-unbounded-find": "block_unbounded_find",
     "block-worktree-remove-in-use": "block_worktree_remove_in_use",
     "stamp-clock-nudge": "stamp_clock_nudge",
+    "open-work-line-guard": "open_work_line_guard",
     "block-masked-gate-exit": "block_masked_gate_exit",
     "block-or-echo-verdict": "block_or_echo_verdict",
     "block-commit-beside-sibling-gate": "block_commit_beside_sibling_gate",
