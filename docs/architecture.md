@@ -202,6 +202,7 @@ read hooks.json, with every registration form expanded.
 | `SessionEnd` | `self-improve-audit.py` | Broad-recall scan for signals the gate missed; surfaced once next session |
 | `PreCompact` | `self-improve-audit.py` | Salvage learning candidates before compaction discards the detail |
 | `PostCompact` | `post-compact-nudge.py` | Record that a nap is owed; prints nothing (PostCompact delivers no context) |
+| `MessageDisplay` | `backlog-rank-display.py` | On screen only, show a backlog rank's item title beside it (`[104]` becomes `[104: <title>]`), looked up in the session's and sibling repos' OPEN-WORK.md |
 
 The gate and the audit share their signal patterns
 ([`self_improve_signals.py`](../plugins/bitranox/hooks/self_improve_signals.py)), so precision

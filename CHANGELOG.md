@@ -29,7 +29,7 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
-## [12.11.0]
+## [12.12.0]
 
 ### Added
 
@@ -80,6 +80,29 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   coding-python-data-architecture, files-edit-yml, files-edit-toml, docs-convert-markitdown,
   net-firewall-pfsense, infra-proxmox, compuse-git, compuse-bash, compuse-ssh,
   infra-windows-servicing, infra-chrome-remote-desktop, net-tailscale and web-seo-crawl-indexing.
+
+## [12.11.0]
+
+### Added
+
+- `hooks/backlog-rank-display.py` (`MessageDisplay`): a backlog rank on screen shows the title of the
+  item it names. `[104]` is displayed as `[104: <title>]`, or `[104, <repo>: <title>]` when the
+  item lives in a sibling repo's OPEN-WORK.md; the transcript and what Claude sees keep the
+  original text. A rank is looked up in a sibling repo named on the same line, else the one the
+  message named last, else the session's own backlog (a linked worktree without its own file
+  reads the main checkout's). Lines inside a code fence, indexes (`a[10]`), links and reference
+  definitions stay as written, and so does a rank no candidate backlog holds.
+  Why a display hook and not a reminder to the model: replayed over one local transcript corpus
+  (2026-12-14, 5,557 final replies), the user asked "what is N" 13 times. A Stop nudge on bare
+  (undescribed) ranks would have caught none of them: two cited ranks already carried a
+  description, and seven named a rank the last reply did not contain. A nudge on every cited rank
+  caught 6 of 13 while firing on 18.7% of final replies. The display hook costs the model nothing
+  and reaches the user each time a rank is shown. Measured cost per displayed line: the launcher
+  starts in about 97 ms (median of 8), paid while the model writes the next line.
+
+## [12.10.1]
+
+- coding-python-gitignore: a rule line ending in `\/` matches no path; on Windows an escaped backslash is a literal backslash, as in git for Windows; the pathspec note names the bracket-expression cases (`[d/]`, `src/[!/]`, `[-c-a]`) and `\/` where pathspec differs from git.
 
 ## [12.10.0]
 
