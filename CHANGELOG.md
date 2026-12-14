@@ -29,6 +29,10 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.10.1]
+
+- coding-python-gitignore: a rule line ending in `\/` matches no path; on Windows an escaped backslash is a literal backslash, as in git for Windows; the pathspec note names the bracket-expression cases (`[d/]`, `src/[!/]`, `[-c-a]`) and `\/` where pathspec differs from git.
+
 ## [12.10.0]
 
 ### Added
