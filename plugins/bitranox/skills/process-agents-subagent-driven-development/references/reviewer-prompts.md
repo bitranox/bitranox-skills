@@ -121,6 +121,11 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   whole directory: a run directory can hold gigabytes of streams, and the session scratchpad
   often sits on a size-limited `/tmp` that every session on the host shares, so a few whole
   copies fill it and fail other sessions' writes.
+  A drafter's scratch clone also holds the plan-proving tooling it adapted (block generator,
+  replay and build-from-plan scripts, battery specs): before you delete it when its milestone
+  closes, copy those files to a kept tools directory and name that directory in the next
+  milestone's drafter brief, or the next drafter starts from an older milestone's copy and
+  adapts it again.
 - A regression test that comes with a fix is only a restatement until it
   FAILS against the defect. Require the fix report to show it failing with
   the exact defect the fix removes put back: compuse-toolbox's

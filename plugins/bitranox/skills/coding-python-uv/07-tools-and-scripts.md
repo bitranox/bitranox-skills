@@ -102,7 +102,7 @@ $ uv tool install --exclude-newer "14 days" ruff@latest
 - `UV_EXCLUDE_NEWER="14 days"` and `exclude-newer = "14 days"` in the user `uv.toml` apply to
   `uvx` as well, so a cooldown can be set once instead of on every line.
 - `uv tool install` stores the cooldown in the tool receipt as `exclude-newer-span` (`"P14D"` for
-  14 days), and `uv tool upgrade` keeps it. A reinstall with `uv tool install --force pkg@latest`
+  14 days), and `uv tool upgrade` keeps it. A reinstall with `uv tool install pkg@latest`
   WITHOUT the flag installs the newest release and drops the stored cutoff, so repeat the flag on
   every reinstall.
 - Verify that the cooldown took effect: print the tool's version, for example
@@ -445,6 +445,24 @@ To reinstall a single package in a tool environment:
 ```console
 $ uv tool upgrade black --reinstall-package click
 ```
+
+**An exact pin holds an installed tool where it is; move it with `install @latest`.** After
+`uv tool install pkg==X`, `uv tool upgrade pkg` and `uv tool upgrade --all` print
+`Nothing to upgrade` with a hint that `pkg` "is pinned to `X`", and exit 0, so an updater that
+runs them never moves the tool and never fails. To keep a tool on the newest release, run
+`uv tool install pkg@latest` (no `--force` needed): it installs the newest release and records an
+unpinned requirement (`requirements = [{ name = "pkg" }]` in `uv-receipt.toml`), after which
+`uv tool upgrade pkg` moves it too; `uv tool install pkg==X` moves it back the same way. A bare
+`uv tool install pkg` over a pinned install unpins the receipt but keeps the old version.
+Measured on uv 0.13.15, as are the two points below.
+
+- A failed install leaves the installed version and the receipt as they were, and its exit code
+  varies (1 for a version that does not exist, 2 for an unreachable index): treat any non-zero
+  as a failed update. A successful run exits 0 whether or not it changed the version, so read
+  the installed version after every run (`uv tool list` prints a `pkg v<version>` line) instead of
+  assuming it.
+- An `install` line without `--exclude-newer` drops a stored cooldown, so repeat it on every
+  line (see "A Supply-Chain Cooldown for `uvx` and `uv tool`" above).
 
 ### Tool Environments
 

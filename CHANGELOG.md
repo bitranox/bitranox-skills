@@ -29,6 +29,36 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.11.1]
+
+### Changed
+
+- `coding-python-uv`: a tool installed with an exact pin (`pkg==X`) is not moved by
+  `uv tool upgrade`, which exits 0 with a "pinned" hint, so an updater runs
+  `uv tool install pkg@latest` (no `--force` needed), treats any non-zero exit as a failed update
+  (the installed version stays) and reads `uv tool list` after every run; a bare
+  `uv tool install pkg` unpins the receipt but keeps the old version. Measured on uv 0.13.15.
+- `coding-python-send-mail`: the recording-transport test example parses the recorded bytes with
+  `policy=policy.default` and reads the plain body with `get_body(("plain",)).get_content()`; under
+  the default `compat32` policy a long subject comes back folded and a non-ASCII one as an encoded
+  word, so an equality assert fails on a correct mail.
+- `coding-python-use-modern-libraries`: `pydantic_core.to_json` writes at most 98 levels on
+  Windows (254 on Linux) before it raises "Maximum serialization depth exceeded", so the
+  `write_json` adapter falls back to stdlib `json` on that message (NaN and infinity mapped to
+  null), and a 300-level test pins the fallback on every OS.
+- `coding-python-new-public-library`: new `references/existing-private-repo.md` for making an
+  EXISTING private package public: the template's sdist include list (untracking alone does not
+  keep a file out of the sdist), scanning the tree and the history with a planted control, dropping
+  private history behind a `commit-tree` root after archiving it, a pending Trusted Publisher
+  before the first `v*` tag, and hosts with a uv cooldown.
+- `process-plan-writing-plans`, `process-agents-subagent-driven-development`: before a milestone's
+  drafter scratch clone is deleted, copy the plan-proving tooling it adapted to a kept tools
+  directory and point the next milestone's drafter brief at it.
+- `hooks/block-pgrep-self-match.py`: a `pkill -f` typed into a remote console
+  (`vnc-remote-control type`, or a script wrapping it) stays refused, and the refusal now says to
+  type `pkill -x <name>` or the bracketed form instead. An exemption was prototyped and rejected:
+  replayed over the recorded Bash calls it passed none of the hook's refusals.
+
 ## [12.11.0]
 
 ### Added
