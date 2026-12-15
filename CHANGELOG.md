@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.11.3]
+
+### Changed
+
+- `coding-python-gitignore`: lists three more kinds of rule line that match no path (a `[` that is
+  never closed, a named class git does not know, an empty path segment) with the spelling that
+  works, and says that pathspec does not know named classes such as `[:alpha:]`.
+
 ## [12.11.2]
 
 ### Changed
