@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [12.11.2]
+
+### Changed
+
+- `devops-bmk`: in a release cascade whose dependent push failed on PyPI index lag, the dependent
+  is released once the local release gate (`make test`, its Windows stage included when
+  configured, and `test-all` when needed) is green on that commit. The page no longer says "after
+  CI is green", which both probe tiers read as dispatching a GitHub CI run and waiting for it; it
+  now says not to start or wait for one.
+
 ## [12.11.1]
 
 ### Changed

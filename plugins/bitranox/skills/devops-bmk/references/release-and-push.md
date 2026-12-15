@@ -218,16 +218,18 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
   stale floor when the floor is in fact too fresh. `make push`, `make test` and `bmk deps --update`
   all fail in the `[deps_update]` block (nested in `[update_deps]` under `make push` and
   `make test`): `<project>: uv lock --upgrade failed after the floor update`, or a failed
-  re-sync. CI fails with uv's reason,
+  re-sync. A GitHub CI run on that commit, if one runs, fails with uv's reason,
   `Because only <pkg><=<old> is available ... your requirements are unsatisfiable`. Before moving
   to the dependent, confirm both endpoints list the new version, since either can lag the other
   by minutes: `info.version` in `https://pypi.org/pypi/<pkg>/json`, and the files in
   `https://pypi.org/simple/<pkg>/`. If a run already failed this way, leave the raised floor
-  alone, because it is correct: re-run once the version resolves, and release the dependent only
-  after CI is green on that commit. The lag runs the other way too: a floor you raised by hand to
-  a release the JSON does not list yet is reported as `floor >=X matches no listed release on
-  PyPI, floor kept` and left as written. It is an `[XX]` row of the dependency report (shown with
-  `--human`; JSON mode runs the check silently) and fails nothing: an error about
+  alone, because it is correct: re-run the gate once the version resolves, and release the
+  dependent only after that local gate is green on that commit (the release gate of the first
+  point: `make test`, its Windows stage included when configured, and `test-all` when needed).
+  Do not start or wait for a GitHub CI run for this. The lag runs the other way too: a floor you
+  raised by hand to a release the JSON does not list yet is reported as `floor >=X matches no
+  listed release on PyPI, floor kept` and left as written. It is an `[XX]` row of the dependency
+  report (shown with `--human`; JSON mode runs the check silently) and fails nothing: an error about
   reading PyPI never fails the check, so an index outage cannot block a push, and it does not
   block the lock, since uv reads the Simple index, which may already serve the release. If the
   lock still fails, wait until both endpoints list the release and run the gate again.
