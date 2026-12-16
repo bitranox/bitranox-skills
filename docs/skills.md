@@ -3,7 +3,7 @@
 
 # Skill catalog
 
-All 100 skills shipped by the `bitranox` plugin, grouped by taxonomy category
+All 102 skills shipped by the `bitranox` plugin, grouped by taxonomy category
 ([`skill-taxonomy.json`](../plugins/bitranox/skill-taxonomy.json)). Invoke any of them as
 `/bitranox:<skill>`; Claude also picks one up automatically when a task matches its
 description. Each description below is the skill's own trigger description - it states WHEN
@@ -49,6 +49,8 @@ Language/runtime-specific craft: architecture, references, idioms, libraries, pa
 - [`coding-rust-input-sanitization`](../plugins/bitranox/skills/coding-rust-input-sanitization/SKILL.md) - Use when Rust code handles untrusted input or writes it into a sink - str::parse on form or query text, f64 parse accepting inf or NaN, a regex with \d or is_match used as a whole-value check, serde Deserialize without deny_unknown_fields, an unbounded String field, serde_json::Value read after another parser checked it, std::process::Command arguments, Path::join or starts_with on a user-supplied name, sqlx or askama output, or a host check on the url crate. Loads alongside bitranox:coding-input-sanitization.
 - [`coding-rust-performance-review`](../plugins/bitranox/skills/coding-rust-performance-review/SKILL.md) - Use when Rust is slow or its performance needs a benchmark - criterion, flamegraph, samply, perf, heaptrack, DHAT, clones, with_capacity, spawn_blocking, an .await with a std Mutex guard held across it, blocking calls in async code, Regex::new or format! inside a loop, needless allocations, a Vec or String grown without capacity, unbuffered I/O, clippy perf lints, cargo bench, release-profile settings (lto, codegen-units, debug symbols), or timing a change between two Rust builds.
 - [`coding-rust-refactoring`](../plugins/bitranox/skills/coding-rust-refactoring/SKILL.md) - Use when restructuring Rust code without changing behaviour - acting on a clippy finding (too_many_arguments, ptr_arg, needless_pass_by_value), running cargo clippy --fix or cargo fix, changing a pub fn signature such as &Vec<u8> to &[u8] in a published crate, moving or renaming an item behind pub use, reordering enum variants or struct fields that derive PartialOrd or Ord, renaming a serde field, merging match arms, reordering let bindings, or proving with cargo test that a refactor changed nothing. Loads alongside bitranox:coding-refactoring.
+- [`coding-rust-use-modern-libraries`](../plugins/bitranox/skills/coding-rust-use-modern-libraries/SKILL.md) - Use when choosing or reviewing Rust crates and Cargo dependencies - a heavyweight crate such as image pulled in for one narrow job, an optional heavy dependency every consumer has to build, a Cargo feature and cfg(feature) gating, cargo tree to size a dependency, lazy_static, once_cell or atty still in Cargo.toml, a RUSTSEC advisory marking a crate unmaintained, or forking an upstream crate. Loads alongside bitranox:coding-use-modern-libraries.
+- [`coding-use-modern-libraries`](../plugins/bitranox/skills/coding-use-modern-libraries/SKILL.md) - Use when choosing a library, crate or package for a task in any language, adding a dependency, pulling a heavyweight library into a build for one narrow job, making a heavy dependency optional for consumers who do not need it, forking or patching an upstream library, or reviewing a project's dependencies for dated or unmaintained picks. Routes Python to coding-python-use-modern-libraries and Rust to coding-rust-use-modern-libraries.
 
 ## web
 

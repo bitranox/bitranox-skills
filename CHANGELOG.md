@@ -31,6 +31,15 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ## [13.0.0]
 
+### Added
+
+- `coding-use-modern-libraries`: the library rules every language shares (the minimal
+  purpose-specific library, an optional heavy dependency made opt-in, forking at the edges) and a
+  role line for a language without a companion. Routes Python to
+  `coding-python-use-modern-libraries` and Rust to the new `coding-rust-use-modern-libraries`,
+  which holds the crate rules and a std-over-old-crates table (`LazyLock`, `OnceLock`,
+  `IsTerminal` in place of `lazy_static`, `once_cell`, `atty`).
+
 ### Changed
 
 - Tests: the retired-skill scan matches whole skill names, so retiring a name no longer flags

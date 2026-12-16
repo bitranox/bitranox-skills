@@ -539,8 +539,7 @@
   "connection",
   "remote",
   "service",
-  "self-healing",
-  "coding-python-use-modern-libraries"
+  "self-healing"
  ],
  "coding-rust": [
   "writing",
@@ -668,6 +667,43 @@
   "needless_pass_by_value",
   "running",
   "cargo"
+ ],
+ "coding-rust-use-modern-libraries": [
+  "choosing",
+  "reviewing",
+  "rust",
+  "crates",
+  "cargo",
+  "dependencies",
+  "heavyweight",
+  "crate",
+  "image",
+  "pulled",
+  "narrow",
+  "optional",
+  "heavy",
+  "dependency",
+  "lazy_static",
+  "once_cell",
+  "cargo.toml",
+  "coding-use-modern-libraries"
+ ],
+ "coding-use-modern-libraries": [
+  "choosing",
+  "library",
+  "crate",
+  "package",
+  "task",
+  "language",
+  "adding",
+  "dependency",
+  "pulling",
+  "heavyweight",
+  "build",
+  "narrow",
+  "making",
+  "heavy",
+  "coding-rust-use-modern-libraries"
  ],
  "compuse-bash": [
   "running",
