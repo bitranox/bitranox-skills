@@ -221,9 +221,14 @@ def _live_mentions(root, name):
             text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        if name in text:
+        if _names(text, name):
             hits.append(rel)
     return hits
+
+
+def _names(text, name):
+    """True when `text` names `name` whole, not as the prefix of a longer skill name."""
+    return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(name), text) is not None
 
 
 @pytest.mark.parametrize("name", RETIRED_SKILL_NAMES)
@@ -242,6 +247,18 @@ def test_the_retired_name_scan_finds_one_planted_occurrence(tmp_path):
     (tmp_path / "docs" / "skills.md").write_text("clean\n", encoding="utf-8")
     (tmp_path / "README.md").write_text("clean\n", encoding="utf-8")
     assert _live_mentions(tmp_path, name) == ["plugins/bitranox/skills/demo/SKILL.md"]
+
+
+def test_the_retired_name_scan_ignores_a_longer_name_that_shares_its_prefix(tmp_path):
+    skill = tmp_path / "plugins" / "bitranox" / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "see bitranox:coding-demo-extra and coding-demo_two\n", encoding="utf-8")
+    (skill / "other.md").write_text("see `bitranox:coding-demo`.\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "skills.md").write_text("clean\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("clean\n", encoding="utf-8")
+    assert _live_mentions(tmp_path, "coding-demo") == ["plugins/bitranox/skills/demo/other.md"]
 
 
 # ---- the Python data-architecture skill defers its generic rules to the generic skill ---------

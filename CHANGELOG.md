@@ -29,6 +29,13 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.0.0]
+
+### Changed
+
+- Tests: the retired-skill scan matches whole skill names, so retiring a name no longer flags
+  every longer skill name that starts with it.
+
 ## [12.11.3]
 
 ### Changed
