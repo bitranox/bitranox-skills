@@ -69,6 +69,14 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 - The review records the retired `coding-rust` skill left behind. The skill itself went in 13.0.0.
 
+## [13.0.1]
+
+### Changed
+
+- **`coding-python-gitignore`: upper and lower case.** The skill says on which operating systems
+  igittigitt ignores case, how to find out what a repository needs (`git config core.ignorecase`),
+  and how to set it with `fold_case` on `IgnoreParser` and `IncludeParser`.
+
 ## [13.0.0]
 
 ### Removed

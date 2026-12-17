@@ -182,7 +182,8 @@ def test_the_python_companion_names_the_linux_wrap_and_drops_the_never_sees_it_c
     text = _flat(_text(PYTHON))
     assert "so Linux CI never sees it" not in text
     assert "On Linux, CPython 3.10 and 3.11 accept such a value and wrap it" in text
-    assert "3.12 and later wait the full time" in text
+    assert "3.12 and 3.14 waited the full time" in text
+    assert "3.12 and later" not in text
 
 
 def test_the_python_companion_tests_the_cap_on_every_platform():

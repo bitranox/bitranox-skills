@@ -31,8 +31,8 @@ never against `threading.TIMEOUT_MAX`.** On Windows a socket timeout above `2**3
 3.15), while `TIMEOUT_MAX` is 4294967 s there: a check against it passes a value that every
 connection then refuses, far from where the value was read. On Linux, CPython 3.10 and 3.11 accept
 such a value and wrap it in `poll()`'s C int: `settimeout(4294968)` timed out after 0.7 s, since
-4294968000 ms modulo `2**32` is 704 ms. 3.12 and later wait the full time (measured on 3.10, 3.11,
-3.12 and 3.14). A message built from `TIMEOUT_MAX` also prints a platform-specific number.
+4294968000 ms modulo `2**32` is 704 ms. 3.12 and 3.14 waited the full time (3.13 and 3.15 not
+measured on Linux). A message built from `TIMEOUT_MAX` also prints a platform-specific number.
 
 Shape the check so it cannot crash itself:
 

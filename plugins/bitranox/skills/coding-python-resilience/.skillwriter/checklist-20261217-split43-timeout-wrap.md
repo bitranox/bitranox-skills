@@ -2,7 +2,7 @@
 
 Change: "On Linux both limits are about 9.2e9 s, so Linux CI never sees it" was false for CPython
 3.10 and 3.11. It now says those versions accept a value past the 32-bit millisecond count and wrap
-it into a much shorter wait, while 3.12 and later wait the full time. The last test bullet no longer
+it into a much shorter wait, while 3.12 and 3.14 waited the full time (3.13 and 3.15 not measured on Linux). The last test bullet no longer
 says to test the cap on Windows only: it asserts the skill's own check refuses the cap + 1 on every
 platform, because the platforms fail in different ways.
 
