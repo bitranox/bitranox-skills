@@ -31,6 +31,24 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ## [13.1.0]
 
+### Added
+
+- `coding-python-resilience`, the Python companion of `coding-resilience`: `tenacity` with the
+  errors it retries, client timeouts, checking a user-supplied timeout, and the two asyncio
+  shutdowns that hang, moved out of the router.
+
+### Changed
+
+- `coding-resilience` routes by language and says what to do in a language without a companion. Its
+  rules name no Python calls any more.
+
+### Fixed
+
+- The timeout cap: on Windows `settimeout()` itself refuses a value over 2147483 s. The skill said
+  the call accepts it and fails later.
+- Stopping an asyncio service: wait for a cancelled task with `asyncio.wait({task}, timeout=...)`.
+  The skill recommended `asyncio.timeout(...)`, which hangs too when the task swallows its cancel.
+
 ### Removed
 
 - The review records the retired `coding-rust` skill left behind. The skill itself went in 13.0.0.

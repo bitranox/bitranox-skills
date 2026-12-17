@@ -442,6 +442,30 @@
   "mock.patch",
   "init__.py"
  ],
+ "coding-python-resilience": [
+  "python",
+  "code",
+  "retry",
+  "timeout",
+  "shutdown",
+  "right",
+  "tenacity",
+  "httpx2",
+  "client",
+  "asyncio.wait_for",
+  "subprocess.run",
+  "user-supplied",
+  "socket",
+  "checked",
+  "threading.timeout_max",
+  "asyncio.cancellederror",
+  "task.cancelling",
+  "server.wait_closed",
+  "close_clients",
+  "abort_clients",
+  "shutil.disk_usage",
+  "coding-resilience"
+ ],
  "coding-python-rpyc": [
   "building",
   "transparent",
@@ -573,7 +597,8 @@
   "connection",
   "remote",
   "service",
-  "self-healing"
+  "self-healing",
+  "coding-python-resilience"
  ],
  "coding-rust-clean-architecture": [
   "structuring",

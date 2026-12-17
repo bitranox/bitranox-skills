@@ -1,6 +1,6 @@
 ---
 name: coding-resilience
-description: Use when code depends on any external resource that can be absent, slow, flaky, rate-limited, or vanish mid-run - a network connection, remote service or HTTP/REST API, proxy, DNS name, database or connection pool, mount, disk space, CPU/memory headroom, or SSH/VNC session. Keywords - retry, backoff, jitter, timeout, health check, circuit breaker, graceful degradation, self-healing, pool eviction, rate limit, 429, connection reset, flaky, hang. For where resilience lives in a layered app see coding-clean-architecture; for library picks see coding-python-use-modern-libraries.
+description: Use when code depends on any external resource that can be absent, slow, flaky, rate-limited, or vanish mid-run - a network connection, remote service or HTTP/REST API, proxy, DNS name, database or connection pool, mount, disk space, CPU/memory headroom, or SSH/VNC session. Keywords - retry, backoff, jitter, timeout, health check, circuit breaker, graceful degradation, self-healing, pool eviction, rate limit, 429, connection reset, flaky, hang. For where resilience lives in a layered app see coding-clean-architecture; for library picks see coding-python-use-modern-libraries. Routes Python to coding-python-resilience.
 ---
 
 # Design for self-healing; never assume an external resource is up
@@ -13,6 +13,20 @@ treat one as granted or stable. Build the self-healing in from the start instead
 happy path and bolting on error handling later. Resilience lives at the I/O boundary (the adapter),
 not in the domain - see `bitranox:coding-clean-architecture`.
 
+## Route by language
+
+| Code that uses the resource | Load as well                                                                                                             |
+|-----------------------------|--------------------------------------------------------------------------------------------------------------------------|
+| Python                      | `bitranox:coding-python-resilience` (`tenacity`, client timeouts, checking a timeout value, asyncio shutdowns that hang) |
+| anything else               | nothing: this skill alone; map each part by its role, as below                                                           |
+
+**Any other language** (Go, TypeScript, Java, Bash, ...) has no companion: map each part by its
+role. The retry is that language's maintained retry library or a short loop, as long as it keeps
+all four parts (transient errors only, backoff, jitter, capped attempts). Every wait takes the
+timeout its client or runtime offers; look up that timeout's DEFAULT, since some clients wait
+forever, and what it stops when it fires, the wait only or the work too. The headroom check uses
+the platform's own disk, memory and CPU figures.
+
 ## When to use
 
 - Calling a network service, HTTP/REST API, proxy, or DNS name.
@@ -24,21 +38,18 @@ not in the domain - see `bitranox:coding-clean-architecture`.
 
 ## Patterns
 
-For the modern Python pick behind each, see `bitranox:coding-python-use-modern-libraries`.
-
 - **Retry with backoff + jitter, always under a hard timeout.** Retry only transient failures
   (timeouts, connection resets, 429/503); never retry a deterministic 4xx. Exponential backoff with
   random jitter avoids a thundering herd. Cap the attempts AND put a timeout on every individual
   wait and on the whole operation - an unbounded retry with no timeout is a hang, not resilience.
-  Python: `tenacity` (`@retry(stop=stop_after_attempt(n), wait=wait_exponential_jitter())`); set an
-  explicit client timeout (`httpx2.Client(timeout=...)`) and `asyncio.wait_for(coro, timeout=)`.
+  Set the client's own timeout explicitly rather than trusting its default.
 - **A client timeout ends the WAIT, not the work.** Before calling a timeout protection, check
   whether the other side stops when the caller leaves. A server whose handler runs on after the
   connection drops, a job handed to a thread pool, a child process that outlives the parent's
-  timeout (a timeout kills only the direct child): each keeps working, so a timed-out call has an
-  UNKNOWN outcome, not a failed one. Before retrying a non-idempotent call after a timeout,
-  re-read the state it would have changed (does the VM run, was the row written, did the job
-  start), and report "outcome unknown" when the state cannot be read.
+  timeout (which may kill only the direct child, or nothing): each keeps working, so a timed-out
+  call has an UNKNOWN outcome, not a failed one. Before retrying a non-idempotent call after a
+  timeout, re-read the state it would have changed (does the VM run, was the row written, did the
+  job start), and report "outcome unknown" when the state cannot be read.
 - **A strict status read stays strict for a DECISION, not inside a bounded WAIT.** Making a read
   strict (an unparseable or failed answer now raises instead of being read as a negative) is right
   where one answer decides what to do. But inside a loop that polls until a state is reached (wait
@@ -49,23 +60,15 @@ For the modern Python pick behind each, see `bitranox:coding-python-use-modern-l
   tests driven by a fake reader: one transient failure mid-wait (the wait must still succeed) and a
   reader that never recovers (it must time out naming the last error). Both must FAIL on a
   fail-fast loop, so run them against one before trusting them.
-- **Validate a user-supplied socket timeout or deadline against a cap of 2147483 s, not
-  `threading.TIMEOUT_MAX`.** Windows holds a socket timeout as `2**31 - 1` ms, which is
-  2147483.647 s; use the whole-second 2147483 as the cap, so the allowed range is one integer a
-  message can name. On Windows (observed on CPython 3.14) `TIMEOUT_MAX` is 4294967 s, yet a socket
-  timeout above the `2**31 - 1` ms limit is ACCEPTED by `settimeout()` and fails only when the
-  socket is used, with `OverflowError: timeout doesn't fit into C timeval` - mid-delivery, far from
-  the bad value. On Linux both limits are about 9.2e9 s, so Linux CI never sees it. One fixed
-  portable constant also keeps the refusal message identical on every platform, where a message
-  built from `TIMEOUT_MAX` prints a platform-specific number. Shape the check so it cannot crash
-  itself: refuse an int over the cap BEFORE calling `float()` (`isinstance(v, int) and v > CAP`;
-  `float(10**400)` raises `OverflowError`), and after converting any other value (a config
-  string) reject a non-finite result with `math.isfinite()` before the range check, since
-  `float("1e400")` returns `inf` and `float("nan")` returns `nan` without raising. Never
-  interpolate the refused value into the error (`str()` of an int over 4300 digits raises
-  `ValueError`); name the field and the allowed range instead. Test the cap on Windows with a real
-  socket read (a `socketpair` recv), not with `settimeout()` alone, and add a `10**400` int, the
-  strings `"1e400"` and `"nan"`, and a value just over the cap.
+- **Validate a user-supplied socket timeout or deadline against one portable cap, 2147483 s.** The
+  limit differs by platform, so a longer value works on one and fails on another: `poll()` takes
+  its timeout as a signed 32-bit count of milliseconds (`2**31 - 1` ms is 2147483.647 s), and
+  CPython accepts on Linux a socket timeout it refuses on Windows. One fixed whole number also
+  keeps the refusal message identical on every platform. Shape the check so it cannot crash
+  itself: compare an integer before converting it to a float, reject infinity and NaN before the
+  range check, and never put the refused value into the error; name the field and the allowed
+  range. Test a value just over the cap, a huge integer, infinity and NaN, and run the test on the
+  platform with the low limit too.
 - **Health-check, evict, replace.** Probe a member before/while using it; drop a faulty, flaky, or
   slow one and pull in a fresh one. Track per-member success/failure and evict on a failure ratio,
   not just on a hard-dead connection.
@@ -122,8 +125,8 @@ For the modern Python pick behind each, see `bitranox:coding-python-use-modern-l
   device may accept and silently queue it, so the job goes out late and nothing reports an error.
 - **Guard resources.** Cap concurrency, memory, and payload/collection size (unbounded input is a
   DoS vector - see `bitranox:coding-input-sanitization`). Check disk / CPU / memory headroom before
-  a heavy step (`shutil.disk_usage`, `os.cpu_count`, load) rather than assuming it is there; stream
-  or paginate large data instead of materializing it whole.
+  a heavy step rather than assuming it is there; stream or paginate large data instead of
+  materializing it whole.
 - **ISOLATE each item in a batch of INDEPENDENT tasks.** A loop over N unrelated units (sync 38
   apps, poll 20 hosts) must not let one failure end the run. `set -euo pipefail` around such a loop
   does exactly that: the FIRST failing unit aborts the script, every later unit silently never runs,
@@ -131,72 +134,6 @@ For the modern Python pick behind each, see `bitranox:coding-python-use-modern-l
   some of them updated", which reads like a flaky dependency and is not. Catch per unit, record the
   failure with the unit's name, keep going, and exit non-zero at the END with a tally. Reserve
   fail-fast for a genuine DEPENDENCY chain, where later steps are meaningless once one fails.
-
-## Python asyncio: two shutdowns that hang instead of failing
-
-Both raise nothing: `stop()` simply never returns, and the service manager kills the process when
-its stop timeout expires. Bound every wait in the stop path (`asyncio.timeout(...)`), keeping their
-sum under that stop timeout (systemd `TimeoutStopSec`), so the hang becomes an error, and check
-these two first.
-
-- **A cancel of a task that is awaiting another task arrives THROUGH the awaited child.**
-  `parent.cancel()` cancels the child the parent is suspended on, and the parent then sees the
-  child's `CancelledError`. So `try: await child except CancelledError:`, written for "the child
-  was cancelled, restart it", also catches the parent's OWN cancellation and swallows it; the
-  parent loops on, and whatever gathers it waits forever. Prefer waiting without raising the
-  child's outcome: the two cancels can then never be confused, and a crash arrives as
-  `child.exception()` to inspect rather than an exception to catch. Re-raising when the cancel was
-  aimed at you also works:
-
-  ```python
-  child = asyncio.create_task(work())
-  try:
-      await asyncio.wait({child})   # never raises the child's CancelledError
-  finally:
-      child.cancel()                # WE were cancelled: take the child down too (no-op if done)
-  if child.cancelled():
-      ...                           # someone else cancelled the child: restart it
-
-  # or keep `await child` and tell the two cancels apart:
-  try:
-      await child
-  except asyncio.CancelledError:
-      task = asyncio.current_task()
-      if task is not None and task.cancelling():   # 3.11+: a cancel is pending on US
-          raise
-      ...                           # only the child was cancelled: restart it
-  ```
-
-- **`Server.wait_closed()` waits for every client connection (from 3.12.0; on 3.11 it returned at
-  once).** After `server.close()` it returns only when every accepted client transport has closed,
-  so one client that stays connected and idle - a handler parked in `readline()`, a peer that
-  never sends EOF - hangs the teardown forever. A server being stopped must close its clients. On
-  3.12 that means tracking them: the handler does `clients.add(writer)` on entry and
-  `clients.discard(writer)` plus `writer.close()` in its `finally`.
-
-  A graceful close is not enough on its own: a client that stopped READING while the server still
-  has data buffered for it never lets its transport finish closing, so `wait_closed()` hangs after
-  `close_clients()` or `writer.close()` too. Close gracefully, then abort what is left:
-
-  ```python
-  server.close()                            # stops listening only
-  if hasattr(server, "close_clients"):      # 3.13+
-      server.close_clients()                # graceful: tries to flush buffered writes first
-  else:                                     # 3.12: the tracked writers
-      for writer in list(clients):
-          writer.close()
-  try:
-      async with asyncio.timeout(5):
-          await server.wait_closed()
-  except TimeoutError:                      # a peer stopped reading: its buffer never drains
-      if hasattr(server, "abort_clients"):  # 3.13+
-          server.abort_clients()
-      else:
-          for writer in list(clients):
-              writer.transport.abort()
-      async with asyncio.timeout(5):
-          await server.wait_closed()
-  ```
 
 ## Common mistakes
 
