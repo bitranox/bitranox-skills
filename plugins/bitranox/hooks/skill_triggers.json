@@ -463,8 +463,7 @@
   "server.wait_closed",
   "close_clients",
   "abort_clients",
-  "shutil.disk_usage",
-  "coding-resilience"
+  "shutil.disk_usage"
  ],
  "coding-python-rpyc": [
   "building",
@@ -598,7 +597,8 @@
   "remote",
   "service",
   "self-healing",
-  "coding-python-resilience"
+  "coding-python-resilience",
+  "coding-rust-resilience"
  ],
  "coding-rust-clean-architecture": [
   "structuring",
@@ -710,6 +710,26 @@
   "needless_pass_by_value",
   "running",
   "cargo"
+ ],
+ "coding-rust-resilience": [
+  "rust",
+  "code",
+  "bounds",
+  "call",
+  "timeout",
+  "stop",
+  "work",
+  "started",
+  "tokio",
+  "time",
+  "around",
+  "spawned",
+  "task",
+  "joinhandle",
+  "handle.abort",
+  "shutdown_timeout",
+  "read_timeout",
+  "connect_timeout"
  ],
  "coding-rust-use-modern-libraries": [
   "choosing",

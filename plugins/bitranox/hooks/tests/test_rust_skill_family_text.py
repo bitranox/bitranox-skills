@@ -17,6 +17,7 @@ RUST_SKILLS = (
     "coding-rust-use-modern-libraries",
     "coding-rust-data-architecture",
     "coding-rust-performance-review",
+    "coding-rust-resilience",
 )
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 

@@ -17,7 +17,8 @@ yaml = pytest.importorskip("yaml")
 SKILLS_DIR = Path(__file__).resolve().parents[2] / "skills"
 GENERIC = "coding-resilience"
 PYTHON = "coding-python-resilience"
-COMPANIONS = (PYTHON,)
+RUST = "coding-rust-resilience"
+COMPANIONS = (PYTHON, RUST)
 FAMILY = (GENERIC, *COMPANIONS)
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 ROUTE_HEADING = "## Route by language"
@@ -59,7 +60,19 @@ MOVED_TO_PYTHON = (
     "server.abort_clients()",
     "writer.transport.abort()",
 )
+# What the Rust companion states as measured, by a phrase of each.
+RUST_RULES = (
+    "**`tokio::time::timeout` drops the future it wraps",
+    "**`timeout` around a `JoinHandle` leaves the task running.**",
+    "`handle.abort()`",
+    "**A running `spawn_blocking` closure cannot be cancelled.**",
+    "`AtomicBool`",
+    "`Runtime::shutdown_timeout(d)`",
+    "**The async and the blocking `reqwest` client have different defaults.**",
+    "`read_timeout`",
+)
 PYTHON_ONLY = ("tenacity", "httpx2", "asyncio", "TIMEOUT_MAX", "isfinite", "shutil.", "os.cpu_count")
+RUST_ONLY = ("tokio", "reqwest", "JoinHandle", "spawn_blocking")
 
 
 def _text(skill):
@@ -137,11 +150,16 @@ def test_the_python_companion_holds_each_moved_rule(phrase):
     assert _flat(phrase) in _flat(_text(PYTHON))
 
 
-def test_the_router_names_no_python_call():
+@pytest.mark.parametrize("phrase", RUST_RULES)
+def test_the_rust_companion_holds_each_measured_rule(phrase):
+    assert _flat(phrase) in _flat(_text(RUST))
+
+
+def test_the_router_names_no_language_call():
     # The route table names the companion's content, so only the text around it is judged.
     rest = _body(GENERIC).replace(_route_section(), "")
-    found = [token for token in PYTHON_ONLY if token in rest]
-    assert found == [], f"{GENERIC} names Python calls outside its route section: {found}"
+    found = [token for token in PYTHON_ONLY + RUST_ONLY if token in rest]
+    assert found == [], f"{GENERIC} names language calls outside its route section: {found}"
 
 
 @pytest.mark.parametrize("skill", FAMILY)

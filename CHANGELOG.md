@@ -36,6 +36,8 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - `coding-python-resilience`, the Python companion of `coding-resilience`: `tenacity` with the
   errors it retries, client timeouts, checking a user-supplied timeout, and the two asyncio
   shutdowns that hang, moved out of the router.
+- `coding-rust-resilience`, its Rust companion: what a tokio timeout stops and what runs on (a spawned
+  task, a `spawn_blocking` closure), how to stop it, and what the reqwest timeouts bound.
 
 ### Changed
 

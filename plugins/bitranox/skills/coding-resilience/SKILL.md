@@ -1,6 +1,6 @@
 ---
 name: coding-resilience
-description: Use when code depends on any external resource that can be absent, slow, flaky, rate-limited, or vanish mid-run - a network connection, remote service or HTTP/REST API, proxy, DNS name, database or connection pool, mount, disk space, CPU/memory headroom, or SSH/VNC session. Keywords - retry, backoff, jitter, timeout, health check, circuit breaker, graceful degradation, self-healing, pool eviction, rate limit, 429, connection reset, flaky, hang. For where resilience lives in a layered app see coding-clean-architecture; for library picks see coding-python-use-modern-libraries. Routes Python to coding-python-resilience.
+description: Use when code depends on any external resource that can be absent, slow, flaky, rate-limited, or vanish mid-run - a network connection, remote service or HTTP/REST API, proxy, DNS name, database or connection pool, mount, disk space, CPU/memory headroom, or SSH/VNC session. Keywords - retry, backoff, jitter, timeout, health check, circuit breaker, graceful degradation, self-healing, pool eviction, rate limit, 429, connection reset, flaky, hang. For where resilience lives in a layered app see coding-clean-architecture; for library picks see coding-python-use-modern-libraries. Routes Python to coding-python-resilience and Rust to coding-rust-resilience.
 ---
 
 # Design for self-healing; never assume an external resource is up
@@ -18,6 +18,7 @@ not in the domain - see `bitranox:coding-clean-architecture`.
 | Code that uses the resource | Load as well                                                                                                             |
 |-----------------------------|--------------------------------------------------------------------------------------------------------------------------|
 | Python                      | `bitranox:coding-python-resilience` (`tenacity`, client timeouts, checking a timeout value, asyncio shutdowns that hang) |
+| Rust                        | `bitranox:coding-rust-resilience` (what a tokio timeout stops and what runs on, reqwest timeouts and their defaults)     |
 | anything else               | nothing: this skill alone; map each part by its role, as below                                                           |
 
 **Any other language** (Go, TypeScript, Java, Bash, ...) has no companion: map each part by its
