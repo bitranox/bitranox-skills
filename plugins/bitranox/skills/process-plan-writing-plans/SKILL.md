@@ -317,6 +317,11 @@ one-character change that makes the replay report a difference. Re-run its repla
 planted control yourself before relying on it, and log the substitution as a decision. Measured:
 six tasks executed from such a plan surfaced no plan-text defect, only review-level findings.
 
+When milestones are drafted one at a time, point each new drafter brief at the newest adapted
+copy of the plan-proving tooling (generator, replay and build-from-plan scripts, battery specs),
+kept outside the previous drafter's clone before that clone was deleted, never at an older
+milestone's copy, which the new drafter would adapt again.
+
 A plan step that runs a file from ANOTHER repo (a battery spec, a fixture, a script) names it by
 absolute path, or by a path relative to a root the step states. Plans are executed in nested
 worktrees (`<repo>/.claude/worktrees/<name>`), where a relative path written from the main

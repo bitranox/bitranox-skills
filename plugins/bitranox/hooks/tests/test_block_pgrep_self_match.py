@@ -544,3 +544,49 @@ def test_a_kill_that_does_not_consume_a_cmdline_listing_passes(monkeypatch, comm
 ])
 def test_a_kill_that_consumes_a_cmdline_listing_through_another_route_blocks(monkeypatch, command):
     assert run_main(monkeypatch, command) == 2
+
+
+# --- text typed into a remote console ------------------------------------------------------------
+#
+# Pins the module docstring's Decision: typed console text is NOT exempted (the recorded refusal
+# went through a wrapper script, and a local-desktop VNC target really self-matches), and the
+# refusal names how to type it instead.
+
+_TYPED_INTO_CONSOLE = [
+    # The recorded refusal, through a wrapper script around vnc-remote-control.
+    "WAIT=8 $S/v.sh t6 type --us-shift 'clear; pkill -f \"tailscale up\"; sleep 3' --enter",
+    # The same text typed by the CLI's own name.
+    "vnc-remote-control --port 15900 type 'pkill -f \"tailscale up\"' --enter",
+    "uvx vnc-remote-control --port 15900 type \"pkill -f 'tailscale up'\" --enter",
+]
+
+
+@pytest.mark.parametrize("command", _TYPED_INTO_CONSOLE)
+def test_text_typed_into_a_remote_console_stays_blocked_and_names_the_fix(
+        monkeypatch, capsys, command):
+    assert run_main(monkeypatch, command) == 2
+    err = capsys.readouterr().err
+    assert "TYPE into a remote console" in err
+    assert "`pkill -x <name>` there" in err
+
+
+@pytest.mark.parametrize("command", [
+    # The two forms the refusal names pass when typed: -x matches comm, and the bracket literal is
+    # nowhere else in the command.
+    "vnc-remote-control --port 15900 type 'pkill -x tailscale' --enter",
+    "$S/v.sh t6 type --us-shift 'pkill -f \"[t]ailscale up\"' --enter",
+])
+def test_the_forms_the_refusal_names_pass_when_typed(monkeypatch, command):
+    assert run_main(monkeypatch, command) == 0
+
+
+@pytest.mark.parametrize("command", [
+    # Real self-matches on the far side or here, which no console exemption may reopen.
+    "ssh host 'pkill -f x'",
+    "bash -c 'pkill -f x'",
+    # A typing call beside a LOCAL pkill -f outside the typed text.
+    "vnc-remote-control --port 15900 type 'ls' --enter; pkill -f \"tailscale up\"",
+    "vnc-remote-control --port 15900 type \"$(pgrep -f 'sleep 900')\" --enter",
+])
+def test_quoted_and_local_calls_beside_a_console_stay_blocked(monkeypatch, command):
+    assert run_main(monkeypatch, command) == 2

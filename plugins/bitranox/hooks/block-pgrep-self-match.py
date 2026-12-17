@@ -62,7 +62,38 @@ These forms are NOT blocked because they cannot self-match or already handle it:
 
 A pgrep/pkill named inside a quoted argument of any OTHER program - `ssh host
 'pkill -f x'`, `xargs pkill -f x` - still reads as a call; most of those really run
-it. Bracket its first letter to pass a mention that does not.
+it. Bracket its first letter to pass a mention that does not. That includes text
+TYPED into a remote console (`vnc-remote-control type 'pkill -f "x y"'`, or a
+script wrapping it): it never runs here, but it is not exempted (see Decisions),
+and the refusal names `pkill -x` and the bracket form as the way to type it.
+
+Decisions:
+    Text typed into a remote console is NOT exempted; the refusal names the fix for
+    it instead. Why: the one recorded refusal of typed text (2026-12-03, stopping
+    stuck CLI calls inside a firewall VM over VNC) went through a scratch wrapper
+    script (`<wrapper>.sh type '... pkill -f "..." ...'`), never
+    through `vnc-remote-control` by name, so an exemption keyed on that program's
+    `type` verb would not have passed it. Evidence (2026-12-14 replay over every
+    recorded session): 285 distinct `vnc-remote-control` calls, 13 of them `type`,
+    none typing a pgrep/pkill; of this hook's 245 refusals among 292,950 distinct
+    Bash calls, 1 was typed console text (the wrapper call above) and the prototype
+    below passed 0 of the 245. A wrapper is a name no list can hold, and exempting
+    the quoted argument of any program reopens `ssh host 'pkill -f x'`, a real
+    self-match on the far side. The exemption is not even safe for the CLI by name:
+    when the VNC target is this host's own desktop, the typed pkill runs on this
+    kernel and does match this shell. `pkill -x <name>` and the bracket form pass
+    this hook when typed and stop the remote process just as well (the queued report
+    says the incident was finished with `pkill -x`). Pinned by
+    test_text_typed_into_a_remote_console_stays_blocked_and_names_the_fix.
+    Reopen if: refusals of `vnc-remote-control type` called BY NAME recur in a
+    replay, or the typing CLI gains a file or stdin input the skill can recommend.
+    - Rejected: exempting the TEXT operand of `vnc-remote-control ... type` when each
+      typed pgrep/pkill is its typed statement's own program (prototyped and tested:
+      it kept `ssh`, `sh -c`, `sudo` inside the typed text and a local call beside it
+      blocked). It passed none of the recorded refusals and cost about 110 lines.
+    - Rejected: the same exemption after a `type` verb of ANY program, which would
+      have passed the wrapper call. `xdotool type` types into a LOCAL window, where a
+      typed pkill really runs on this host.
 
 Pure standard library: no jq, no shell. Reads the PreToolUse event JSON on stdin.
 Exit 2 blocks the call and shows stderr to the model; every other path (including
@@ -830,6 +861,9 @@ def main() -> int:
         "    not the full cmdline, so this shell cannot match);",
         "  - if you must use -f: bracket the first char ([n]ginx) AND keep that keyword",
         '    out of every echo/printf label in the same command; or add | grep -vw "$$".',
+        "  - text you TYPE into a remote console (vnc-remote-control type, or a script",
+        "    wrapping it) is judged the same way, since it sits in this shell's argv: type",
+        '    `pkill -x <name>` there, or bracket it (`pkill -f "[n]ame args"`).',
     ]
     return shell_text.refuse("\n".join(msg))
 

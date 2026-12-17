@@ -108,6 +108,7 @@ swap it out.
   It is a drop-in for orjson only with these settings:
 
   ```python
+  import json
   import math
   from pathlib import Path
 
@@ -137,8 +138,29 @@ swap it out.
       return value
 
 
+  def _nan_to_null(value: object) -> object:  # json.dumps would write NaN and Infinity
+      if isinstance(value, float) and not math.isfinite(value):
+          return None
+      if isinstance(value, dict):
+          return {key: _nan_to_null(item) for key, item in value.items()}
+      if isinstance(value, (list, tuple)):
+          return [_nan_to_null(item) for item in value]
+      return value
+
+
   def write_json(path: Path, data: object) -> None:
-      body = pydantic_core.to_json(_sorted(data), indent=2, inf_nan_mode="null")
+      value = _sorted(data)
+      try:
+          body = pydantic_core.to_json(value, indent=2, inf_nan_mode="null")
+      except pydantic_core.PydanticSerializationError as error:
+          if "Maximum serialization depth exceeded" not in str(error):
+              raise
+          # to_json writes at most 98 levels on Windows (254 on Linux); stdlib json goes deeper
+          text = json.dumps(
+              _nan_to_null(value), indent=2, ensure_ascii=False, allow_nan=False,
+              default=pydantic_core.to_jsonable_python,  # datetime, Decimal, set as to_json
+          )
+          body = text.encode()
       path.write_bytes(body + b"\n")  # bytes, UTF-8, non-ASCII kept as is
   ```
 
@@ -151,6 +173,22 @@ swap it out.
   reader parses it with pydantic or replaces the `Z` first), a `Decimal` as a string, a set as a
   list, and a non-string dict key as a string; it reads integers of any size exactly, and refuses
   nesting deeper than 200 levels, a lone surrogate escape and trailing text.
+
+  Writing has its own depth limit, and it depends on the OS: `to_json` writes at most 98 levels on
+  Windows and 254 on Linux (levels count containers: 98 levels is a value inside 98 nested lists or
+  dicts), then raises `PydanticSerializationError` with `Maximum serialization depth exceeded`. The
+  limit is a constant compiled into pydantic-core, lower on Windows (measured on 2.50.5, CPython
+  3.10, 3.12, 3.14 and 3.15). Reading refuses more than 200 levels on both, with a `ValueError` such
+  as `recursion limit exceeded at line 1 column 202`, so a value 201 to 254 levels deep writes on
+  Linux and does not read back. Without a fallback, a test with 99 to 254 levels passes on Linux and
+  fails only on a Windows runner, so a Linux-only check never sees it. That is why `write_json`
+  falls back to stdlib `json` on exactly that message, mapping NaN and infinity to `null` first and
+  converting a datetime, `Decimal` or set with `to_jsonable_python`: for the same string-keyed data
+  it writes the same text as `to_json`, apart from some float exponents (`1e-07` for `1e-7`). Its
+  own ceiling is the recursion limit (`RecursionError` past about 500 levels on 3.10 and 3.11, about
+  1000 on 3.12 to 3.15, measured on Linux), above the read limit. Pin the fallback with a test that
+  writes 300 levels and reads the file back with `json.loads`: it reaches the fallback on every OS,
+  so a reworded message fails on Linux too.
 
 - **Reading a large JSON array one element at a time without a new dependency** (the table row
   above): open the file in binary mode and read chunks through

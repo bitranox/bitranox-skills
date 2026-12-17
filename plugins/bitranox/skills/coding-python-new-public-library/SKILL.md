@@ -1,6 +1,6 @@
 ---
 name: coding-python-new-public-library
-description: Use when creating or scaffolding a NEW public bitranox Python library - a pip-installable package with a rich-click CLI, CI across Python 3.10-3.15 on Linux/macOS/Windows, and a PyPI release - or when installing or using a library built from the bitranox_template_py_lib template. Keywords - new library, scaffold, project template, rename-project, bmk, make test, make release, uv pip install.
+description: Use when creating or scaffolding a NEW public bitranox Python library - a pip-installable package with a rich-click CLI, CI across Python 3.10-3.15 on Linux/macOS/Windows, and a PyPI release - when making an existing private package public for its first PyPI release, or when installing or using a library built from the bitranox_template_py_lib template. Keywords - new library, scaffold, project template, rename-project, bmk, make test, make release, uv pip install, first PyPI release, sdist contents, pending Trusted Publisher.
 ---
 
 # New public Python library (from the bitranox template)
@@ -18,6 +18,10 @@ sequence plus the pitfalls that a from-memory guess gets wrong.
 - Starting any new public bitranox Python library (a reusable package, optionally
   with a registered CLI command).
 - Installing or using a library that was built from this template.
+- Making an EXISTING private package public (its first public push and first PyPI release):
+  read `references/existing-private-repo.md` before the first push. It covers what the sdist
+  ships, scanning the tree and the history, dropping private history, the first PyPI upload, and
+  hosts with a uv cooldown.
 
 Not for: an application/service (use the app template,
 `github.com/bitranox/bitranox_template_py_cli`), or a one-off script.
