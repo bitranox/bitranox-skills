@@ -128,7 +128,9 @@ checkout. Nothing fetches; the audits, and every DRIFT message, name a repo whos
 - `python3 plugins/bitranox/hooks/repo-gate.py --mirrors` audits every pair, changed or not, and
   exits 1 when any pair has drifted or a twin is missing from `MIRRORED_SKILLS`, 2 when it could
   not run (outside the repo, or a crash). This is local only: the twins are sibling repos that a CI
-  clone does not have, so CI cannot run it.
+  clone does not have, so CI cannot run it. A pair whose marketplace text matches the twin in
+  another checkout of the tool repo (a linked worktree, at its newest text) reads in sync, with a
+  line naming that checkout; a drifted pair names the checkout closest to the marketplace text.
 - `repo-gate.py --mirror-of <tool-repo>` asks the same question from the other side, about that one
   repo's pair only. It is what a tool repo's release pipeline runs before pushing, where another
   repo's drift would be no reason to block. Safe to run anywhere: a repo with no mirrored skill, a
@@ -245,4 +247,5 @@ push within an hour whose key matches prints `reusing the green verdict` and ski
 gate by hand with `bash githooks/pre-push < /dev/null` (the same mode and dependency set), then
 push. `REPO_GATE_NO_REUSE=1` forces a re-run; a red run deletes the verdict.
 
-`git push --no-verify` bypasses it for a genuine emergency.
+`git push --no-verify` bypasses it for a genuine emergency. A push that only deletes remote refs
+(`git push origin --delete <branch>`) ships no tree, so the hook skips the gate for it.

@@ -90,6 +90,9 @@ Self-Review you may hand off is the run of the plan's code (item 9 there says ho
   or page; the last of them re-measures the size.
 - In an existing or template-derived repo, read its gate configuration before writing task code (type-checker include and exclude, lint per-file-ignores, selected rule families) and make every code block pass it. Test any glob-scope assumption on scratch files instead of reading the pattern.
 - When a cross-cutting check (a lease, a lock gate, an audit hook) must cover a resource the code reaches through more than one path, plan a task that unifies the paths FIRST and put the check in the one remaining path. A per-path check doubles what must stay in sync and keeps behaviour the paths already differ on.
+- Before planning one branch per feature group, or a task that changes a file with a twin in
+  another repo (a skill page a marketplace mirrors, a vendored copy), Read
+  [references/proving-the-plan.md](references/proving-the-plan.md), "Branches and twins".
 
 This structure informs the task decomposition. Each task should produce self-contained changes that make sense independently.
 
@@ -289,9 +292,13 @@ Three ways the run can check the wrong thing:
   120-column repo joined a 110-column target's wrapped return onto one 113-character line, and
   rewrote a bare `placements=...,` line into the tuple assignment `placements = (...,)`.
 
+Before the run, Read [references/proving-the-plan.md](references/proving-the-plan.md): more traps
+(child processes, floor Python and platforms, unreachable gate stages, generated blocks), drafter
+fan-outs, and review rounds on the plan.
+
 This item stays owed when a subagent drafted the tasks: a drafter reads its own code back, and
 its report is no evidence that anything ran. The run is also the one part of this review you may
-hand off. Dispatch a pinned `opus` agent with this item's text, the three traps included, to
+hand off. Dispatch a pinned `opus` agent with this item's text, the traps and that page included, to
 extract and run the plan in a scratch clone (`git clone --no-local <repo> <scratch dir>`), ending
 with the repo's full gate with every task applied, while you work the other items yourself. It
 returns each defect and each surviving battery arm with the command it ran and the output.

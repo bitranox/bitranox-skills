@@ -16,7 +16,10 @@ goes wrong, and it went wrong the same three ways often enough to be worth a too
   A kill whose every failing test died on a raised exception or an ERROR line (setup, teardown,
   collection) and on no assertion prints `KILLED BY ERROR` (`"killed_by": "error"` in the JSON;
   `"assertion"` or `"unknown"` otherwise): the mutation broke something, but the test never
-  reached the check it exists for, so narrow the mutation until an assertion fails.
+  reached the check it exists for. Narrow the mutation until an assertion fails, or fix the TEST,
+  which is often the likelier cause: an input it means to be ignored is garbage, so the mutant
+  that stops ignoring it raises on it (give it a valid value), or it indexes a field only one
+  outcome carries before asserting the exit code (a `KeyError`; assert the code first).
 * **One mutation was not enough.** Layered validation absorbs a single-layer break: a short field
   zero-fills and a later check catches it anyway, so the arm stays green and reads as a weak test.
   `--mutate` repeats, and every mutation is applied together as ONE arm.
@@ -61,7 +64,12 @@ is the one outcome worse than a wrong verdict.
   red, when the test's only exit is the behaviour being mutated. Unbounded, that hangs this tool
   and the whole battery behind it. `--timeout` bounds
   the arm and reports the hang as its own verdict, never as `killed`. The restore still runs when
-  the timeout fires: the copy is taken before the first edit and put back in a `finally`.
+  the timeout fires: the copy is taken before the first edit and put back in a `finally`. pytest
+  runs on after a first failure, so a TIMEOUT can hide a kill: the arm's tests that had already
+  FAILED by then are named (`failed_before_timeout`), and the bound must exceed the longest wait
+  of ANY test the arm runs, not only the one meant to catch it. The kill takes the arm's process
+  tree only, so a container, work dir or temp build it started can outlive it: check before a
+  re-run.
 
 WHICH INTERPRETER RUNS THE ARM decides whether the verdict means anything: the arm is
 `<runner> -m pytest`, and a runner without pytest or the project's dependencies fails every arm for
@@ -82,8 +90,11 @@ line as the reason, and a mutant that did not build (`error[E...]`, `could not c
 noticing it. The command's own summary is not parsed, so read the reason before believing a kill.
 Leading `NAME=value` tokens (`--cmd "CARGO_TARGET_DIR=/x cargo test"`) are the environment of the
 baseline and every arm, as a shell reads them for one command; nothing in them is expanded.
-`--battery` with `--cmd` needs no `tests` in the spec. A killed or inconclusive `--cmd` arm prints
-the end of its output (`output_tail` in `--json`), and `--log-dir DIR` keeps each arm's whole output,
+`--battery` with `--cmd` needs no `tests` in the spec. An arm that exited 0 having run ZERO tests
+(every cargo `test result` line `0 passed; 0 failed`, or pytest's `no tests ran`) is INCONCLUSIVE,
+never SURVIVED: `--revert` of a file that also holds the new test (a Rust `#[cfg(test)]` module)
+reverts the test away too, so prove such a test with `--mutate` on the production line.
+A killed or inconclusive `--cmd` arm prints the end of its output (`output_tail` in `--json`), and `--log-dir DIR` keeps each arm's whole output,
 since the reason alone is one line and cannot tell a failed check from a crash. Every restore writes the original bytes back
 with a FRESH mtime: restoring the original mtime made it older than the build made from the
 mutant, so cargo and make reused the MUTANT build for the restored source.
@@ -99,7 +110,9 @@ times in one session, each copy re-deriving the cache purge, the summary parse a
 where arms.json is `{"tests": [NODEID, ...], "arms": [{"label": L, "file": F, "old": TEXT,
 "new": TEXT}, ...]}` (an arm may carry `"mutations": [{file, old, new}, ...]` to apply several
 together, and its own `"tests"`). Every anchor is checked before anything is written; the tests
-must pass UNMUTATED first (a red baseline refuses the battery, since then every arm reads KILLED);
+must pass UNMUTATED first - the top-level ones AND every test any arm names, since an arm's own
+test that is red on its own would read KILLED (a red baseline refuses the battery, since then
+every arm reads KILLED);
 each arm is applied, run, and restored in turn, reporting WHICH tests caught it (`caught_by`); and
 the baseline is run again at the end to prove the restores left a green tree. Exit 0 every arm
 killed, 1 some arm survived (the finding), 2 any arm inconclusive, timed out or in error, a red
@@ -160,6 +173,7 @@ Decisions:
 """
 from __future__ import annotations
 
+import argparse
 import ctypes
 import importlib.util
 import json
@@ -345,6 +359,14 @@ def command_runner(command, *, which=shutil.which):
 _DID_NOT_BUILD = re.compile(r"^error\[E\d+\]: |could not compile|compilation terminated|"
                             r":\d+:\d+: (?:fatal )?error: ", re.MULTILINE)
 _NO_MODULE = re.compile(r"No module named '?([\w.]+)'?")
+#: cargo's per-binary summary; an arm whose every one reads 0 passed and 0 failed ran no test.
+_CARGO_RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed", re.MULTILINE)
+#: pytest's summary when it collected nothing (exit 5).
+_PYTEST_NO_TESTS = re.compile(r"\bno tests ran\b")
+#: A pytest -vv progress line for a test that already failed, as it is printed while the run goes
+#: on: ``tests/t.py::test_x FAILED   [ 50%]``. Read from a TIMED-OUT arm's partial output.
+_PROGRESS_FAILED = re.compile(r"^(\S.*?::\S.*?) (?:FAILED|ERROR)(?:\s+\[\s*\d+%\])?\s*$",
+                              re.MULTILINE)
 
 #: How much of an arm's output a report carries. The whole output goes to --log-dir; a report is
 #: read in a terminal or a JSON envelope, where a test log of megabytes is not wanted.
@@ -381,8 +403,11 @@ def command_verdict(returncode: int | None, output: str) -> tuple[Verdict, str |
     summary is not parsed, so read the reason before believing a kill.
     """
     if returncode is None:
-        return Verdict.TIMEOUT, None
+        return Verdict.TIMEOUT, TIMEOUT_NOTE
     tail = next((line.strip() for line in reversed(output.splitlines()) if line.strip()), "")
+    zero = ran_zero_tests(returncode, output)
+    if zero is not None:
+        return Verdict.INCONCLUSIVE, zero
     if returncode == 0:
         return Verdict.SURVIVED, None
     if returncode in (126, 127):
@@ -392,6 +417,33 @@ def command_verdict(returncode: int | None, output: str) -> tuple[Verdict, str |
         return (Verdict.INCONCLUSIVE,
                 f"exit {returncode}: the mutant did not build ({built.group(0).strip()})")
     return Verdict.KILLED, f"exit {returncode}: {tail}"
+
+
+def ran_zero_tests(returncode: int, output: str) -> str | None:
+    """Why a ``--cmd`` arm that exited 0 (or pytest's 5) ran no test at all, else None. PURE.
+
+    Measured: `--revert` of a Rust file whose `#[cfg(test)]` module holds the new test reverted
+    the test away with the fix, cargo printed `0 passed; 0 failed; N filtered out` and exited 0,
+    and the arm read SURVIVED - "the test does not catch it" - for a test that did.
+    """
+    results = _CARGO_RESULT.findall(output)
+    if returncode == 0 and results and all(p == "0" and f == "0" for p, f in results):
+        return ("the command ran zero tests (every cargo 'test result' line reads 0 passed; "
+                "0 failed): the arm proves nothing. A test living in the same file as the code "
+                "is removed by --revert of that file; --mutate the production line instead")
+    if returncode in (0, 5) and _PYTEST_NO_TESTS.search(output):
+        return "the command ran zero tests (pytest: no tests ran): the arm proves nothing"
+    return None
+
+
+def failed_before_timeout(output: str) -> list[str]:
+    """The node ids a timed-out pytest arm had already reported FAILED or ERROR. PURE.
+
+    pytest runs on after the first failure, so an arm whose mutation a fast test already failed
+    still read TIMEOUT while another test's wait ran out the clock; measured, a rerun at three
+    times the timeout read KILLED. The `-vv` progress lines carry each result as it happens.
+    """
+    return list(dict.fromkeys(_PROGRESS_FAILED.findall(output or "")))
 
 
 def runner_hint(output: str, runner) -> str | None:
@@ -482,8 +534,29 @@ def _verdict_label(report) -> str:
     return label
 
 
-_BY_ERROR_NOTE = ("every caught test failed on an error, not an assertion - narrow the mutation "
-                  "until the assertion the test exists for fails")
+_BY_ERROR_NOTE = ("every caught test failed on an error, not an assertion. Either narrow the "
+                  "mutation until the assertion the test exists for fails, or fix the TEST: an "
+                  "input it means to be IGNORED must be valid (garbage makes the mutant that stops "
+                  "ignoring it raise before the assertion), and the exit code or ok flag is "
+                  "asserted on its own line BEFORE indexing a field only one outcome carries")
+_KEYERROR_NOTE = ("a KeyError means the mutant's output lacks a key the test indexes before its "
+                  "assertion (the mutation changed the outcome's shape): assert the exit code or "
+                  "ok flag on its own line first, so the mutation fails an assertion")
+
+
+def by_error_note(report) -> str:
+    """The note under a KILLED BY ERROR arm, naming the KeyError case when that is the reason."""
+    if str(report.get("failure") or "").startswith("KeyError"):
+        return f"{_BY_ERROR_NOTE}. Here: {_KEYERROR_NOTE}"
+    return _BY_ERROR_NOTE
+
+
+#: Said for every timed-out arm: the kill takes the arm's process tree, never what it started
+#: outside it. Measured: a timed-out arm left a running docker build container and a work dir,
+#: and a re-run would have raced them.
+TIMEOUT_NOTE = ("the arm was killed at the timeout; anything it started outside its process tree "
+                "(a container, a work dir, a temp build) may still be there - check and stop it "
+                "before re-running")
 
 
 def failed_nodeids(output: str) -> list[str]:
@@ -964,6 +1037,15 @@ def run_arm(planned, nodeid, *, runner=None, timeout=None, command=False, log_pa
         verdict = verdict_for(returncode, output)
         reason = did_not_run_reason(returncode, output or "") or failure_reason(output) or (
             runner_hint(output, runner) if verdict == Verdict.INCONCLUSIVE else None)
+    already_failed = failed_before_timeout(output) if verdict == Verdict.TIMEOUT and not command \
+        else []
+    if verdict == Verdict.TIMEOUT and not command:
+        reason = TIMEOUT_NOTE
+        if already_failed:
+            reason = (f"{', '.join(already_failed)} had already FAILED before the timeout, so the "
+                      f"arm is likely KILLED: rerun with a --timeout above the longest wait of "
+                      f"ANY test the arm runs, or --test only the test meant to catch it; "
+                      f"{TIMEOUT_NOTE}")
     return {
         "mutations": [{"path": str(p)} for p, _, _ in planned],
         "test": nodeid,
@@ -972,6 +1054,7 @@ def run_arm(planned, nodeid, *, runner=None, timeout=None, command=False, log_pa
         "verdict": verdict,
         "failure": reason,
         "caught_by": [] if error or command else failed_nodeids(output),
+        "failed_before_timeout": already_failed,
         "killed_by": (killed_by(output or "") if verdict == Verdict.KILLED and not command
                       else None),
         "output_tail": output_tail(output or ""),
@@ -1088,11 +1171,26 @@ def _restore(saved) -> bool:
     return restored
 
 
+#: The --battery file's layout, shown by --help: it lived only in the module docstring, and a
+#: session writing its first spec had to grep the source for it.
+BATTERY_SPEC_HELP = """\
+--battery SPEC.json layout:
+  {"tests": ["tests/t.py::test_a", ...],
+   "arms": [{"label": "L", "file": "src/x.py", "old": "TEXT", "new": "TEXT"},
+            {"label": "L2", "mutations": [{"file": F, "old": O, "new": N}, ...],
+             "tests": ["tests/t.py::test_b"]}]}
+  "tests" (top level) runs for every arm without its own; an arm's own "tests" replaces it for
+  that arm. The baseline runs every listed test unmutated, first and last. A bare list of arms
+  is accepted too (then --test names the tests). With --cmd the spec needs no "tests"."""
+
+
 def _parse(argv):
     ap = EnvelopeArgumentParser(
         envelope_command="mutation_arm",
         description="Mutate by exact anchor, run one test arm (or a battery of labelled arms), "
-                    "restore from a copy taken first.")
+                    "restore from a copy taken first.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=BATTERY_SPEC_HELP)
     ap.add_argument("--mutate", nargs=3, action="append", metavar=("FILE", "OLD_FILE", "NEW_FILE"),
                     help="repeatable; every mutation is applied together as ONE arm")
     ap.add_argument("--revert", nargs=2, action="append", metavar=("FILE", "REV"),
@@ -1208,7 +1306,7 @@ def _main_single(args, runner, source, recovery: Recovery | None = None) -> int:
         if report["failure"]:
             print(f"  reason: {report['failure']}")
         if report.get("killed_by") == "error":
-            print(f"  note: {_BY_ERROR_NOTE}")
+            print(f"  note: {by_error_note(report)}")
         if report["log"]:
             print(f"  log: {report['log']}")
         _print_output_tail(report)
@@ -1416,8 +1514,11 @@ def run_battery(arms, tests, *, runner, timeout=None, command=False, log_dir=Non
     restore stops the battery - the next arm would mutate a file that is not the original.
     """
     purge_bytecode([path for _, planned, _ in arms for path, _, _ in planned])
-    result = {"tests": tests, "baseline": _baseline(runner, tests, timeout, command), "arms": [],
-              "final_baseline": None}
+    # Every test ANY arm runs, unmutated: an arm's own tests outside the top-level list were never
+    # run green, so one already red on its own read KILLED beside a GREEN baseline (measured).
+    checked = list(dict.fromkeys([*tests, *(t for _, _, own in arms for t in own or [])]))
+    result = {"tests": checked, "baseline": _baseline(runner, checked, timeout, command),
+              "arms": [], "final_baseline": None}
     if not result["baseline"]["green"]:
         return result
     for index, (label, planned, arm_tests) in enumerate(arms):
@@ -1431,7 +1532,7 @@ def run_battery(arms, tests, *, runner, timeout=None, command=False, log_dir=Non
         result["arms"].append({"label": label, **report})
         if not report["restored"]:
             break
-    result["final_baseline"] = _baseline(runner, tests, timeout, command)
+    result["final_baseline"] = _baseline(runner, checked, timeout, command)
     return result
 
 
@@ -1505,7 +1606,7 @@ def _print_battery(result) -> None:
             line += f"  ({arm['failure']})"
         print(line)
         if arm.get("killed_by") == "error":
-            print(f"    note: {_BY_ERROR_NOTE}")
+            print(f"    note: {by_error_note(arm)}")
         _print_output_tail(arm, indent="    ")
     if result["final_baseline"] is not None:
         print(f"final baseline: {'GREEN' if result['final_baseline']['green'] else 'RED'}")

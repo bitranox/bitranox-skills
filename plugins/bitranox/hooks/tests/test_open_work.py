@@ -385,6 +385,46 @@ def test_add_refuses_a_rank_another_lines_text_cites(tmp_path):
     assert [it.rank for it in ow.list_items(p)] == [20]
 
 
+def _commit_in(repo, message):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"})
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", message],
+                   check=True, env=env)
+
+
+def test_add_refuses_a_rank_a_commit_message_cites(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git_init(repo)
+    _commit_in(repo, "close [910]: the parser fix shipped")
+    p = repo / "OPEN-WORK.md"
+    _add(p, 20)
+    with pytest.raises(ow.RankTaken, match="commit message.*free tens nearby: 900, 920"):
+        _add(p, 910)
+    assert [it.rank for it in ow.list_items(p)] == [20]
+    _add(p, 920)                                  # a rank no message cites still goes in
+    assert ow.history_cited_ranks(repo) == {910}
+
+
+def test_history_outside_a_repo_takes_no_rank(tmp_path):
+    assert ow.history_cited_ranks(tmp_path) == set()
+    p = tmp_path / "OPEN-WORK.md"
+    _add(p, 910)
+    assert [it.rank for it in ow.list_items(p)] == [910]
+
+
+def test_an_origin_with_a_parenthetical_is_still_that_origin(tmp_path):
+    line = ('- [ ] (2026-12-02) [470] USER (04:59, answering [460]): "fix it" | size: 1 '
+            '| open: o | next: n')
+    item = ow.parse_line(line)
+    assert item is not None and item.origin == ow.Origin.USER
+    assert item.what == '(04:59, answering [460]) "fix it"'
+    p = _backlog(tmp_path, line)
+    with pytest.raises(ow.RankOrder, match="open USER item 470"):
+        _add(p, 300, origin="FOUND")
+
+
 def test_free_ten_suggestion_skips_a_cited_rank(tmp_path):
     p = tmp_path / "OPEN-WORK.md"
     _add(p, 20, what="see [30]")

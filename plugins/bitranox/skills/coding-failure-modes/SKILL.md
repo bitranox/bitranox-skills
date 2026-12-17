@@ -36,7 +36,7 @@ fails without an error.
 | 9  | Locale and convention        | Which decimal sign, date order, alphabet, sort order, time zone, encoding?    | `12,5` read as text; an A-to-Z index that drops names starting with another script |
 | 10 | Platform and configuration   | Which operating system, filesystem, version, permission, unset setting?       | A rename across filesystems; an optional setting absent in production              |
 
-Three of them hide behind the normal case:
+Five of them hide behind the normal case:
 
 - **Axis 2 is not axis 1.** A rule over a span or a share ("below 5 for the last 3 minutes",
   "no login in 30 days", "more than 10% of the rows") has a number of samples behind it.
@@ -51,6 +51,14 @@ Three of them hide behind the normal case:
   alphabet or layout returns nothing where that locale lacks the item, so a behaviour that
   depends on the lookup can never happen there. Ask what the lookup returns in a locale that is
   not yours.
+- **Axis 6 includes a kill.** A process ended by a signal whose default action is to terminate
+  (SIGTERM from a service manager or a timeout, SIGHUP when the terminal closes, SIGKILL) runs
+  no `except`, `finally` or cleanup handler unless it installed one for that signal: the temp
+  file, the lock and the half-written output stay behind for the next run.
+- **Axis 10 includes who can read the output.** A copy, a cache, an export or a log line made
+  from a protected source can be readable by more users than the source (a mode-0600 file
+  written out as 0644 under the default umask, a temp file in a shared directory). Ask who can
+  read every file and message the behaviour writes.
 
 ## When you write the change
 
@@ -125,6 +133,8 @@ Three of them hide behind the normal case:
 
 1. **Build your own table from the spec before you open the author's table or the code.** Same
    steps 1 and 2. A table read first becomes the list you check, and its gaps become yours.
+   On a change too large to table every behaviour, table first the ones that write, delete,
+   send or run unattended, and name the behaviours you did not table.
 2. **Fill your rows from the code.** For each variant, find the line that decides it and write
    what the code does in place of a verdict. "Nothing, and nothing is logged" is a result.
 3. **Compare with the author's table.** Where none was handed in, say so in the review and go
@@ -141,7 +151,18 @@ Three of them hide behind the normal case:
    wrongly, for a variant ordinary use supplies, and nothing reports it. Medium: the same with
    a visible signal, or a variant that needs an unusual but possible environment. Low: only
    the trace is missing or late. An uncaught exception is a signal only where somebody reads
-   it; in an unattended job, rate a crash by the items it leaves unhandled.
+   it; in an unattended job, rate a crash by the items it leaves unhandled. When the dispatch
+   names its own scale (the Severity rubric of a full review: Critical, Important, Minor),
+   rate on that scale instead, by its own reach rule.
+   - **A variant the spec itself pins** (the spec says what happens to it, and the code does
+     that) is no finding against the code; if the pinned outcome is silent or harmful, it is a
+     question for the spec's owner, listed apart.
+   - **A disclosed `ASSUMED` row with all three parts** (statement, who confirms, what the user
+     sees) is no finding; one the hand-over calls "known, Low" without those parts is a row
+     like any other, rated by you, not by the label it came with.
+   - **A variant the review host cannot run** (another operating system, filesystem or
+     version) is rated from the code as read and marked "read, not run"; it is never dropped
+     for lack of a machine.
 6. **Return your table with the findings.** A review that lists findings without it has not
    shown which variants were looked at.
 

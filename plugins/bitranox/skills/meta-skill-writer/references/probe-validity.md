@@ -56,3 +56,28 @@ distinctive keyword, covers every listed tool) and record routing as unverified 
 artifact. A live routing answer can come only from a machine that does not have the skill
 installed. The discoverability check under Deployment is a different question: it tests the text
 that shipped, not a candidate against it.
+
+**A probe whose report reached nobody is a lost arm, not evidence.** A probe hands its report back
+to the agent that dispatched it, and that hand-back can fail ("the agent that spawned you is no
+longer running", or a result saying no report was delivered). Collect every probe before you go
+on: await each one in the foreground, or stay in your turn until every probe you dispatched has
+reported, and tick each report off the list of probes you sent. When a hand-back failed, look for
+the report in that probe's own transcript, `<session id>/subagents/agent-<agent id>.jsonl` in the
+session's project directory (the agent id is the one the dispatch result names; the report is its
+last message), before anything else. A probe whose report you
+cannot find is missing: do not count it as a pass or a failure, do not fill its cell from a
+summary, and re-run it.
+
+**A headless probe runs the user's hooks.** A `claude -p` run loads the user's settings and plugins
+by default, so their SessionStart, Stop and capture hooks run inside the probe: a self-improve or
+Stop gate can turn the probe into a capture session that writes memory files and answers that
+instead of the question, and SessionStart hooks write files such as `CLAUDE.md`, `CLAUDE.local.md`
+and `.remember/` into the probe directory. Run probes with `--setting-sources project` from a
+probe directory with no `.claude/settings.json`: the user's plugins and hooks then do not load,
+while the subscription login still works. Measured on haiku: 8 SessionStart hook events and 30
+plugins without the flag, 0 hook events and only the built-in plugins with it, both answering.
+`--bare` also skips hooks, but it accepts only an API key (`ANTHROPIC_API_KEY` or an
+`apiKeyHelper`), never the login. Use a fresh probe directory per arm: a reused one keeps the
+`.remember/` notes of the earlier run, which the next run's SessionStart feeds back in, so a GREEN
+arm can see what the RED arm wrote. Before and after each arm, check that the probe directory and
+`~/.claude/projects/<probe dir's dashkey>/memory/` hold no files the arm wrote.

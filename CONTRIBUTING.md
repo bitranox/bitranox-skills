@@ -259,5 +259,8 @@ a code fence does not count. Read a skill's earlier decisions with
 before editing it, and write new ones only with its `add` command. Additionally, a skill's
 frontmatter description must be trigger-first ("Use when <situations>...") and yield at least 3
 distinctive keywords - the skill router derives its trigger map from descriptions
-(`hooks/build_skill_triggers.py`; rebuild it when a description changes, the test suite checks the
-map is in sync).
+(`hooks/build_skill_triggers.py`). When a description changes, rerun both
+`python3 plugins/bitranox/hooks/build_skill_triggers.py` and
+`python3 plugins/bitranox/hooks/build_skill_docs.py` (the catalog quotes each description) and
+commit their output with the change: the test suite checks both are in sync, and the commit gate
+reports a stale one only after its full test run.

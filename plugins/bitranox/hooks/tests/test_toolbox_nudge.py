@@ -1819,3 +1819,53 @@ def test_claudemd_variance_fires_on_a_walk_over_every_claude_md(command):
 ])
 def test_claudemd_variance_stays_quiet_on_a_grep_naming_claude_md_as_a_path(command):
     assert _bash(command) != "claudemd_variance"
+
+
+# ---- a hand-written one-shot SYSTEM scheduled-task launcher: wintask's chore --------------------
+
+_SYSTEM_LAUNCH = """$action = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument 'x.ps1'
+$principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount
+Register-ScheduledTask -TaskName 'OneShot' -Action $action -Principal $principal -Force
+Start-ScheduledTask -TaskName 'OneShot'
+"""
+
+
+@pytest.mark.parametrize("text", [
+    _SYSTEM_LAUNCH,
+    _SYSTEM_LAUNCH.replace("'S-1-5-18'", "'NT AUTHORITY\\\\SYSTEM'"),
+])
+@pytest.mark.parametrize("tool_name", ["Write", "Bash"])
+def test_a_hand_written_system_task_launch_points_at_wintask(text, tool_name):
+    hit = N.match_tool(text, tool_name)
+    assert hit is not None and hit[0] == "wintask", hit
+
+
+@pytest.mark.parametrize("text", [
+    # a trigger makes it a scheduled or recurring job, not a one-shot run
+    _SYSTEM_LAUNCH.replace("Register-",
+                           "$t = New-ScheduledTaskTrigger -Daily -At '06:00'\nRegister-"),
+    # registered but never started here
+    _SYSTEM_LAUNCH.replace("Start-ScheduledTask -TaskName 'OneShot'\n", ""),
+    # not a SYSTEM task
+    _SYSTEM_LAUNCH.replace("'S-1-5-18'", "'srv'"),
+    # a launch through the jig names it
+    _SYSTEM_LAUNCH + "# superseded by wintask\n",
+])
+def test_other_scheduled_task_text_is_not_the_wintask_chore(text):
+    hit = N.match_tool(text, "Write")
+    assert hit is None or hit[0] != "wintask", hit
+
+
+def test_main_nudges_a_system_task_launch_when_wintask_is_installed(home, monkeypatch, capsys):
+    _with_tool(home, "wintask")
+    _feed(monkeypatch, {"tool_name": "Write", "session_id": "wt1",
+                        "tool_input": {"file_path": "/tmp/launch.ps1", "content": _SYSTEM_LAUNCH}})
+    assert N.main() == 0
+    assert "wintask" in capsys.readouterr().out
+
+
+def test_main_is_silent_on_a_system_task_launch_without_wintask(home, monkeypatch, capsys):
+    _feed(monkeypatch, {"tool_name": "Write", "session_id": "wt2",
+                        "tool_input": {"file_path": "/tmp/launch.ps1", "content": _SYSTEM_LAUNCH}})
+    assert N.main() == 0
+    assert "wintask" not in capsys.readouterr().out

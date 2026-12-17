@@ -24,8 +24,10 @@ So this takes an ANCHOR (a substring that identifies the paragraph) rather than 
 when the anchor is missing or matches more than one paragraph, and reports the changed line range
 and the line delta so the caller can check the radius against the change they meant to make.
 
-Paragraph = the maximal run of non-blank lines around the anchor, stopping at an ATX heading or a
-thematic break (a heading directly above or below prose is its own block). It is REFUSED rather
+Paragraph = the maximal run of non-blank lines around the anchor, stopping at an ATX heading, a
+thematic break or a code fence (a heading directly above or below prose is its own block, and a
+list item's text followed with no blank line by its fenced example ends where the fence starts,
+so a `|` inside that example is never read as a table row of the item). It is REFUSED rather
 than reflowed when rewrapping would corrupt it: a table row, a fence line, a paragraph that sits
 inside a fenced code block, a blockquote (any line starting with '>'), a heading (ATX or setext),
 a list (the first line is an item, two or more lines start one, one follows a lead-in line
@@ -149,15 +151,31 @@ def _is_boundary(line: str) -> bool:
     return bool(_ATX.match(s) or _THEMATIC.match(s) or _SETEXT.match(s))
 
 
-def _paragraph_bounds(lines: list[str], idx: int) -> tuple[int, int]:
-    """Maximal run of non-blank, non-boundary lines containing `idx`, as 0-based [lo, hi]."""
+def _paragraph_bounds(lines: list[str], idx: int,
+                      fenced: frozenset[int] | set[int] = frozenset()) -> tuple[int, int]:
+    """Maximal run of non-blank, non-boundary lines containing `idx`, as 0-based [lo, hi].
+
+    A code fence ends a paragraph, as CommonMark has it: a list item's text followed with no blank
+    line by its fenced example made the fence's body part of the "paragraph", and a shell pipe
+    inside it refused the reflow as a table row. So a fence line, and a line `fenced` holds, is a
+    boundary for a run that starts outside a fence (one that starts inside stays inside, and is
+    refused as such).
+    """
     if _is_boundary(lines[idx]):
         return idx, idx
+    inside = idx in fenced
+
+    def joins(j: int) -> bool:
+        line = lines[j]
+        if not line.strip() or _is_boundary(line):
+            return False
+        return inside or (j not in fenced and not line.lstrip().startswith(_FENCES))
+
     lo = idx
-    while lo > 0 and lines[lo - 1].strip() and not _is_boundary(lines[lo - 1]):
+    while lo > 0 and joins(lo - 1):
         lo -= 1
     hi = idx
-    while hi + 1 < len(lines) and lines[hi + 1].strip() and not _is_boundary(lines[hi + 1]):
+    while hi + 1 < len(lines) and joins(hi + 1):
         hi += 1
     return lo, hi
 
@@ -305,12 +323,14 @@ def _list_refusal(block: list[str]) -> str:
 
 def _refusal(lines: list[str], lo: int, hi: int, fenced: set[int]) -> str:
     block = lines[lo : hi + 1]
-    if any(_TABLE in l for l in block):
-        return "paragraph contains a table row - refusing to reflow it"
-    if any(l.lstrip().startswith(_FENCES) for l in block):
-        return "paragraph contains a code fence - refusing to reflow it"
+    # The fence checks come first: a `|` inside a fenced example is a shell pipe, and naming it a
+    # table row sent the reader looking for a table that was not there.
     if any(i in fenced for i in range(lo, hi + 1)):
         return "paragraph is inside a fenced code block - refusing to reflow it"
+    if any(l.lstrip().startswith(_FENCES) for l in block):
+        return "paragraph contains a code fence - refusing to reflow it"
+    if any(_TABLE in l for l in block):
+        return "paragraph contains a table row - refusing to reflow it"
     if any(l.lstrip().startswith(">") for l in block):
         # Joining the lines keeps only the first '> ' and turns every later one into literal
         # text inside the quote. A '>' line under prose is a quote too (it interrupts the
@@ -379,12 +399,13 @@ def rewrap(text: str, anchor: str, width: int = 98) -> Result:
     if not hits:
         return Result(False, reason=f"anchor not found: {anchor!r}")
 
-    bounds = {_paragraph_bounds(lines, i) for i in hits}
+    fenced = _fenced_lines(lines)
+    bounds = {_paragraph_bounds(lines, i, fenced) for i in hits}
     if len(bounds) > 1:
         return Result(False, reason=f"anchor is ambiguous - matches {len(bounds)} paragraphs")
     lo, hi = bounds.pop()
 
-    if reason := _refusal(lines, lo, hi, _fenced_lines(lines)):
+    if reason := _refusal(lines, lo, hi, fenced):
         return Result(False, reason=reason, start_line=lo + 1, end_line=hi + 1)
 
     indent = lines[lo][: len(lines[lo]) - len(lines[lo].lstrip())]

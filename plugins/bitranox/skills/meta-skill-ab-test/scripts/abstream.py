@@ -146,6 +146,9 @@ class StreamAccount:
     output_by_id: dict[str, int] = field(default_factory=dict[str, int])
     per_message_model: dict[str, int] = field(default_factory=dict[str, int])
     result: Mapping[str, JsonValue] | None = None
+    # Every result record seen: a background-task wake-up after the first turn end emits another,
+    # whose duration_ms covers only its own segment, so more than one means the last is partial.
+    result_events: int = 0
     void_reasons: list[str] = field(default_factory=list[str])
     # The text of the last model record that carried any, on one line: the session's last words.
     # A record holding only a tool_use keeps the earlier text (the CLI writes each content block
@@ -248,6 +251,7 @@ class StreamAccount:
 
     def _feed_result(self, record: Mapping[str, JsonValue]) -> None:
         self.result = record
+        self.result_events += 1
         if not self.saw_init:
             self._void(NO_INIT_REASON)
         for model_id in _model_usage(record):
@@ -272,6 +276,9 @@ class StreamAccount:
 
         ``main_new_tokens`` is ``new_tokens``: EVERY model's new input, not the main model's alone.
         ``void_reasons`` names a missing init record even when no result record arrived.
+        ``last_result_duration_ms`` is the LAST result record's duration_ms, which after a wake-up
+        (``result_events`` above 1) covers only the last segment; the arm's elapsed time is the
+        dispatcher's ``wall_s``.
         """
         r = self.result or {}
         void_reasons = list(self.void_reasons)
@@ -283,7 +290,8 @@ class StreamAccount:
                 "main_output_tokens": self.output_tokens, "assistant_messages": self.assistant_messages,
                 "first_cache_read": self.first_cache_read, "per_message_model": self.per_message_model,
                 "per_model": self.per_model(), "total_cost_usd": r.get("total_cost_usd"), "num_turns": r.get("num_turns"),
-                "duration_ms": r.get("duration_ms"), "result_subtype": r.get("subtype"),
+                "last_result_duration_ms": r.get("duration_ms"), "result_events": self.result_events,
+                "result_subtype": r.get("subtype"),
                 "has_result": self.result is not None, "skipped_lines": self.skipped_lines,
                 "void_reasons": void_reasons, "last_text": self.last_text}
 

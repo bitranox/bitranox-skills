@@ -46,6 +46,8 @@ hypervisor snapshot, can cut the one path back in: before it, read
 | A host should give way to others, with no fixed cap                       | the ALTQ section of `references/limiters.md`             |
 | Every connection of every host drops at once while the line is full       | `gw_down_kill_states`, `references/remote-changes.md`    |
 | A shaper is set, yet latency under load still rises                       | measure the line, `references/limiters.md`               |
+| Installing pfSense CE in a VM, or replacing a bare-metal box by a VM      | `references/vm-install-and-migration.md`                 |
+| Hosts got new addresses after a config restore onto a new box             | leases are not in `config.xml`: the same reference       |
 
 **The first row is the one that gets missed.** Every instinct points at firewall rules, aliases,
 policy routing and gateways, and none of them is it.
@@ -142,6 +144,14 @@ ssh = ssh -i /path/to/key -o BatchMode=yes
 **Never merge the streams.** The ssh client's post-quantum warning is on stderr. `2>&1 | grep -v`
 is not the fix, it is the damage: it splices client diagnostics into whatever the parser reads,
 then filters some of them back out. Keep them apart and there is nothing to filter.
+
+**The console shell is tcsh, not sh.** A root shell on the box (console option 8, or one typed over
+a VNC console) rejects sh habits: `2>&1` fails `Ambiguous output redirect` (send both streams to a
+file with `>& file`, or pipe both with `|&`), the exit code is `$status`, a `\"` inside double
+quotes fails (put anything holding a double quote in single quotes), and an unquoted `[x]` pattern
+is globbed and fails `No match` (quote it). `pfsense.py` sends only `php` with its script on stdin,
+which any shell runs alike; a command line you write for `ssh <box> '...'` runs in the remote user's
+login shell, so read it first (`ssh <box> 'echo $SHELL'`) before using sh syntax there.
 
 **An empty tag means enabled.** `<enable></enable>` reads back as `""`, so
 `if (config_get_path("unbound/enable"))` is false for a running resolver. Compare against `null`.

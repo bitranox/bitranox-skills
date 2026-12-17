@@ -188,6 +188,10 @@ than inheriting the OS defaults. Under SYSTEM, `USERNAME` and `USERDOMAIN` name 
 
 `get_process` names a process as psutil does: on Windows `MemCompression` is `Get-Process`'s
 `Memory Compression` and PID 0 `System Idle Process` is `Idle`; match by `pid` where it matters.
+A `ProcessInfo` carries no command line, so it cannot tell two `python.exe` apart. On Windows read
+it from WMI, `ps.get_cim_instance("Win32_Process", where="Name = 'python.exe'")`, each instance's
+`properties["CommandLine"]` (with `ProcessId` and `ParentProcessId` beside it); not `wmic`, which
+current Windows 11 no longer ships.
 
 Known folders and shortcuts: `get_known_folder` takes a `KnownFolder` member or its .NET
 `SpecialFolder` name (`Desktop`, `MyDocuments`, `LocalApplicationData`, `ApplicationData`,
@@ -354,7 +358,7 @@ untrusted git), or no `sudo` for a runner's elevation. `pwshpy exec`, `pwshpy --
 (a no-op when already elevated) and a runner otherwise return the program's, command's or script's
 own code, so check the stderr line too.
 
-## Still writing a `.ps1`? Nine traps
+## Still writing a `.ps1`? Eleven traps
 
 When a `.ps1` is still the deliverable (pwshpy is not wanted on the target, or the script only
 forwards to a native tool), each of these passes a quick test and fails in use. `5.1` is Windows
@@ -371,6 +375,8 @@ otherwise); a trap listed for one shell does not occur on the other.
 | A probe reading a file another process may be writing (`Get-FileHash` or `Get-Content` in an "is the cache valid?" check before taking a lock) throws under `Stop` and ends the script | 5.1 and 7 | wrap the probe in `try/catch` returning `$false`, so a race means "re-extract under the lock"; the lock never covers a read made before it |
 | A number printed as text by `-f`, `.ToString()`, `Write-Host` args or bare output takes the culture: a German host prints `444,2`, the caller's `float()` raises, `[0-9.]+` keeps `444` | 5.1 and 7 | emit `$v.ToString([cultureinfo]::InvariantCulture)` or an integer; or parse `[0-9.,]+`, swap `,` for `.`; test on the host's real bytes |
 | `icacls p /grant:r SYSTEM:F Administrators:F` on a non-English host: the name does not resolve, icacls exits 1332 and applies NONE of the grants; `& echo ok` or `>nul` hides it | 5.1 and 7 | grant by SID: `*S-1-5-18:(OI)(CI)F`, `*S-1-5-32-544:(OI)(CI)F`; fail on `$LASTEXITCODE -ne 0`; read `icacls p` back |
+| `Get-Content -Raw f \| ConvertTo-Json` serialises the string with its added `PSPath`, `PSParentPath`, `PSChildName`, `PSDrive`, `PSProvider` and `ReadCount` properties: an object where the reader expects a string | 5.1 | cast it, `[string](Get-Content -Raw f)`, or read with `[IO.File]::ReadAllText($f)` |
+| `powershell -File s.ps1 a,b` or `pwsh -File s.ps1 a,b` passes ONE string `a,b`: the comma builds an array only inside PowerShell, so a `[string[]]` parameter gets one element | 5.1 and 7 | split it in the script (`$x = $x -split ','`), or pass the values as separate arguments |
 | A `"$t: done"` in a double-quoted string reads `$t:` as a scope/drive-qualified variable: a PARSE error, so the WHOLE script never starts, and a task running it exits non-zero with no output | 5.1 and 7 | write `"${t}: done"` or `"$($t): done"`; parse-check every `.ps1` before shipping it (below) |
 
 Test a forwarding wrapper with an empty string, an embedded double quote, `-v` and a `C:\` path.
@@ -384,7 +390,8 @@ one that runs the script there). Ship that check as its own small `.ps1` run wit
 `-File <check.ps1> <script.ps1>` (an inline `-Command` over ssh loses its `$` variables to the
 quoting layers):
 `param($path); $e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$e); $e.Count`
-(the `$t:` row is checked on pwsh 7.6.3 only; 5.1 is not re-run).
+(the `$t:` row is checked on pwsh 7.6.3 only; 5.1 is not re-run; the `ConvertTo-Json` and
+`a,b` rows on 5.1.26100 and pwsh 7.6.3).
 
 **The number trap breaks the consumer, not the script.** It bites in the Python (or shell) code
 that parses text a Windows host printed, typically over ssh, and nothing on that side hints that a

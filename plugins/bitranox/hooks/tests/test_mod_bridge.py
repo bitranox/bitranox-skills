@@ -111,6 +111,22 @@ def test_a_taken_rank_is_a_refusal_with_its_kind(repo, env):
     assert (rc, out["ok"], out["error"]["kind"]) == (1, False, "RankTaken")
 
 
+def test_backlog_tools_act_on_the_repo_named_by_repo(tmp_path, repo, env):
+    other = tmp_path / "work"
+    (other / "sub").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(other)], check=True, env=env)
+    rc, out = call(repo, env, "backlog_add", {**ITEM, "repo": str(other / "sub")})
+    assert rc == 0, out
+    assert Path(out["data"]["path"]).resolve() == (other / "OPEN-WORK.md").resolve()
+    assert not (repo / "OPEN-WORK.md").exists()
+    _, listed = call(repo, env, "backlog_list", {"repo": "../work"})
+    assert [it["rank"] for it in listed["data"]["items"]] == [20]
+    rc, out = call(repo, env, "backlog_close", {"rank": 20, "reason": "done", "repo": str(other)})
+    assert rc == 0, out
+    rc, out = call(repo, env, "backlog_list", {"repo": ""})
+    assert rc != 0 and "repo must be" in json.dumps(out)
+
+
 def test_backlog_close(repo, env):
     call(repo, env, "backlog_add", ITEM)
     rc, out = call(repo, env, "backlog_close", {"rank": 20, "reason": "done"})

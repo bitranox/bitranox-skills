@@ -25,7 +25,8 @@ declare PEP 723 inline `dependencies` has its tests collected WITH them (the too
 `uv run`, which provides them), so a suite is not called dead for lacking deps only the checker's
 interpreter misses. And `~/.claude/skills/synced/` is the claude.ai account skill sync: it is not
 audited and is listed under `skipped` as externally owned - a defect there is fixed in claude.ai,
-where those skills come from, not in the local copy.
+where those skills come from, not in the local copy. `~/.claude/skills/.trash/` is Claude Code's
+own trash of removed skills: harness state, not audited, listed under `skipped` the same way.
 
 Error (2) is anything that leaves the answer about a tree that was not read: a --root, --home or
 --shipped that is not a directory (both verbs refuse it), a directory the walk could not list
@@ -147,6 +148,11 @@ def cmd_targets(args, out=None, err=None):
 SYNCED_DIRNAME = "synced"
 SYNCED_REASON = ("claude.ai account skill sync (externally owned): report only - fix a defect "
                  "there in claude.ai, where those skills come from, not in the local copy")
+# Claude Code's own trash: a removed skill is moved into a per-removal subdir here. It is harness
+# state, not a personal skill, and deleting it to clear a finding would touch what nobody asked for.
+TRASH_DIRNAME = ".trash"
+TRASH_REASON = ("Claude Code's trash of removed skills (harness state): not audited, and not "
+                "yours to delete to clear a finding")
 
 # PEP 723: `# /// script` ... `# ///`, every line in between a comment holding TOML.
 _PEP723_RX = re.compile(r"(?m)^# /// script\s*$\s(?P<body>(^#(| .*)$\s)+)^# ///\s*$")
@@ -281,6 +287,12 @@ def _settings_findings(settings, home):
     return found, hc.registered_paths(loadable, home=home)
 
 
+def _harness_owned_dirs(claude):
+    """The dirs under `<claude>/skills` that something other than the user owns, in the order
+    (account skill sync, Claude Code's trash): never audited as personal skills."""
+    return (claude / "skills" / SYNCED_DIRNAME, claude / "skills" / TRASH_DIRNAME)
+
+
 def check_personal(home=None, shipped_root=None):
     """Deterministic findings for the personal harness: registrations, hooks, tombstones, and any
     local hook or skill script the marketplace now ships too.
@@ -292,11 +304,11 @@ def check_personal(home=None, shipped_root=None):
     now ships the same thing."""
     claude, found = hc.claude_dir(home), []
     home = Path(home) if home is not None else Path.home()
-    synced = (claude / "skills" / SYNCED_DIRNAME).resolve()
+    harness_owned = tuple(d.resolve() for d in _harness_owned_dirs(claude))
     if shipped_root:
         for local, twin, status in hc.duplicate_shipped_files(
                 [claude / "hooks", claude / "skills"], shipped_root):
-            if _under(local, (synced,)):
+            if _under(local, harness_owned):
                 continue
             if status == "identical":
                 found.append(("duplicate-of-shipped",
@@ -384,11 +396,12 @@ def cmd_check(args, out=None, err=None):
         results.append({"target": path, "findings": [
             {"check": "unlistable", "message": "cannot list, not audited: %s" % why}]})
     claude = hc.claude_dir(_home(args))
-    synced = claude / "skills" / SYNCED_DIRNAME
-    if not args.no_personal and synced.is_dir():
-        skipped.append({"path": str(synced), "reason": SYNCED_REASON})
+    external = _harness_owned_dirs(claude)
+    if not args.no_personal:
+        skipped += [{"path": str(d), "reason": reason}
+                    for d, reason in zip(external, (SYNCED_REASON, TRASH_REASON)) if d.is_dir()]
     for target in selected:
-        findings = check_skills(target, shipped, external=(synced,))
+        findings = check_skills(target, shipped, external=external)
         total += len(findings)
         results.append({"target": str(target),
                         "findings": [{"check": c, "message": m} for c, m in findings]})

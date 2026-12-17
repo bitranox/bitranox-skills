@@ -31,9 +31,9 @@ session.
 
 ## Before moving a fact: map its refs in BOTH directions
 
-`move` guards only INBOUND refs. It refuses a down-move that would dangle one, and never looks at
-the refs the fact itself MAKES, so lifting a fact to a common ancestor silently strands every
-outbound ref to a fact left below. Ask for both halves first:
+`move` refuses, without `--force`, a down-move that would dangle an INBOUND ref and an up-move
+that would leave one of the fact's OUTBOUND refs pointing at a fact left below it. It names one
+refusal at a time; map both halves for the whole set first:
 
 ```bash
 bash <plugin>/hooks/run-python.sh <plugin>/skills/meta-self-improve/ref_map.py \
@@ -42,11 +42,12 @@ bash <plugin>/hooks/run-python.sh <plugin>/skills/meta-self-improve/ref_map.py \
 
 Read it as: a non-empty **inbound** list is what a down-move will be refused for (re-point those
 refs first, or leave the fact); an **outbound** target sitting BELOW the level you are lifting to
-is what will be stranded (lift the shared targets too, or demote the irreducibly-local ones to
-plain prose). `DANGLING` means the target exists nowhere. Underscores and dashes are the same slug,
-matching the engine, so `[[a_b]]` against a fact named `a-b` is a match and not a defect. A
-**prose** list names facts that mention the slug in plain text without a `[[link]]`: no move
-guard sees those, so a move or archive leaves them naming a fact that is gone or out of reach.
+is what an up-move will be refused for (lift the shared targets too, or demote the
+irreducibly-local ones to plain prose). `DANGLING` means the target exists nowhere. Underscores
+and dashes are the same slug, matching the engine, so `[[a_b]]` against a fact named `a-b` is a
+match and not a defect. A **prose** list names facts that mention the slug in plain text without a
+`[[link]]`: no move guard sees those, so a move or archive leaves them naming a fact that is gone
+or out of reach.
 
 Moving SEVERAL facts at once (a sibling cluster lifted to its common ancestor, a batch re-home):
 judge the whole plan in one pass, since a ref between two facts that move together is fine

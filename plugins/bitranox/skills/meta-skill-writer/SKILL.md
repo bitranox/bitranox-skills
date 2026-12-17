@@ -35,7 +35,7 @@ You write test cases (pressure scenarios with subagents), watch them fail (basel
 | Worked example - full test campaign testing CLAUDE.md variants | examples/CLAUDE_MD_TESTING.md |
 | Bundled scripts and hooks - cross-platform (Windows, Git Bash, LF not CRLF, UTF-8, run-python.sh, --hook, exec bit), library preference order, Python sub-skills, decisions in the module docstring, required tests, bare-environment imports (a stdlib fallback when a third-party import raises ModuleNotFoundError) | references/bundled-scripts.md |
 | Decision ledger detail - entry fields, kinds (rule, removed, rejected, void: withdrawing an entry written in error), evidence tiers, origin, picking an anchor, baseline pass, how add counts anchors, old-base worktree with the installed skill_decisions.py | references/decision-ledger.md |
-| Probe arms that mislead - inherited CLAUDE.md cascade and memory (redcheck --corpus-cascade), a "no skill" arm loading the installed skill, guards per arm, arms that tie on the action, untestable description or routing rewrites | references/probe-validity.md |
+| Probe arms that mislead - inherited CLAUDE.md cascade and memory (redcheck --corpus-cascade), a "no skill" arm loading the installed skill, guards per arm, arms that tie on the action, untestable description or routing rewrites, a probe report that reached nobody (lost arm), a headless probe running the user's hooks (--setting-sources project, .remember/ carry-over) | references/probe-validity.md |
 | Iron Law exceptions - syntax-only front-matter repair, whitespace-only table re-padding, their conditions | references/iron-law-exceptions.md |
 | Fix-round check script - line width over 100 columns, split code spans, unclosed fences in the added lines, reflowing a paragraph (mdwrap.py) | references/fix-round-checks.md |
 | Skill listing - description truncation (skillListingMaxDescChars), dropped descriptions (skillListingBudgetFraction), reading the skill_listing attachment from a transcript or a hook | references/skill-listing.md |
@@ -927,7 +927,12 @@ subagents to edit SKILL.md files runs `start` itself BEFORE the first dispatch, 
 only after the last of them has reported or been stopped: with no receipt armed, every subagent
 edit is denied however correctly it loaded the skill. A subagent that edits no SKILL.md needs
 neither the receipt nor the skill load. A SKILL.md edit that no skill-loading subagent will make
-is applied in the agent that ran this procedure. A marketplace repo may additionally require a
+is applied in the agent that ran this procedure.
+A probe that a skill-writing subagent dispatches can have its hand-back refused ("the agent that
+spawned you is no longer running") while that subagent is still running, and the report then
+reaches the session's main agent instead. So a skill-writing subagent tells each probe to deliver
+its report by SendMessage to the subagent's name AND as its final text, and a coordinator that
+receives a probe report forwards it to the author it names and never acts on it. A marketplace repo may additionally require a
 committed review artifact (a `.skillwriter/checklist-<date>.md` next to the SKILL.md, all boxes
 checked) co-changed with any SKILL.md change - its commit gate enforces that; see the repo's CONTRIBUTING.
 That gate checks each skill DIRECTORY on its own. A change that lands in several skills of the
@@ -1002,7 +1007,10 @@ entry fields, the four kinds (`rule`, `removed`, `rejected`, `void`), the eviden
   stand in a list item, ticked or not (`- Decisions: ...`, `1. Decisions: ...`,
   `- [x] Decisions: ...`); one inside a code fence does not count. The line ENDS at the last id
   or the reason: anything after the ids, a parenthetical note or even a closing period, makes the
-  gate report no `Decisions:` line in the required form.
+  gate report no `Decisions:` line in the required form. The gate reads every
+  `d-YYYYMMDD-xxxxxxxx` on the line, a `none -` reason included, as an id this skill's ledger must
+  hold, so a reason that points at another skill's decision names that skill, never its id
+  (`none - the family decision is in the coding-refactoring ledger`).
 
 **Last step - close the receipt when the procedure is finished** (the change and its review
 artifact committed; for a coordinator, also every subagent it dispatched to edit a SKILL.md has
@@ -1116,11 +1124,13 @@ or injected context handed it over. That third one is silent and a scratch direc
 it; the tell is a quoted sentence you cannot find in the file you supplied. See
 testing-skills-with-subagents.md, "Watch for baseline contamination", before trusting a pass.
 
-**Four more ways a probe arm misleads; read `references/probe-validity.md` before trusting a
+**Six more ways a probe arm misleads; read `references/probe-validity.md` before trusting a
 RED or GREEN arm.** An inert probe still inherits the machine's CLAUDE.md cascade and memory
 (check with `redcheck --corpus-cascade`); a "no skill" arm can load the installed skill
-through the Skill tool; arms that tie on the action can differ in their reasons; and a
-description or routing rewrite cannot be A/B-tested where the skill is installed.
+through the Skill tool; arms that tie on the action can differ in their reasons; a
+description or routing rewrite cannot be A/B-tested where the skill is installed; a probe whose
+report reached nobody is a lost arm, not evidence; and a headless probe runs the user's hooks
+unless its setting sources leave them out.
 
 ### GREEN: Write Minimal Skill
 
@@ -1178,6 +1188,9 @@ Agent should now comply. If agent still fails: skill is unclear or incomplete - 
   phantom gap and answer conditionally.
 - Questions from a file that also holds the expected answer go out as a copy without that field;
   an answer the probe can read turns it into an echo.
+- A question about a value the text also uses as an example (the same version, id or file name)
+  is an echo too: the probe can copy the example instead of applying the rule. Change the example
+  or the question's value so they differ, and the right answer must come from the rule.
 
 **Run a headless `claude -p` subject with `--output-format stream-json --verbose`.** A Stop hook in
 the probe session can block the end of the turn, and plain `-p` then prints the model's reply to
@@ -1187,12 +1200,17 @@ pipe the questions and the text in, so the text never enters your own context:
 
 ```bash
 cat questions.txt SKILL.md | claude -p --model <tier> --output-format stream-json --verbose \
+  --setting-sources project \
   --disallowedTools "Bash Read Edit Write Glob Grep Skill Agent WebFetch WebSearch"
 ```
 
-It still inherits the user-level cascade and memory (see "Watch for baseline contamination" in
-testing-skills-with-subagents.md). Measured: a 15 KB skill probed on two tiers over three rounds
-would have cost about 25k parent tokens as Agent prompts, and nothing run headless.
+`--setting-sources project` keeps the user's plugins and hooks out of the probe session, so a
+Stop or capture hook cannot turn it into a memory-writing session; run it from a fresh probe
+directory (`references/probe-validity.md`). Hooks and plugins aside, it still inherits the
+user-level cascade and memory (see "Watch for baseline contamination" in
+testing-skills-with-subagents.md). Measured: a 15 KB
+skill probed on two tiers over three rounds would have cost about 25k parent tokens as Agent
+prompts, and nothing run headless.
 
 **Require a `Skill gaps` section from every test subagent, RED and GREEN.** End each dispatch
 prompt with:

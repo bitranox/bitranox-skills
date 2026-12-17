@@ -415,7 +415,9 @@ at the record's owner: import those types at run time, set
 `[tool.ruff.lint.flake8-type-checking] runtime-evaluated-decorators = ["dataclasses.dataclass"]`
 so ruff stops moving them back, and test that an adapter builds for every exported dataclass.
 Measured: 6 of 8 records of a record library failed, after a plan had been built on a record
-whose annotations happened to be runtime types.
+whose annotations happened to be runtime types. `typing.get_type_hints` fails the same way
+(`NameError`) on such a name, also from code that only READS another module's hints; the fix on
+the reading side is in `references/annotations-at-runtime-and-contextmanager.md`.
 
 That test must USE the adapter (`adapter.json_schema()` or a `validate_python` call): a
 `TypeAdapter` builds lazily, and reading `adapter.core_schema` on an incomplete type returns a
@@ -951,6 +953,12 @@ re-run pyright at the floor's `--pythonversion` AND at the default version, then
 full gate (`make test`): all three clean. Measured (filelock 4.2.4, pyright 1.1.414 strict): on
 3.10 the annotated local and a plain `lock = FileLock(...)` are flagged, the factory and the bare
 `with` are clean; at the default version all four are clean.
+
+### `@contextmanager` on `-> Iterator[T]` is `reportDeprecated`
+
+pyright strict reports `@contextmanager` over a function annotated `-> Iterator[T]` as deprecated.
+Annotate it `-> Generator[T, None, None]` (`collections.abc`), never silence the rule; detail in
+`references/annotations-at-runtime-and-contextmanager.md`.
 
 ### A burst of strict errors in files you did not touch: look upstream first
 

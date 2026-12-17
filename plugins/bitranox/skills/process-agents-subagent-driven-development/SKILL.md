@@ -270,7 +270,9 @@ A writer whose task touches no untrusted input skips `coding-input-sanitization`
 uses no external resource at run time (network, service, database, a mount, disk space) skips
 `coding-resilience` (editing files in the repository is not one), and one whose task changes no
 code (documentation only) skips `process-test-driven-development` and
-`coding-clean-architecture`; each skip is one line in its report with the reason. A dedicated
+`coding-clean-architecture`; each skip is one line in its report naming which of these conditions
+holds. The run's mode is never a skip reason (cheap mode drops reviews, not a writer's skills): a
+skip citing the mode or any other reason sends the task back. A dedicated
 skill reviewer of quality mode loads the one skill its review follows, not this list (see
 "Dedicated Skill Reviews"). The Lens Review reviewer loads `coding-data-architecture` and
 `coding-performance-review` for its lenses 10 and 11.
@@ -285,13 +287,15 @@ load `bitranox:coding-refactoring` and found the repo copy only on its own initi
 
 Before Task 1 and after the pre-flight scan, in both modes, dispatch one fresh reviewer (`opus`,
 effort `medium`, a review dispatch) that reads the plan and, when the plan names one, the source
-design or spec it was written from. The reviewer works through the plan with the method of
-`bitranox:process-plan-brainstorming`, run fully automatic (it asks nobody anything), and searches
-the internet (WebSearch) for best practice and further information on what the plan builds; when
-web search is missing or fails, its report says "web unavailable" and it goes on with what it
-knows. It checks the plan against every lens below that applies to the work and returns one
-finding per defect, each with the plan text it rests on and a concrete failing example. A lens
-that does not apply is named as skipped with a one-line reason.
+design or spec it was written from. When a task changes code in a project other than the session's,
+it also reads that project's memory index (the `CLAUDE.local.md` chain of its directory), which
+never loads from your cwd; name it in the dispatch. The reviewer works through the plan with the
+method of `bitranox:process-plan-brainstorming`, run fully automatic (it asks nobody anything), and
+searches the internet (WebSearch) for best practice and further information on what the plan builds;
+when web search is missing or fails, its report says "web unavailable" and it goes on with what it
+knows. It checks the plan against every lens below that applies to the work and returns one finding
+per defect, each with the plan text it rests on and a concrete failing example. A lens that does not
+apply is named as skipped with a one-line reason.
 
 1. **Coverage:** every requirement of the source design (or, when the plan names none, of the
    plan's own goal) maps to a task; list each gap.
@@ -302,7 +306,10 @@ that does not apply is named as skipped with a one-line reason.
    breaks every existing test, fixture and example that relied on the old leniency: name them.
 4. **Verifiability:** every pass criterion names an observable the build actually produces (a log
    line, field, file, exit code); a check that something is absent must not match what the plan
-   itself leaves behind.
+   itself leaves behind. Output an operator sees is judged by how the surrounding runner delivers
+   it (a deploy runner may show nothing a passing hook prints). A premise on the shape of real
+   data (which records carry a field, what a decoder emits) is run over the whole corpus the repo
+   has, never judged from one sample.
 5. **Plan-mandated defects:** anything the plan requires that a review would call a defect (a test
    that asserts nothing, a copied logic block).
 6. **User-facing surface:** only when the work has one (a UI, command output, messages,
@@ -564,15 +571,20 @@ the file its gate line came from, and that time must be later than the BASE comm
 (`git log -1 --format=%ci BASE`). An older file is an earlier task's gate, and it reads exactly
 like a fresh pass: re-run the gate yourself, or send the task back, before the next dispatch.
 BASE is the commit you recorded before dispatching the implementer, never `HEAD~1`, which
-silently drops all but the last commit of a multi-commit task. Then record the task in the
-progress ledger (see "Durable Progress") and dispatch the next one.
+silently drops all but the last commit of a multi-commit task. Check too that the checkout is
+still on the run's branch (`git branch --show-current`) and holds the task's commits: an
+implementer that created a task branch and left it checked out makes a later
+`git merge --ff-only <task-branch>` a no-op that exits 0 ("Already up to date"), and the push
+after it sends nothing. Then record the task in the progress ledger (see "Durable Progress")
+and dispatch the next one.
 
 **A proven draft can be applied instead of transcribed.** When the plan's code already exists as
 proven per-task commits (the drafter built every task in a scratch clone, and each code block was
 checked equal to its commit), you may apply each commit yourself in place of a transcribing
 implementer: `git cherry-pick --no-commit <draft commit>`, commit with a written message, and
 assert `git rev-parse HEAD^{tree}` equals the draft commit's tree. Every end review of the mode
-stays; tell the final reviewer the code came from the draft, and label the draft's
+stays; tell the final reviewer the code came from the draft and that applying it this way does
+not narrow the run's mode, so it is no plan deviation; label the draft's
 evidence in the report file as the drafter's claim. Measured: five tasks applied this way still
 drew three Important findings in review, so a proven draft is no reason to drop a review.
 
@@ -611,7 +623,11 @@ re-send the item in full.
 implementer, reviewer and fixer it dispatches to SendMessage its report to the controller by name
 (and to main as a fallback), and do not rely on the tool-result hand-back alone: a reviewer's
 hand-back failed three times ("the caller is no longer running") while its controller was still
-running, and the verdict reached the controller only because main relayed it.
+running, and the verdict reached the controller only because main relayed it. Nor does it end
+its turn, on a question or an `UNFINISHED:` stop included, while an agent it dispatched still
+runs: first wait for every report (poll in short calls), or SendMessage the question to main and
+keep polling for the answer. Measured: a background controller ended its turn on its question,
+and the two helpers still running could no longer hand back.
 
 **An action refused for a subagent is not yours to run for it.** When a subagent reports that a
 permission check (auto mode's classifier, a hook) refused an edit, a command or a history rewrite
@@ -653,7 +669,8 @@ dispatch says so in these words: change no file, index entry, HEAD or branch; wr
 you make (findings, probe trees, `.out` logs) into a directory you created with `mktemp -d`
 outside the worktree; run `git status --porcelain` when you start and again at the end, and
 report any line the second run shows that the first did not; make a RED-proof mutation only
-with compuse-toolbox's `mutation_arm`, never by hand. The fix subagent commits in the same
+with compuse-toolbox's `mutation_arm`, never by hand; kill no process you have not identified
+first (`ps -o args= -p <pid>`, or `/proc/<pid>/cmdline`). The fix subagent commits in the same
 worktree, so a file a reviewer leaves there rides into its commit.
 
 A reviewer that rates findings (the final whole-branch review, the dedicated skill reviews and
@@ -777,17 +794,19 @@ the plan is then the only source of the required behaviours. Its instructions, i
    operator sees, and the axis number.
 
 In the subagent flow, handle its findings as you handle the final review's DEFECTS: the same
-confirmation before any fix, ONE fix subagent with the confirmed list under the same
-regression-test rule, and the same routing for a fix that changes what the plan text requires or an
-output your human partner asked for (the plan-mandated rule and the user-requirement check in
-[references/reviewer-prompts.md](references/reviewer-prompts.md);
-in a run marked "no human" or "full automatic", "When No Human Can Answer" decides it). It rates
-findings High, Medium or Low. **Its rating is a claim until you have checked it against the code:**
-run the finding's concrete input, or read the code path far enough to see what the code does with
-it and what is shown, and rate it yourself from that. In the measurement above both reviewers also
-rated two findings higher than the code supported. A finding you confirm as High or Medium goes to
-the fix subagent, like a Critical or Important defect. One you confirm as Low, and one that does
-not confirm, is not fixed: name it in the final message with what you found. The reviewer is not
+confirmation before any fix, ONE fix subagent with the confirmed list under the same regression-test
+rule, and the same routing for a fix that changes what the plan text requires or an output your
+human partner asked for (the plan-mandated rule and the user-requirement check in
+[references/reviewer-prompts.md](references/reviewer-prompts.md); in a run marked "no human" or
+"full automatic", "When No Human Can Answer" decides it). It rates findings High, Medium or Low.
+**Its rating is a claim until you have checked it against the code:** run the finding's concrete
+input, or read the code path far enough to see what the code does with it and what is shown, and
+rate it yourself from that. Judge its reach against the project's documented entry points as well
+(the install and invocation lines of its README or skill): a path none of them reaches, or one that
+needs a window of milliseconds, is Low. In the measurement above both reviewers also rated two
+findings higher than the code supported. A finding you confirm as High or Medium goes to the fix
+subagent, like a Critical or Important defect. One you confirm as Low, and one that does not
+confirm, is not fixed: name it in the final message with what you found. The reviewer is not
 dispatched a second time after its fix round.
 
 Its cost inside a plan run is not measured. The two reviewers in the measurement ran after the

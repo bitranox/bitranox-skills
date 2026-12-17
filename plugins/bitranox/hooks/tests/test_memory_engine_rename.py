@@ -225,3 +225,31 @@ def test_cli_rename_refusal_exits_nonzero(tmp_path, capsys):
     rc = E.main(["rename", "--level", proj, "--slug", "absent", "--to-slug", "x"])
 
     assert rc == 2 and "! refused:" in capsys.readouterr().out
+
+
+def test_a_prose_mention_of_the_old_slug_is_reported_with_its_file_and_line(tmp_path, capsys):
+    # Measured 2026-12-02: a rename repointed every [[ref]] but left the old slug in a neighbour's
+    # prose, found only by a later grep. Prose may be history, so it is reported, never rewritten.
+    anchor, _mid, proj = _three_levels(tmp_path)
+    E.add_or_update_entry(proj, "Wrong name", "h", body="B")
+    E.add_or_update_entry(proj, "Neighbour", "h2",
+                          body="See [[wrong-name]].\nThe fact `wrong-name` says so.\n"
+                               "wrong-names stays.")
+
+    argv = ["rename", "--level", proj, "--slug", "wrong-name", "--to-slug", "right-name"]
+    assert E.main(argv) == 0
+    out = capsys.readouterr().out
+    neighbour = us.body_path(anchor, "neighbour")
+    text = neighbour.read_text(encoding="utf-8")
+    assert "[[right-name]]" in text and "`wrong-name`" in text      # the prose itself is kept
+    mentions = [line for line in out.splitlines() if "prose still names wrong-name" in line]
+    assert len(mentions) == 1 and str(neighbour) in mentions[0] and "`wrong-name`" in mentions[0]
+
+
+def test_a_rename_with_no_prose_mention_reports_none(tmp_path):
+    anchor, _mid, proj = _three_levels(tmp_path)
+    E.add_or_update_entry(proj, "Wrong name", "h", body="B")
+    E.add_or_update_entry(proj, "Neighbour", "h2", body="See [[wrong-name]].")
+
+    rep = E.rename_entry(proj, "wrong-name", "right-name")
+    assert rep.renamed and rep.prose_mentions == []

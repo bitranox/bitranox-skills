@@ -691,6 +691,34 @@ class TestCliRobustness:
         assert any("locked" in s and "cannot list" in s for s in payload["skipped"]), payload
         assert "locked" in proc.stderr
 
+    def test_a_symlinked_claude_md_is_named_with_its_target_not_hidden(self, tmp_path, capsys):
+        """A link and its target read byte-identical but are ONE file; the report must say so,
+        since folding the link into its target silently left a reader nothing to check."""
+        target = write(tmp_path / "docs" / "CLAUDE.md", SECTION_A)
+        link = tmp_path / "app" / "CLAUDE.md"
+        link.parent.mkdir()
+        try:
+            link.symlink_to(target)
+        except OSError:
+            pytest.skip("cannot create a symlink here")
+        write(tmp_path / "other" / "CLAUDE.md", SECTION_A)
+        code = CV.main(["--root", str(tmp_path), "--json"])
+        data = json.loads(capsys.readouterr().out)["data"]
+        assert code == 0
+        link_path = (link.parent.resolve() / link.name).as_posix()
+        assert data["symlinked_files"] == [{"path": link_path,
+                                            "target": target.resolve().as_posix()}]
+        assert data["files_matched"] == 2   # analysed once, as its target
+        assert CV.main(["--root", str(tmp_path)]) == 0
+        err = capsys.readouterr().err
+        assert "symlink:" in err and "app" in err
+
+    def test_control_a_tree_without_symlinks_reports_none(self, tmp_path, capsys):
+        write(tmp_path / "a" / "CLAUDE.md", SECTION_A)
+        write(tmp_path / "b" / "CLAUDE.md", SECTION_A)
+        assert CV.main(["--root", str(tmp_path), "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["data"]["symlinked_files"] == []
+
     def test_no_common_ancestor_is_an_error_envelope_and_exit_2(self, tmp_path, capsys):
         write(tmp_path / "a" / "CLAUDE.md", SECTION_A)
         write(tmp_path / "b" / "CLAUDE.md", SECTION_A)

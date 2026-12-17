@@ -153,7 +153,14 @@ SKILL.md holds the procedure; this page holds the detail it points at.
     Constraints for the retired mechanism and replace it with the new one in
     the same turn, because that block
     reaches every later implementer with the most authority, and re-reading
-    "the task" never covers it.
+    "the task" never covers it;
+  - fix commits of an earlier milestone or run (task, end-review or failure-modes fixes) changed
+    files that a later milestone's tasks carry as verbatim code drafted against the code AS
+    PLANNED. This holds for the first task of a new run too. Before its dispatch, list per later
+    task which of its Files those fix commits touched (`git diff --name-only <fix range>`), then
+    amend the plan's block, or tell the implementer to adapt minimally and report each
+    adaptation; re-anchor any mutation battery arm written for those lines, and add an
+    "Execution notes" line to the plan per departure a fix made.
 
   Amend the PLAN, then regenerate the brief. When a correction cannot wait, put
   it in the dispatch as governing over the brief and name the brief text it
@@ -176,7 +183,24 @@ SKILL.md holds the procedure; this page holds the detail it points at.
   (brief `.../task-<ID>-<plan8>-brief.md` -> report `.../task-<ID>-<plan8>-report.md`, where
   `<plan8>` is the plan-path digest `task_brief.py` puts in the brief's name) and put it in
   the dispatch prompt. The implementer writes the full report there and
-  returns only status, commits, a one-line test summary, and concerns.
+  returns only status, commits, a one-line test summary, and concerns. Keep that shape: the
+  harness refuses a subagent's Write by file NAME, and a name that starts with `report` or
+  `findings` is refused ("Subagents should return findings as text"; measured with
+  `report-task1.md`, `report.md`, `findings_batch1.md`), while `task-1-<plan8>-report.md` and
+  `fix-report.md` were written. An implementer whose write was refused puts the report in its
+  final message, so check the file exists before you read it as the record.
+- **A task in another project.** When a task changes code in a project other than the
+  session's (a machine repo, a sibling library), read that project's memory index (the
+  `CLAUDE.local.md` chain of its directory) before writing the brief, and copy every rule that
+  binds the work into the dispatch, with the index path to read: facts filed there never load
+  from your cwd. Measured: two recorded facts said a deploy runner shows nothing a passing hook
+  prints and only the last line of a failing one; neither loaded from the run's cwd, and a task
+  whose pass criterion was "its output shown" cost a fix round in three repos.
+- **A task that names another plan section** ("per the design summary"): the brief carries the
+  Global Constraints, the enclosing section's preamble and the task, nothing else.
+  `task_brief.py` prints a `note:` line to stderr for each plan heading the task text names that
+  the brief does not carry; name each in dispatch item (3) with the plan path, or copy the text
+  the task relies on.
 - **Reviewer inputs:** every reviewer gets its inputs as paths: the review package and the
   documents its section in SKILL.md names (for the final review, the list in
   [final-review.md](final-review.md)), plus the global constraints that bind the plan.

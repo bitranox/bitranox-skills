@@ -37,6 +37,7 @@ __all__ = [
     "ToolInput",
     "ToolResponse",
     "UserPromptSubmitEvent",
+    "is_subagent_event",
     "parse_hook_event",
     "parse_post_tool_batch",
     "parse_post_tool_use",
@@ -394,6 +395,28 @@ def parse_user_prompt_submit(raw: object) -> UserPromptSubmitEvent | None:
     if (prompt := _text(raw, "prompt")) is not None:
         event["prompt"] = prompt
     return event
+
+
+def is_subagent_event(event: HookEventBase) -> bool:
+    """True when a subagent fired this event rather than the main session. PURE.
+
+    A hook firing inside a subagent gets the MAIN session's `session_id` and `cwd`, so those
+    cannot tell the two apart. The event names the subagent's `agent_id` (and `agent_type`), or its
+    `transcript_path` is a subagent's own `<session>/subagents/agent-<id>.jsonl`.
+
+    Examples:
+        >>> is_subagent_event({"session_id": "s", "agent_id": "a1"})
+        True
+        >>> is_subagent_event({"transcript_path": "/p/s/subagents/agent-a1.jsonl"})
+        True
+        >>> is_subagent_event({"session_id": "s", "transcript_path": "/p/s.jsonl"})
+        False
+    """
+    if event.get("agent_id") or event.get("agent_type"):
+        return True
+    transcript = str(event.get("transcript_path") or "").replace("\\", "/")
+    name = transcript.rsplit("/", 1)[-1]
+    return name.startswith("agent-") or "/subagents/" in transcript
 
 
 def parse_hook_event(raw: object) -> HookEventBase | None:

@@ -21,6 +21,8 @@ instead (the contract test fails duplicated family literals).
 - `reconcile_memory_index.py` (--check) -> `<plugin>/skills/meta-self-improve/reconcile_memory_index.py`
 - `versionrot.py` (scan --tree / --chain: facts naming a superseded version) ->
   `<plugin>/skills/meta-dream-tree/versionrot.py`
+- `bodyshrink.py` (--store: fact bodies now under half their size earlier in the store's git
+  history) -> `<plugin>/skills/meta-dream-tree/bodyshrink.py`
 
 Launch any of them cross-platform through the same shim as the engine:
 `bash <plugin>/hooks/run-python.sh <script> ...`, where `<plugin>` is the installed plugin dir
@@ -417,13 +419,21 @@ session on the host, so a fact can appear or change mid-run: a diff row that mat
 this run took is a PEER session's work, not your subagents'. Confirm with `ListAgents`, leave those
 rows alone, and at commit time stage path-scoped (never a bare `git add -A`, which sweeps the peer's
 in-flight files into your commit) and `git restore --staged` anything a live peer is still writing.
+Compare what is staged with the run's own path list as `git diff --cached --name-only
+--no-renames`: an archive or rename stages `facts/<old>.md` deleted and `.archive/<old>.md` added,
+and with git's default rename detection `--name-only` prints only the new path, so the deleted one
+is missing from the list and a set-equality check fails on a fully staged commit.
 At nap commit, a fold target whose pre-nap backup already differs from `git show HEAD:facts/<slug>.md`
 was dirtied by a peer before you touched it - leave it out of your commit.
 An applier subagent can keep writing after it reports, and its last handoff can arrive after
 your store commit. Before calling the store committed, run `git status --porcelain` on
 `facts/<slug>.md` for every slug named in any handoff received since that commit, and commit
 what changed in a follow-up commit (measured: three late edits landed after a crosstree dream's
-store commit and needed a second one). A fold brief also diffs every verbatim user quote in a
+store commit and needed a second one). A brief for a subagent that edits fact bodies says a
+`[[link]]` it adds may point only at a fact on the edited fact's own ancestor chain (a link to a
+sibling subtree or a level below resolves for no reader of that fact), and the main session runs
+`reconcile_memory_index.py --check-tree` after it reports, which names such a sideways ref.
+A fold brief also diffs every verbatim user quote in a
 folded body against its source line: the quote is kept byte for byte, typos included
 (`bitranox:meta-dream-nap`, step 1 rule (d)).
 `reconcile_memory_index.py --check <chain narrow->broad>` must end `TOTAL problems: 0`. For a

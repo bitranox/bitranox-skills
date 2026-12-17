@@ -46,6 +46,7 @@ jingle_session.cc:428  Session closed with error 4: Local login check failed.
 | `sudo: The "no new privileges" flag is set` | `start-host` ran as root (the binary sets the flag on itself), or the target user's shell already carries NNP | `whoami` in the shell that ran it; if that was already the target user, `runuser -u <user> -- grep NoNewPrivs /proc/self/status` | you ran as the target user AND that reads `0` - the flag is not the obstacle, look elsewhere |
 | `Failed to set new config` / `Failed to start host` | The run died after the OAuth code was already spent | `ls ~<user>/.config/chrome-remote-desktop/host#*.json` | no config file was written at all |
 | Unit exits 1 right after start, after a hostname change | The config file is named after an md5 of the hostname, so the renamed host finds no config | `printf %s "$(hostname)" \| md5sum` differs from the hex in the one `host#*.json` name | the hash equals the file name |
+| Unit exits 1 about 10 s after a start during a busy boot (apt or other jobs running), works when started later | The start script's `display_manager_is_gdm()` walks `psutil.process_iter()` and calls `process.name()` unguarded, so a process ending in between raises `psutil.NoSuchProcess` and the host exits 1; the unit has no `Restart=` | a `NoSuchProcess` traceback in the unit's journal at that start | no traceback, or a later manual start fails the same way - see "Restart after a start-time race" below |
 | Two device entries, one permanently dead | A cloned image inherited the source host's config | more than one `host#*.json`, or a `private_key` from the source | exactly one config whose `host_id` matches the live entry |
 | Browser takes about 25 s to open inside the session | The session file started its own bus (`dbus-launch`), so the desktop cannot reach the keyring | the desktop's `DBUS_SESSION_BUS_ADDRESS` is not `unix:path=/run/user/<uid>/bus` (see "The session bus" below) | the Ping on the desktop's own bus answers fast with no error, or the user-bus Ping is slow too - the keyring itself is slow, or a cause in "Still slow after the bus fix" |
 
@@ -268,6 +269,33 @@ it does next:
 systemctl enable --now chrome-remote-desktop@<user>
 systemctl status chrome-remote-desktop@<user>
 ```
+
+### Restart after a start-time race
+
+The start script checks for GDM by walking the process list (`display_manager_is_gdm()` in
+`/opt/google/chrome-remote-desktop/chrome-remote-desktop`, read in 151.0.7922.13) and calls
+`process.name()` with no guard, so a process that exits during the walk raises
+`psutil.NoSuchProcess` and the host exits 1. That happens on a busy boot, and the shipped
+`chrome-remote-desktop@.service` restarts only on exit code 41 (`RestartForceExitStatus=41`), so
+the host stays down until someone starts it. Do not patch the vendor script, a package update
+overwrites it. Add a drop-in instead:
+
+```bash
+mkdir -p /etc/systemd/system/chrome-remote-desktop@.service.d
+cat > /etc/systemd/system/chrome-remote-desktop@.service.d/restart.conf <<'UNIT'
+[Unit]
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Restart=on-failure
+RestartSec=15
+UNIT
+systemctl daemon-reload
+```
+
+On an LXC container that is stopped, read its journal from the host without starting it:
+`journalctl --directory=<container rootfs>/var/log/journal -u chrome-remote-desktop@<user>`.
 
 ### The session bus: do not start a second one
 

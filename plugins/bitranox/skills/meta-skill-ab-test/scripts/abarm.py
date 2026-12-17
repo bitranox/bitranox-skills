@@ -92,6 +92,9 @@ STATE_KEY = "worktree_config_set_by_harness"
 # What save_uncommitted writes into the arm dir: tracked changes as a patch, untracked files as a tar.
 UNCOMMITTED_PATCH = "uncommitted.patch"
 UNTRACKED_TAR = "untracked.tar"
+# The worktree's .bitranox/ (an executor's decision log, the idea ledger) is usually gitignored, so
+# neither the branch nor untracked.tar holds it; save_uncommitted copies it here, in the arm dir.
+BITRANOX_DIR, BITRANOX_COPY = ".bitranox", "bitranox"
 # The one probe of a working bubblewrap before a live run; a bwrap that hangs is a refusal too.
 BWRAP_PROBE_TIMEOUT_S = 30
 # {[run] sandbox: the namespaces, /dev and /proc its sandbox starts with}, and exactly what the
@@ -1358,6 +1361,30 @@ def save_transcripts(cfg: Path, dest: Path) -> list[str]:
     return sorted(copied)
 
 
+def save_bitranox_dir(ws: Path, dest: Path) -> list[str]:
+    """Copy the worktree's .bitranox/ into dest, ignored files included; the relative paths copied.
+
+    prune() deletes the worktree, and an ignored file is in no branch and in no untracked.tar, so
+    an executor's decision log there would be lost with it. Only regular files are copied and no
+    symlink is followed (nor a Windows junction entered), like save_transcripts.
+    """
+    src = ws / BITRANOX_DIR
+    if src.is_symlink() or not src.is_dir():
+        return []
+    copied: list[str] = []
+    for root, dirs, files in os.walk(src):  # followlinks=False: a linked dir is never entered
+        dirs[:] = [d for d in dirs if not os.path.isjunction(os.path.join(root, d))]
+        for name in files:
+            path = Path(root) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            rel = path.relative_to(src)
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest / rel)
+            copied.append(rel.as_posix())
+    return sorted(copied)
+
+
 def _untracked(ws: Path) -> list[str]:
     """Every untracked, not ignored path of the worktree (NUL-separated, so no path is quoted)."""
     out = _git_ok(ws, "ls-files", "--others", "--exclude-standard", "-z")
@@ -1394,7 +1421,10 @@ def save_uncommitted(ws: Path, out_dir: Path, *, skip_prefixes: tuple[str, ...] 
             skipped while its bytes still equal the source.
 
     Returns:
-        left_work (anything saved), patch_bytes, untracked_count and untracked (the first 100 paths).
+        left_work (anything saved), patch_bytes, untracked_count and untracked (the first 100 paths),
+        and bitranox_count and bitranox: the files of the worktree's .bitranox/ copied into
+        out_dir/bitranox/ (save_bitranox_dir), ignored ones included; they do not set left_work.
+        A copy that fails sets bitranox_count None and bitranox_error, never losing the rest.
 
     Raises:
         ArmError: git could not list or diff the worktree, or the tar could not be written.
@@ -1423,8 +1453,13 @@ def save_uncommitted(ws: Path, out_dir: Path, *, skip_prefixes: tuple[str, ...] 
                     tar.add(ws / rel, arcname=rel, recursive=False)
         except (OSError, tarfile.TarError) as exc:
             raise ArmError(f"cannot write {out_dir / UNTRACKED_TAR}: {exc}") from exc
-    return {"left_work": bool(patch_bytes or untracked), "patch_bytes": patch_bytes,
-            "untracked_count": len(untracked), "untracked": untracked[:100]}
+    out: JsonObject = {"left_work": bool(patch_bytes or untracked), "patch_bytes": patch_bytes,
+                       "untracked_count": len(untracked), "untracked": untracked[:100]}
+    try:
+        bitranox = save_bitranox_dir(ws, out_dir / BITRANOX_COPY)
+    except OSError as exc:  # the patch and the tar are saved already; keep their record
+        return {**out, "bitranox_count": None, "bitranox": [], "bitranox_error": str(exc)}
+    return {**out, "bitranox_count": len(bitranox), "bitranox": bitranox[:100]}
 
 
 def delete_cfg(cfg: Path) -> None:

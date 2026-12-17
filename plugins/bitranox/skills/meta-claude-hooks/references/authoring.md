@@ -8,7 +8,7 @@ Choosing `prompt` or `agent` on an event that does not support it is a silent no
 |---|---|
 | all five (`command`, `http`, `mcp_tool`, `prompt`, `agent`) | `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `PermissionDenied`, `Stop`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `TeammateIdle`, `UserPromptSubmit`, `UserPromptExpansion` |
 | `command`, `http`, `mcp_tool`, `prompt` (no `agent`) | `PermissionRequest` - an `agent` hook here is skipped and the permission flow proceeds unchanged |
-| `command`, `http`, `mcp_tool` only | `ConfigChange`, `CwdChanged`, `DirectoryAdded`, `Elicitation`, `ElicitationResult`, `FileChanged`, `InstructionsLoaded`, `MessageDisplay`, `Notification`, `PostCompact`, `PostModelSwitch`, `PreCompact`, `PreModelSwitch`, `SessionEnd`, `StopFailure`, `SubagentStart`, `WorktreeCreate`, `WorktreeRemove` |
+| `command`, `http`, `mcp_tool` only | `ConfigChange`, `CwdChanged`, `DirectoryAdded`, `Elicitation`, `ElicitationResult`, `FileChanged`, `InstructionsLoaded`, `Interrupt`, `MessageDisplay`, `Notification`, `PostCompact`, `PostModelSwitch`, `PreCompact`, `PreModelSwitch`, `SessionEnd`, `StopFailure`, `SubagentStart`, `WorktreeCreate`, `WorktreeRemove` |
 | `command`, `http`, `mcp_tool`; a `prompt` or `agent` hook here is not a no-op, it blocks every command it matches | `PreSkillShellCommand` |
 | `command` and `mcp_tool` only | `SessionStart`, `Setup` - but their `mcp_tool` hooks are skipped whenever MCP servers are not yet available: always on `Setup`, and at launch on `SessionStart` |
 
@@ -151,6 +151,32 @@ Observed that way: a `permissionDecision: "deny"` stops the call BEFORE the dial
 the `permissionDecisionReason` verbatim, as `PreToolUse:AskUserQuestion hook error: <reason>` (CLI 2.1.296),
 while `additionalContext` reaches the model only together with the person's answer (CLI 2.1.289). So of the two,
 only a deny can make the model rework a question before the person reads it. Re-probe after a CLI upgrade.
+
+**Probe a plugin's hooks in isolation, and read every event's outcome.** Run the plugin alone with
+`claude -p --setting-sources project --plugin-dir <dir> --debug-file <log>`; `--safe-mode` is no
+shortcut, since it skips `--plugin-dir` plugin hooks too (its debug log line starts `Skipping plugin
+hooks`). When a hook is first measured on a new OS or install, read the outcome of EVERY hook event
+from the transcript, not only the event under test: each run leaves an `attachment` record with
+`hookEvent`, a `type` such as `hook_cancelled`, `timedOut`, `durationMs` and `timeoutMs`. A
+timed-out `UserPromptSubmit` hook is cancelled and its context dropped while the prompt goes ahead,
+which is easy to miss: measured in a `-p` timing campaign on a Windows VM, it was cancelled at 30 s
+in all 12 sessions and noticed only from those attachments.
+
+**Timing a hook per event, on every OS.** A command hook writes no start marker to the debug log.
+The portable measure is the debug log's `[Stall] tool_dispatch_start ... toolUseId=<id>` timestamp
+minus the transcript timestamp of the assistant record carrying that `tool_use` id. The line
+`<builtin plugin> classic.PreToolUse settled in X ms` brackets the whole PreToolUse hook phase of
+one call, but it is written only on a machine with managed settings; where it exists it ran a few ms
+below the portable measure in every arm (Linux, CLI 2.1.337). An `mcp_tool` call is marked `Hooks:
+mcp_tool calling <server>/<tool>`, an `http` call as in `configuration.md`, "HTTP handler fields".
+Report the first event of a session apart: it carries warm-up.
+
+**A replay that runs recorded events through the hook PROCESSES** (an equivalence harness for a
+dispatcher, every hook end to end), rather than one predicate function as `guard_replay` does, runs
+whatever those hooks do on each payload. Drop the commands that commit, push, run a test gate or
+release before replaying, and count what you dropped: on such a payload a commit or push gate runs
+the target repository's real suite, which takes minutes and times the replay out (measured: the
+first commit payload of 185 recorded Bash calls hit a 120 s timeout).
 
 ## Traps worth knowing before you write one
 

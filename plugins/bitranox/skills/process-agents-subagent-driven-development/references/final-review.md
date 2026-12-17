@@ -86,7 +86,9 @@ Its instructions, in the dispatch:
    a directory you created with `mktemp -d` outside the worktree; run `git status --porcelain`
    when you start and again at the end, and report any line the second run shows that the first
    did not; make a RED-proof mutation only with compuse-toolbox's `mutation_arm`, which restores
-   the file, so the second status run still shows no new line.
+   the file, so the second status run still shows no new line. Kill no process you have not
+   identified first (`ps -o args= -p <pid>`, or `/proc/<pid>/cmdline`): a cleanup loop that kills
+   an unread PID can kill the reviewer's own shell.
 
 Paste into the dispatch, below the instructions, the "Severity rubric" section of
 [reviewer-prompts.md](reviewer-prompts.md): the reviewer runs in the project's worktree, where
@@ -94,8 +96,13 @@ that page does not exist, so a link to it does not reach the reviewer.
 
 Then, before fixing anything, confirm each Critical and Important defect yourself: run its failing
 input, or read the code path it names far enough to see it fail (a decision defect from instruction
-4: read its two quotes in the files they come from). Write `CONFIRMED: <finding>` or
-`REJECTED: <finding>, because <why>` for each into the decisions file. Dispatch ONE fix subagent
+4: read its two quotes in the files they come from). A defect that claims what the code CAN do
+or what a config value DOES (a capability, a repair kind, a setting's effect) is confirmed only by
+finding the consumer on the run path: compuse-toolbox's `scripts/enforced.py` for a config value,
+or a caller of the handler outside the tests. Reading the allow-set or validator the reviewer
+cites confirms nothing: it can list a kind no running code ever acts on. Write
+`CONFIRMED: <finding>` or `REJECTED: <finding>, because <why>` for each into the decisions file.
+Dispatch ONE fix subagent
 with the confirmed list (see the last bullet of [reviewer-prompts.md](reviewer-prompts.md)), under
 the same regression-test rule: each test it adds must fail with that defect put back. It loads the
 skills of "Skills Every Writer Loads" before it writes code. Check its work against each finding.

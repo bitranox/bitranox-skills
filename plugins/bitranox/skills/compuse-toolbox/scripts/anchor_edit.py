@@ -23,7 +23,8 @@ Run:
   `uv run scripts/anchor_edit.py replace F --anchor-file old.txt --new-file new.txt`
   `uv run scripts/anchor_edit.py insert F --anchor-file a.txt --new-file n.txt --after`
   `uv run scripts/anchor_edit.py replace-span F --start-file s.txt --end-file e.txt \\
-       --new-text '' --expect-removed-lines 3 --must-keep 'def survivor('`
+       --new-text '' --expect-removed-lines 3 --must-keep 'def survivor('` - the span stops
+       BEFORE the end marker, which is kept; `--include-end` removes it too
   `uv run scripts/anchor_edit.py batch --spec edits.json` - many exact replacements, across
        files, every one checked before ANY file is written
   add `--json` for an envelope, `--dry-run` to see the line delta without writing
@@ -216,8 +217,12 @@ def span_between(text: str, start: str, end: str) -> tuple[int, int]:
 
 
 def replace_span(text: str, start: str, end: str, new: str, *, expect_removed_lines: int,
-                 must_keep=()) -> str:
+                 must_keep=(), include_end: bool = False) -> str:
     """Replace the region from `start` up to `end`, but only on the stated terms.
+
+    The region stops BEFORE `end`, which is kept, unless `include_end` extends it over `end` too.
+    Measured: a caller deleting a block saw "N lines replaced" and found the end-marker line still
+    in the file, because the count it stated never covered it.
 
     `expect_removed_lines` is what turns a silent over-deletion into a refusal: the caller says
     how big the region should be, and a region that is bigger has swallowed something. Anything
@@ -225,11 +230,14 @@ def replace_span(text: str, start: str, end: str, new: str, *, expect_removed_li
     check that speaks about the constructs rather than about the offsets.
     """
     begin, stop = span_between(text, start, end)
+    if include_end:
+        stop += len(end)
     removed = line_count(text[begin:stop])
     if removed != expect_removed_lines:
         raise AnchorError(
             f"the span covers {removed} lines but expected {expect_removed_lines} - "
-            "it is swallowing something between the markers")
+            "it is swallowing something between the markers (the span stops BEFORE the end "
+            f"marker{', which is included here' if include_end else ', which is kept'})")
     result = text[:begin] + new + text[stop:]
     for survivor in must_keep or ():
         if survivor not in result:
@@ -672,7 +680,7 @@ def _build_transform(args):
     end = _text_from(args.end, args.end_file, "end")
     return lambda s: replace_span(s, start, end, new,
                                   expect_removed_lines=args.expect_removed_lines,
-                                  must_keep=args.must_keep or ())
+                                  must_keep=args.must_keep or (), include_end=args.include_end)
 
 
 def _add_common(sub):
@@ -704,8 +712,12 @@ def _parser():
     _add_common(span)
     span.add_argument("--start")
     span.add_argument("--start-file")
-    span.add_argument("--end")
+    span.add_argument("--end", help="the region stops BEFORE this text, which is KEPT "
+                                    "(--include-end removes it too)")
     span.add_argument("--end-file")
+    span.add_argument("--include-end", action="store_true",
+                      help="extend the region over the end marker, so it is removed as well "
+                           "(count its line in --expect-removed-lines)")
     span.add_argument("--expect-removed-lines", type=int, required=True,
                       help="lines the region must cover; a bigger region is a refusal")
     span.add_argument("--must-keep", action="append",
@@ -776,7 +788,11 @@ def _main(argv=None) -> int:
         # reap hint sits here because this line is where the reader learns a backup exists.
         note = (f", backup {result.backup} (once committed, clear with: "
                 f"anchor_edit.py reap {result.path} --apply)" if result.backup else "")
-        print(f"anchor_edit: {verb} {result.path} ({result.line_delta:+d} lines){note}")
+        span = ""
+        if args.command == "replace-span":
+            span = (", end marker removed" if args.include_end else
+                    ", end marker kept (--include-end removes it)")
+        print(f"anchor_edit: {verb} {result.path} ({result.line_delta:+d} lines{span}){note}")
     return 0
 
 

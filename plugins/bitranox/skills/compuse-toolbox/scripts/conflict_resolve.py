@@ -64,10 +64,21 @@ rules, and any marker left (a replacement that carried one) is reported. A file 
 not written: exit 0 with a note.
 
 `--list` writes nothing and shows each hunk's number, line range, labels and the first three
-lines of each side.
+lines of each side: a PREVIEW, so a `file:` replacement cannot be written from it. `--show N`
+writes nothing and prints hunk N's ours, base and theirs IN FULL (`--json`: one hunk whose sides
+are complete line lists), so the replacement is built from the tool's own parse rather than from a
+hand-read of the conflicted file.
+
+`both` and `both-theirs-first` join the sides as they are, so when both open with the SAME ATX
+heading line in a Markdown file (`### Changed` on each side of a CHANGELOG hunk) the result holds
+that heading twice, where keep-a-changelog wants one heading over both sides' bullets. Which merge
+is right depends on every other heading in the two sides, so nothing is rewritten: the report
+warns on stderr naming the hunk and the heading (`data.warnings` under --json), and a `file:` rule
+built from `--show N` writes the merged section.
 
 Run:
   `uv run scripts/conflict_resolve.py FILE --list`
+  `uv run scripts/conflict_resolve.py FILE --show 2 --json` - one hunk's sides in full
   `uv run scripts/conflict_resolve.py CHANGELOG.md --all both-theirs-first --expect-hunks 1`
   `uv run scripts/conflict_resolve.py F --hunk 1=ours --hunk 2=file:merged.txt --match 'import os=theirs'`
 
@@ -604,7 +615,9 @@ def _build_parser() -> EnvelopeArgumentParser:
     ap.add_argument("--expect-hunks", type=int, metavar="K",
                     help="refuse unless the file has exactly K hunks")
     ap.add_argument("--list", action="store_true",
-                    help="show the hunks and write nothing")
+                    help="show the hunks (each side's first three lines only) and write nothing")
+    ap.add_argument("--show", type=int, metavar="N",
+                    help="print hunk N's ours, base and theirs IN FULL and write nothing")
     ap.add_argument("--json", action="store_true", help="print the JSON envelope")
     return ap
 
@@ -630,11 +643,14 @@ class _Outcome:
         self.remaining: list[dict] = []
         self.written = False
         self.note: str | None = None
+        self.warnings: list[str] = []
 
     def data(self) -> dict:
         out = {"hunks": self.hunks, "remaining_markers": self.remaining, "written": self.written}
         if self.note:
             out["note"] = self.note
+        if self.warnings:
+            out["warnings"] = self.warnings
         return out
 
 
@@ -660,7 +676,9 @@ def _resolve(path: Path, args, outcome: _Outcome) -> int:
         outcome.note = "no conflict hunks in %s - nothing to resolve, file not written" % path
         return EXIT_YES
     # Every replacement file is read here, before the write, so an unreadable one refuses.
-    resolved = resolve_text(text, rules, markdown=path.suffix.lower() in MARKDOWN_SUFFIXES)
+    markdown = path.suffix.lower() in MARKDOWN_SUFFIXES
+    resolved = resolve_text(text, rules, markdown=markdown)
+    outcome.warnings = duplicated_headings(hunks, rules) if markdown else []
     outcome.hunks = [{"n": h.n, "rule": str(r), "lines": [h.start, h.end]}
                      for h, r in zip(hunks, rules)]
     _atomic_write(target, _encode(resolved))
@@ -669,9 +687,34 @@ def _resolve(path: Path, args, outcome: _Outcome) -> int:
     return EXIT_NO if outcome.remaining else EXIT_YES
 
 
+def _first_text_line(side: list[str]) -> str:
+    return next((_body(line).strip() for line in side if _body(line).strip()), "")
+
+
+def duplicated_headings(hunks: list[Hunk], rules: list[Rule]) -> list[str]:
+    """A warning per `both` / `both-theirs-first` hunk whose sides open with the same ATX heading.
+
+    Measured: a CHANGELOG hunk resolved with `both` left `### Changed` twice under
+    `[Unreleased]`. A warning, never a rewrite: dropping the second copy is right only when no
+    other heading follows on either side, and the reader can see that, this cannot.
+    """
+    warnings = []
+    for hunk, rule in zip(hunks, rules):
+        if rule.kind not in (RuleKind.BOTH, RuleKind.BOTH_THEIRS_FIRST):
+            continue
+        head = _first_text_line(hunk.ours)
+        if head and _ATX_HEADING.match(head) and head == _first_text_line(hunk.theirs):
+            warnings.append("hunk %d (lines %d-%d): both sides open with %r, so the result holds "
+                            "it twice - merge them under one heading with a file: rule (see "
+                            "--show %d)" % (hunk.n, hunk.start, hunk.end, head, hunk.n))
+    return warnings
+
+
 def _report(path: Path, code: int, outcome: _Outcome) -> None:
     for h in outcome.hunks:
         print("hunk %d (lines %d-%d): %s" % (h["n"], h["lines"][0], h["lines"][1], h["rule"]))
+    for warning in outcome.warnings:
+        print("conflict_resolve: warning: %s" % warning, file=sys.stderr)
     if outcome.note:
         print(outcome.note, file=sys.stderr)
         return
@@ -691,6 +734,41 @@ def _fail(args, code: int, message: str, *, refused: bool) -> int:
             data["refused"] = True
         emit(code, COMMAND, data, error=message)
     return code
+
+
+def _show_data(hunk: Hunk) -> dict:
+    return {"n": hunk.n, "lines": [hunk.start, hunk.end],
+            "labels": {"ours": hunk.ours_label, "base": hunk.base_label,
+                       "theirs": hunk.theirs_label},
+            "ours": [_body(x) for x in hunk.ours],
+            "base": None if hunk.base is None else [_body(x) for x in hunk.base],
+            "theirs": [_body(x) for x in hunk.theirs]}
+
+
+def _show(path: Path, args) -> int:
+    if args.hunk or args.match or args.all or args.list:
+        return _fail(args, EXIT_ERROR, "--show writes nothing and takes no rules or --list",
+                     refused=False)
+    try:
+        hunks = parse_hunks(_read_target(path))
+    except Refusal as exc:
+        return _fail(args, EXIT_ERROR, "refused - %s" % exc, refused=True)
+    except UsageError as exc:
+        return _fail(args, EXIT_ERROR, str(exc), refused=False)
+    if not 1 <= args.show <= len(hunks):
+        return _fail(args, EXIT_ERROR, "--show %d: the file has %d hunk(s)"
+                     % (args.show, len(hunks)), refused=False)
+    data = _show_data(hunks[args.show - 1])
+    if args.json:
+        return emit(EXIT_YES, COMMAND, data)
+    print("%s: hunk %d  lines %d-%d" % (path, data["n"], *data["lines"]))
+    for name in ("ours", "base", "theirs"):
+        if data[name] is None:
+            continue
+        print("%s [%s] %d line(s):" % (name, data["labels"][name], len(data[name])))
+        for line in data[name]:
+            print("    | %s" % line)
+    return EXIT_YES
 
 
 def _list(path: Path, args) -> int:
@@ -713,6 +791,8 @@ def main(argv=None) -> int:
     """Run the CLI; see the module docstring for rules and exit codes."""
     args = _build_parser().parse_args(argv)
     path = Path(args.file)
+    if args.show is not None:
+        return _show(path, args)
     if args.list:
         return _list(path, args)
     outcome = _Outcome()

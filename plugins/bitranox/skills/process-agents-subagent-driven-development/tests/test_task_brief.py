@@ -568,3 +568,48 @@ def test_a_record_with_no_chosen_label_is_not_matched_by_the_text_none(tmp_path,
 def test_help_exits_zero(capsys):
     assert TB.main(["--help"]) == 0
     assert "usage: task_brief.py" in capsys.readouterr().out
+
+
+# ---- plan sections a task names but its brief does not carry -----------------------------------
+NAMED_SECTION_PLAN = ("# Plan title words\n\n## Design summary\n\nthe design\n\n"
+                      "## Global Constraints\n\n* gc\n\n## Testing\n\nhow\n\n"
+                      "### Task 1: parse\n\nPer the design  summary, "
+                      "parse it. Testing as usual.\n\n### Task 2: other\n\nNothing named.\n")
+
+
+def test_a_task_naming_a_plan_section_reports_it_with_its_line():
+    assert TB.uncarried_sections(NAMED_SECTION_PLAN, 1) == [(3, "## Design summary")]
+
+
+def test_a_task_naming_no_section_reports_nothing():
+    assert TB.uncarried_sections(NAMED_SECTION_PLAN, 2) == []
+
+
+def test_a_one_word_heading_the_title_and_constraints_are_never_reported():
+    plan = ("# Plan title words\n\n## Global Constraints\n\n* gc\n\n## Testing\n\nhow\n\n"
+            "### Task 1: t\n\nPlan title words, global constraints and testing.\n")
+    assert TB.uncarried_sections(plan, 1) == []
+
+
+def test_a_heading_phrase_inside_a_longer_word_or_only_in_a_task_heading_is_not_reported():
+    plan = ("## Design summary\n\nd\n\n### Task 1: Design summary parser\n\n"
+            "the design summaryish thing\n")
+    assert TB.uncarried_sections(plan, 1) == []
+
+
+def test_the_enclosing_preamble_is_carried_so_it_is_not_reported():
+    plan = ("## M1 shared steps\n\nP1 - scan\n\n### Task 1: t\n\nRun the M1 shared steps.\n")
+    assert TB.uncarried_sections(plan, 1) == []
+
+
+def test_main_prints_a_note_on_stderr_and_still_exits_zero(tmp_path, capsys):
+    plan = tmp_path / "plan.md"
+    plan.write_text(NAMED_SECTION_PLAN, encoding="utf-8")
+    out = tmp_path / "brief.md"
+    assert TB.main([str(plan), "1", str(out)]) == 0
+    captured = capsys.readouterr()
+    assert "note: task 1 names the plan section 'Design summary' (line 3)" in captured.err
+    assert captured.out.startswith("wrote ")
+    assert "the design\n" not in out.read_text(encoding="utf-8")
+    assert TB.main([str(plan), "2", str(tmp_path / "b2.md")]) == 0
+    assert "note:" not in capsys.readouterr().err

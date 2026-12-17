@@ -652,6 +652,37 @@ as `exclude-newer-span`, so the lock does not go stale day by day and `uv lock -
 clean. `uv pip install` honours `[tool.uv]` only when run inside the project directory; from
 another working directory it does not, so set the working directory when a script calls it.
 
+**The cutoff filters each FILE by its upload time, not each release.** A release whose wheels were
+uploaded inside the cooldown but whose sdist is older resolves to that sdist, so uv builds the
+package from source where it would otherwise have taken a wheel: a build toolchain the host may
+lack, a slower install, and code the wheel's own CI never ran. When an install under a cooldown
+starts compiling a package it used to install as a wheel, compare the upload times of the
+release's files on the index (`https://pypi.org/pypi/<pkg>/<version>/json`, `upload_time_iso_8601`
+per file) before blaming the host.
+
+### Updating uv itself under a cooldown
+
+`uv self update` ignores `exclude-newer` (from `uv.toml` or `UV_EXCLUDE_NEWER`) and takes the
+newest release. uv is published on PyPI, so ask the resolver for the newest uv the cooldown admits
+and pass that version on:
+
+```bash
+target=$(printf 'uv\n' | uv pip compile --quiet --no-header --no-annotate \
+  --python-version 3.12 - | sed -n 's/^uv==//p')
+current=$(uv --version | awk '{print $2}')
+# never downgrade: keep a uv that is already at or past the pick
+newest=$(printf '%s\n%s\n' "$current" "$target" | sort -V | tail -1)
+if [ -n "$target" ] && [ "$newest" != "$current" ]; then
+  uv self update "$target"
+fi
+```
+
+`uv pip compile` run outside a project reads the system and user `uv.toml`, so the pick follows
+the host's cooldown. Measured on uv 0.13.0 with `UV_EXCLUDE_NEWER="60 days"`: the compile picked
+`uv==0.13.0` while `uv self update --dry-run` under the same setting reported an update to the
+newest release. The standalone installer takes a version too:
+`https://astral.sh/uv/<version>/install.sh`.
+
 ## Source Distribution Formats
 
 [PEP 625](https://peps.python.org/pep-0625/) specifies that packages must distribute source distributions as gzip tarball (`.tar.gz`) archives. Prior to this specification, other archive formats, which need to be supported for backward compatibility, were also allowed. uv supports reading and extracting archives in the following formats:

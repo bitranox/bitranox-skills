@@ -38,6 +38,28 @@ Each of these has produced a verdict that looked right and meant nothing.
   build cache (cargo, make) would otherwise see the restored file as older than the mutant's build
   and keep running the mutant.
 
+- **A KILLED BY ERROR usually asks you to fix the TEST, not the mutation.** The note says every
+  catching test died on a raised exception before its assertion. Two test shapes cause most of
+  them: a test proving a branch IGNORES an input feeds that input garbage, so the mutant that
+  stops ignoring it raises while parsing it (give the ignored input a VALID value, and the mutant
+  returns a wrong value the assertion catches); and a test that indexes a field only one outcome
+  carries before checking the exit code (`out["data"]["step"]` raising `KeyError` once the mutant
+  succeeds), where asserting the exit code or ok flag on its own line first turns the same arm
+  into a kill by assertion. Narrow the mutation only when neither applies.
+- **A TIMEOUT can hide a kill, and can leave state behind.** pytest runs on after the first
+  failure, so a slow test elsewhere in the arm runs out the clock after a fast one already failed:
+  the report names those as `failed_before_timeout`. Set `--timeout` above the longest wait of ANY
+  test the arm runs, or name only the test meant to catch it. The kill takes the arm's process
+  tree only: a container, work dir or temp build it started can still be there, so check and stop
+  it before a re-run races it.
+- **A battery's baseline runs every test any arm names**, the arms' own `tests` included, so a
+  test already red on its own refuses the battery instead of reading KILLED. `--help` prints the
+  spec layout.
+- **Prove a test that lives in the same file as the code with `--mutate`, never `--revert`.**
+  `--revert` of that file (a Rust `#[cfg(test)]` module) removes the test with the fix; a `--cmd`
+  arm whose run then reports zero tests (`0 passed; 0 failed`, `no tests ran`) is INCONCLUSIVE,
+  not SURVIVED, but it proves nothing either way.
+
 - **A RED that fails only because a new helper is missing proves the helper is new, not the
   property.** `--revert` to the old code and a test that cannot import the helper it calls goes red
   on the missing name. Mutate the specific behaviour instead (drop the kwarg, restore the old

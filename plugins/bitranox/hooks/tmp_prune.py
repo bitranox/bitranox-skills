@@ -441,6 +441,8 @@ def _session_keep_reason(cfg: PruneConfig, path: Path, transcript: Path | None, 
     if path.name in cfg.keep_sessions or path.name in live.ids:
         return "belongs to a live session"
     if live.uncertain:
+        if not cfg.sessions_dir.is_dir():
+            return "no session registry here (another config dir?), so any session could be live"
         return "session registry has an unreadable entry, so any session could be live"
     if transcript is not None and _changed_within(transcript, cfg.now, cfg.scratch_max_age):
         return "its session transcript changed recently"

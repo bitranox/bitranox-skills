@@ -29,6 +29,7 @@
     {"script": "block-masked-gate-exit.py", "when": "Bash|PowerShell"},
     {"script": "block-or-echo-verdict.py", "when": "Bash|PowerShell"},
     {"script": "block-index-splice.py", "when": "Bash|PowerShell"},
+    {"script": "block-truncate-before-read.py", "when": "Bash|PowerShell"},
     {"script": "sibling-ledger.py", "when": "Bash|PowerShell"},
     {"script": "block-commit-beside-sibling-gate.py", "when": "Bash|PowerShell"},
     {"script": "toolbox-nudge.py", "when": "Bash|PowerShell"},

@@ -273,6 +273,9 @@ def test_dry_run_exercises_everything_but_claude_p(tmp_path, scratch_repo, skill
         # No memory store in the scratch chain: the snapshot is skipped, so nothing is verified.
         assert res["guard"]["taken"] is False and res["guard_changes"] == [] and "no .claude-memory" in res["guard_skipped"]
         assert res["cleanup"]["errors"] == [] and res["cleanup"]["prune"]["worktree_removed"] is True
+        # The frozen plugin is deleted at the arm's end, so result.json is the record of what it held.
+        source = (skills_repo / "skills" / "demo-skill" if name == "r1-C" else run_dir / "variants" / "V1") / "SKILL.md"
+        assert res["frozen"]["hashes"]["SKILL.md"] == hashlib.sha256(source.read_bytes()).hexdigest()
     assert not (scratch_repo / ".claude" / "worktrees" / f"abx-{run_dir.name}-r1-C").exists()
     assert L.git(scratch_repo, "rev-parse", "--verify", "-q", f"abx/{run_dir.name}/r1-C").returncode == 0
     # Every frozen checkout is released: no directory left, no registration left in the skills repo.
@@ -280,6 +283,83 @@ def test_dry_run_exercises_everything_but_claude_p(tmp_path, scratch_repo, skill
     assert L.git(skills_repo, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1
     assert T.main(_run_args(run_dir, creds, skills_repo, "--dry-run")) == 0
     assert len(_arm_rows(run_dir)) == 2, "a second dry run skips what the first did"
+
+
+def test_a_dry_run_whose_gate_fails_answers_no_and_runs_again_on_the_next_dry_run(tmp_path, scratch_repo, skills_repo,
+                                                                                   fake_claude_path, monkeypatch, capsys):
+    run_dir = _init_and_fill(tmp_path, scratch_repo, skills_repo, gate='["false"]')
+    env, creds = _env(fake_claude_path, tmp_path)
+    _use_env(monkeypatch, env)
+    assert T.main(["seal", str(run_dir)]) == 0
+    assert T.main(_run_args(run_dir, creds, skills_repo, "--dry-run")) == 1
+    assert [s for _, _, s in _arm_rows(run_dir)] == [T.DRY_FAILED, T.DRY_FAILED]
+    capsys.readouterr()
+    assert T.main(_run_args(run_dir, creds, skills_repo, "--dry-run")) == 1
+    assert "nothing to run" not in capsys.readouterr().out, "a failed dry run must not read as done"
+    assert len(_arm_rows(run_dir)) == 4 and (run_dir / "arms" / "r1-C.attempt-1").is_dir()
+    assert T.main(["score", str(run_dir)]) in (0, 1), "a dry-failed arm is still scored"
+    assert "r1-C" in capsys.readouterr().out
+
+
+def test_a_dry_run_whose_suite_fails_after_running_is_done(tmp_path, scratch_repo, skills_repo, fake_claude_path,
+                                                          monkeypatch):
+    """At the base the feature is missing, so a suite that runs and fails is the expected dry result."""
+    run_dir = _init_and_fill(tmp_path, scratch_repo, skills_repo)
+    toml = (run_dir / "abtest.toml").read_text(encoding="utf-8")
+    (run_dir / "abtest.toml").write_text(re.sub(r"(?m)^\[floor\]$", '[floor]\nsuite = "suite.sh"\nsuite_cmd = ["sh", "{suite}"]', toml, count=1),
+                                         encoding="utf-8")
+    (scratch_repo / "suite.sh").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    env, creds = _env(fake_claude_path, tmp_path)
+    _use_env(monkeypatch, env)
+    assert T.main(["seal", str(run_dir)]) == 0
+    assert T.main(_run_args(run_dir, creds, skills_repo, "--dry-run", "--only", "C")) == 0
+    assert _arm_rows(run_dir) == [(1, "C", "dry")]
+    res = json.loads((run_dir / "arms" / "r1-C" / "result.json").read_text(encoding="utf-8"))
+    assert [st["name"] for st in res["floor"]["steps"]] == ["gate", "suite"] and res["floor"]["passed"] is False
+
+
+def test_run_refuses_a_skills_ref_its_skills_repo_lacks_and_names_the_remedy(tmp_path, scratch_repo, skills_repo,
+                                                                             fake_claude_path, monkeypatch, capsys):
+    run_dir = _init_and_fill(tmp_path, scratch_repo, skills_repo)
+    env, creds = _env(fake_claude_path, tmp_path)
+    _use_env(monkeypatch, env)
+    assert T.main(["seal", str(run_dir)]) == 0
+    other = tmp_path / "other-skills"
+    other.mkdir()
+    L.git(other, "init", "-q", "-b", "master")
+    L.git(other, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x")
+    capsys.readouterr()
+    assert T.main(_run_args(run_dir, creds, other, "--dry-run")) == 2
+    err = capsys.readouterr().err
+    assert "is not a commit of the skills repo" in err and "--skills-repo" in err
+    assert _arm_rows(run_dir) == [] and not (run_dir / "arms").exists()
+    assert T.main(_run_args(run_dir, creds, tmp_path / "missing", "--dry-run")) == 2
+    assert "does not exist" in capsys.readouterr().err
+
+
+def test_relative_run_and_skills_dirs_keep_every_path_in_the_run_dir(tmp_path, scratch_repo, skills_repo,
+                                                                     fake_claude_path, monkeypatch):
+    run_dir = _init_and_fill(tmp_path, scratch_repo, skills_repo)
+    env, creds = _env(fake_claude_path, tmp_path)
+    _use_env(monkeypatch, env)
+    monkeypatch.chdir(tmp_path)
+    rel_run, rel_skills = run_dir.name, skills_repo.name
+    assert T.main(["seal", rel_run]) == 0
+    assert T.main(["run", rel_run, "--credentials", str(creds), "--skills-repo", rel_skills, "--dry-run", "--only", "C"]) == 0
+    assert _arm_rows(run_dir) == [(1, "C", "dry")]
+    assert not (skills_repo / rel_run).exists(), "the frozen checkout landed inside the skills repo"
+    assert L.git(skills_repo, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1
+    assert T.main(["prune-run", rel_run]) == 0
+    assert (run_dir / "branches.bundle").is_file() and not (scratch_repo / rel_run).exists()
+    assert L.git(scratch_repo, "rev-parse", "--verify", "-q", f"abx/{rel_run}/r1-C").returncode != 0
+
+
+def test_init_writes_a_relative_repo_as_an_absolute_path(tmp_path, scratch_repo, skills_repo, monkeypatch):
+    monkeypatch.chdir(scratch_repo.parent)
+    assert T.main(["init", "run2", "--repo", scratch_repo.name, "--base", (scratch_repo / ".base").read_text(),
+                   "--skills-ref", (skills_repo / ".ref").read_text(), "--skill", "demo-skill"]) == 0
+    toml = (tmp_path / "run2" / "abtest.toml").read_text(encoding="utf-8")
+    assert f'repo = "{scratch_repo}"' in toml
 
 
 def test_live_run_then_score_then_resume_skips_paid_steps(tmp_path, scratch_repo, skills_repo, fake_claude_path, monkeypatch, capsys):
@@ -366,9 +446,10 @@ def test_a_failing_arm_exits_2_records_an_error_row_and_cleans_up(tmp_path, scra
     _use_env(monkeypatch, env)
     assert T.main(["seal", str(run_dir)]) == 0
     capsys.readouterr()
-    not_a_repo = tmp_path / "not-a-repo"
-    not_a_repo.mkdir()
-    assert T.main(_run_args(run_dir, creds, not_a_repo, "--json")) == 2
+    # A directory at the frozen checkout's path that is not that checkout: freeze_variant refuses it
+    # inside the arm (a skills repo lacking the ref is refused before any arm, so it cannot serve).
+    (run_dir / "frozen" / "C").mkdir(parents=True)
+    assert T.main(_run_args(run_dir, creds, skills_repo, "--json")) == 2
     captured = capsys.readouterr()
     assert json.loads(captured.out)["ok"] is False
     assert captured.err.count("\n") == 1 and "Traceback" not in captured.err
@@ -1001,6 +1082,31 @@ Path("target/cache.bin").write_bytes(b"build output")
 if BREAK_BUNDLE:
     (Path(os.environ["CLAUDE_CONFIG_DIR"]).parent / "bundle.git").mkdir()
 """
+
+
+_WRITES_DECISIONS = """
+from pathlib import Path
+Path(".bitranox/sdd").mkdir(parents=True)
+Path(".bitranox/.gitignore").write_text("*\\n", encoding="utf-8")
+Path(".bitranox/sdd/decisions.md").write_text("D1: departed from the plan, because ...\\n", encoding="utf-8")
+"""
+
+
+def test_an_ignored_bitranox_dir_is_copied_into_the_arm_dir(tmp_path, scratch_repo, skills_repo, fake_claude_path,
+                                                            monkeypatch):
+    script = tmp_path / "writes_decisions.py"
+    script.write_text(_WRITES_DECISIONS, encoding="utf-8")
+    run_dir = _init_and_fill(tmp_path, scratch_repo, skills_repo)
+    env, creds = _env(fake_claude_path, tmp_path)
+    _use_env(monkeypatch, dict(env, FAKE_CLAUDE_SCRIPT=str(script)))
+    assert T.main(["seal", str(run_dir)]) == 0
+    assert T.main(_run_args(run_dir, creds, skills_repo, "--only", "C"), login_check=_Probe("ok")) == 0
+    arm = run_dir / "arms" / "r1-C"
+    res = json.loads((arm / "result.json").read_text(encoding="utf-8"))
+    assert res["uncommitted"]["untracked"] == [], "the dir is ignored: no untracked.tar holds it"
+    assert res["uncommitted"]["bitranox"] == [".gitignore", "sdd/decisions.md"]
+    assert (arm / A.BITRANOX_COPY / "sdd" / "decisions.md").read_text(encoding="utf-8").startswith("D1:")
+    assert not _ws(scratch_repo, run_dir, "r1-C").exists()
 
 
 def _transcripts(arm):

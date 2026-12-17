@@ -81,6 +81,28 @@ blocking the trap at its root recovers the budget.
 - Removing the `Sitemap:` line does not retire one that was submitted through a search console.
   Retire it at the source or it keeps being fetched.
 - List canonical URLs only; enumerating every size or format of one asset adds no indexing gain.
+- **Gate a generated sitemap on valid URLs before it replaces the live one.** A generator that
+  joins file names onto a base URL can emit raw spaces, umlauts, a bare `%`, `#` or `?` in a
+  `<loc>`. A raw space or non-ASCII letter makes the URL invalid; a `#` silently cuts it at the
+  fragment, and a `?` turns the rest of the name into a query. Nothing errors: the sitemap still
+  parses and the bad entries just fail to resolve. Parse it and flag every `<loc>` outside the
+  RFC 3986 character set:
+
+```python
+import re, sys
+from defusedxml import ElementTree as ET
+
+ok = re.compile(r"(?:[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=]|%[0-9A-Fa-f]{2})*")
+ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+bad = [u for loc in ET.parse(sys.argv[1]).iter(ns + "loc")
+       if not ok.fullmatch(u := (loc.text or "").strip()) or "#" in u]
+print(*bad, sep="\n")
+sys.exit(1 if bad else 0)
+```
+
+  A `?` from a file name is legal syntax, so the parse cannot catch it: also HEAD-request a sample
+  of the URLs as the sitemap writes them (encoded), names with spaces, non-ASCII letters, `%`,
+  `#` and `?` included, and require a 200 for each.
 
 ## Common mistakes
 

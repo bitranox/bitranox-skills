@@ -193,6 +193,7 @@ def test_a_splice_not_fully_checked_is_still_refused(program):
     "assert len(s[a:b].splitlines()) == 12\n",
     "r = s[a:b]\nif r.count('\\n') != 12:\n    raise ValueError('x')\n",
     "r = s[a:b]\nassert 12 >= r.count('\\n') and ok\n",
+    "r, q = s[a:b], s[b:c]\nassert r.count('\\n') == 26 and q.count('\\n') == 16\n",
 ])
 def test_region_lines_checked_accepts_a_bound_on_the_cut_region(program):
     assert S.region_lines_checked(program)
@@ -205,6 +206,23 @@ def test_region_lines_checked_accepts_a_bound_on_the_cut_region(program):
     "r = s[a:b]\nassert r.count('\\n') > 12\n",          # a floor does not bound it
     "r = s[a:b]\nif r.count('\\n') != 12:\n    print('x')\n",   # a check that does not stop
     "not python (",
+    "r, q = s[a:b], s\nassert q.count('\\n') == 12\n",        # q is the whole text
+    "r, q = s, s[a:b]\nassert r.count('\\n') == 12\n",        # r is the whole text
 ])
 def test_region_lines_checked_refuses_anything_else(program):
     assert not S.region_lines_checked(program)
+
+
+def test_a_loop_checked_splice_with_tuple_unpacked_regions_is_let_through():
+    # The shape refused in a real session: anchors checked in a loop over a literal tuple, the
+    # regions taken by one tuple unpacking and each line-counted.
+    program = (
+        "import pathlib\np = pathlib.Path('R.md'); s = p.read_text(encoding='utf-8')\n"
+        "A, B, C = '### a\\n', '### b\\n', '### c\\n'\n"
+        "for x in (A, B, C): assert s.count(x) == 1, x\n"
+        "a, b, c = s.index(A), s.index(B), s.index(C)\n"
+        "one, two = s[a:b], s[b:c]\n"
+        "assert one.count('\\n') == 3 and two.count('\\n') == 4\n"
+        "p.write_text(s[:a] + two + one + s[c:], encoding='utf-8')\n")
+    assert S.every_anchor_checked(program) and S.region_lines_checked(program)
+    assert not S.runs_an_unchecked_splice(heredoc("python3 - ", program))

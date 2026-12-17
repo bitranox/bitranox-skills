@@ -29,8 +29,7 @@ Use the Read tool to load referenced files identified as relevant for full detai
 - Output is empty/terse and you want the full verbose run -> `--human` / `BMK_OUTPUT_FORMAT=text`.
 - Customising the config (profiles, `--set` overrides) or adding a `custom` pipeline.
 
-**Not for:** developing bmk's own source (that is the bmk repo's `CLAUDE.md`/`CONTRIBUTING.md`). This
-skill is about *using* bmk as a task runner in any project.
+**Not for:** developing bmk's own source (that is the bmk repo's `CLAUDE.md`/`CONTRIBUTING.md`).
 
 **Not a bmk project:** a repo that is only a Claude Code skill plus helper scripts run with
 `uv run` (PEP 723 or plain) - no `src/` package, nothing built or published to PyPI, a `pyproject.toml` (if any)
@@ -211,8 +210,9 @@ bmk --set email.from_address=me@example.com test   # one-off override (repeatabl
 ```
 
 **Custom pipelines:** add, remove or replace stages under `[tool.bmk.pipelines.<prefix>]` in the
-project's `pyproject.toml` (or `bmk_makescripts/stages.toml`). Each stage is a declarative argv list.
-Run one with `bmk custom <name>` / `make custom <name>`. This is the only override mechanism.
+project's `pyproject.toml` (or `bmk_makescripts/stages.toml`). Run one with `bmk custom <name>` /
+`make custom <name>`. This is the only override mechanism. `make release` runs the pipeline `rel`,
+not `release`: a stage there above order 10 runs after the tag.
 
 ```toml
 [tool.bmk.pipelines.test]          # an overlay on the built-in `make test` pipeline

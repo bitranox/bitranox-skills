@@ -545,19 +545,39 @@ tagged against one tree's list, and prints "~ note: dropped the topics: line of 
 are tagged against one tree's list; tag it in the target tree with set-topics". A same-tree move
 leaves the body untouched, and a `topics:` line in the prose is never touched.
 
-**`move` is CHAIN-ONLY, and it guards only INBOUND refs - promoting a fact strands its OWN outbound
-refs.** It walks the altitude chain, so it accepts ancestor <-> descendant only and REFUSES a
-SIBLING move (`sibling levels - a move follows the altitude chain`) as well as a cross-tree one.
-Do not retry the refused sideways command: a fact that belongs under a sibling subtree is re-homed
-in TWO moves through the common ancestor (up, then down), and the second leg strands any outbound
-ref whose target sits on the old chain only, so run `--check-tree` afterwards and require
-`TOTAL tree problems: 0`. And its ref guard is one-directional: it refuses a DOWN-move
-that would dangle refs pointing AT the fact, but never checks the refs the fact itself MAKES. So
-lifting a fact to a common ancestor silently strands every `[[ref]]` it makes to facts left below
-(measured: a crosstree promotion round took a tree from 2 to 14 `--check-tree` problems). Before
-promoting, read the body's `[[refs]]`: lift the genuinely-shared targets too, or demote the
+**`move` is CHAIN-ONLY, and its ref guards judge one leg at a time.** It walks the altitude chain,
+so it accepts ancestor <-> descendant only and REFUSES a SIBLING move
+(`sibling levels - a move follows the altitude chain`) as well as a cross-tree one. Do not retry
+the refused sideways command: a fact that belongs under a sibling subtree is re-homed in TWO moves
+through the common ancestor (up, then down); the up leg refuses while the fact cites one left on
+the old chain, so run `--check-tree` afterwards and require `TOTAL tree problems: 0`. It refuses,
+without `--force`, a DOWN-move that would dangle refs pointing AT the fact, and an UP-move that
+would leave a `[[ref]]` the fact itself MAKES pointing at a fact left below it, at the from-level
+or between it and the target. A cited fact moving in the same `--slug` set, one placed by topic,
+and one already at the target level or above are not refused. Unguarded, a crosstree promotion
+round took a tree from 2 to 14 `--check-tree` problems. Before promoting, read the body's
+`[[refs]]` (or run `ref_map.py`): lift the genuinely-shared targets too, or demote the
 irreducibly-local ones to plain prose. Chasing it by lifting targets alone cascades - each lifted
 target drags its own refs up with it.
+
+**Retiring a level whose directory is deleted** (a retired repo or folder) has no verb of its own;
+deleting the directory deletes its `CLAUDE.local.md` and every pointer in it, so a fact whose
+only line sat there becomes a body no level points at. Before the delete:
+
+1. List the level's slugs from its pointer block, and for each one the other levels holding a
+   line: `find <anchor> -name CLAUDE.local.md -exec grep -l 'mem:<slug>)' {} +`. A slug with a
+   line elsewhere (a duplicate, or a fact placed by topic) needs nothing more here.
+2. Move every slug whose only line is here to the nearest ancestor that SURVIVES the cleanup, as
+   one set: `move --from-level <level> --to-level <surviving ancestor> --slug <s> [<s> ...]`. When
+   the parent is being deleted too, go straight to the surviving one; one rung at a time moves
+   the same facts twice. `ref_map.py --root <anchor> --moves <file>` first names the refs the
+   move would strand. A fact placed by topic is refused by `move`; check where its topics place
+   it once the level is gone, and re-bind it with `set-topics` if that is nowhere.
+3. Delete the directory, then run `reconcile_memory_index.py --check-tree <anchor>` and require
+   `TOTAL tree problems: 0`.
+
+The level's entry under `levels` in `topics.json` stays behind and is inert: it is read only for
+a level that exists. Leave it; the file is written only through the engine.
 
 `heal` runs every session (skip-fast when healthy), is
 CHAIN-scoped and normalizes drifted grammar only; a pointer whose body is missing is REPORTED, never
