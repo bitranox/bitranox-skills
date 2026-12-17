@@ -244,6 +244,9 @@ These hold in every script, layered or single-file:
 - **Tests are deterministic:** run them under `LC_ALL=C TZ=UTC`, with bats or a `--selftest`
   entry point.
 
+Untrusted input in a script (arithmetic contexts, file names, each sink):
+**bitranox:coding-bash-input-sanitization**.
+
 Size targets and the gates: **bitranox:coding-refactoring**.
 
 ## Naming Conventions

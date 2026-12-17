@@ -14,7 +14,11 @@ yaml = pytest.importorskip("yaml")
 
 SKILLS_DIR = Path(__file__).resolve().parents[2] / "skills"
 GENERIC = "coding-input-sanitization"
-COMPANIONS = ("coding-python-input-sanitization", "coding-rust-input-sanitization")
+COMPANIONS = (
+    "coding-python-input-sanitization",
+    "coding-rust-input-sanitization",
+    "coding-bash-input-sanitization",
+)
 FAMILY = (GENERIC, *COMPANIONS)
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 SINK_ROW = re.compile(r"^\| ([A-Z][A-Za-z /()]+?) +\| ", re.MULTILINE)

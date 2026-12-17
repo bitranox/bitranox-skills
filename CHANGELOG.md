@@ -46,6 +46,13 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   `coding-python-use-modern-libraries` and Rust to the new `coding-rust-use-modern-libraries`,
   which holds the crate rules and a std-over-old-crates table (`LazyLock`, `OnceLock`,
   `IsTerminal` in place of `lazy_static`, `once_cell`, `atty`).
+- `coding-bash-input-sanitization`: the Bash mechanisms for the input-sanitization rules - a
+  number checked as text before any arithmetic context evaluates it, ranges in a `=~` pattern that
+  follow the locale, file names that start with a dash or hold a newline, `IFS= read -r`,
+  `${dir:?}` before a delete, and one heading per sink (psql variables on stdin, `jq @html`,
+  argument arrays instead of `eval`, `realpath -m` plus a prefix check, `jq` instead of sourcing
+  data, a strict URL pattern plus `curl --proto '=https'`, control characters stripped or refused).
+  `coding-input-sanitization` routes Bash to it, and the Bash house rules point at it.
 
 ### Changed
 

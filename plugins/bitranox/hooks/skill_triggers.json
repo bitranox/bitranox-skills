@@ -32,6 +32,22 @@
   "shell",
   "deciding"
  ],
+ "coding-bash-input-sanitization": [
+  "bash",
+  "script",
+  "handles",
+  "untrusted",
+  "input",
+  "writes",
+  "sink",
+  "file",
+  "name",
+  "find",
+  "glob",
+  "holds",
+  "newline",
+  "starts"
+ ],
  "coding-bash-reference": [
   "writing",
   "reviewing",
@@ -160,6 +176,7 @@
   "unbounded-input",
   "coding-python-input-sanitization",
   "coding-rust-input-sanitization",
+  "coding-bash-input-sanitization",
   "boundary-parsing"
  ],
  "coding-performance-review": [

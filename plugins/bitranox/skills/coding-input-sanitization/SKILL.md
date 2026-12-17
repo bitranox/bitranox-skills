@@ -1,6 +1,6 @@
 ---
 name: coding-input-sanitization
-description: Use when handling untrusted or external input at an application or facing-API boundary, in any language - an HTTP/REST endpoint, web form, file upload, webhook, CLI taking user data, queue/broker message, or data from a third-party or legacy system - or when emitting into SQL, HTML, a shell, a file path, or another sink. Keywords - SQL injection, XSS, command injection, path traversal, deserialization, SSRF, unbounded-input DoS. Routes Python to coding-python-input-sanitization and Rust to coding-rust-input-sanitization. For boundary-parsing architecture see coding-data-architecture.
+description: Use when handling untrusted or external input at an application or facing-API boundary, in any language - an HTTP/REST endpoint, web form, file upload, webhook, CLI taking user data, queue/broker message, or data from a third-party or legacy system - or when emitting into SQL, HTML, a shell, a file path, or another sink. Keywords - SQL injection, XSS, command injection, path traversal, deserialization, SSRF, unbounded-input DoS. Routes Python to coding-python-input-sanitization, Rust to coding-rust-input-sanitization and Bash to coding-bash-input-sanitization. For boundary-parsing architecture see coding-data-architecture.
 ---
 
 # coding-input-sanitization
@@ -38,12 +38,12 @@ DOES NOT APPLY - internal seams between trusted code:
 
 ## Route by language
 
-| Code at the boundary | Load as well                                                                                |
-|----------------------|---------------------------------------------------------------------------------------------|
-| Python               | `bitranox:coding-python-input-sanitization` (Pydantic lax mode, `re`, `html.escape`, URLs)  |
-| Rust                 | `bitranox:coding-rust-input-sanitization` (serde, `str::parse`, `Command`, the `url` crate) |
-| Bash                 | `bitranox:coding-bash-reference` (quoting; never `eval` untrusted input)                    |
-| anything else        | nothing: this skill alone; take each sink's primitive from that language's own library      |
+| Code at the boundary | Load as well                                                                                  |
+|----------------------|-----------------------------------------------------------------------------------------------|
+| Python               | `bitranox:coding-python-input-sanitization` (Pydantic lax mode, `re`, `html.escape`, URLs)    |
+| Rust                 | `bitranox:coding-rust-input-sanitization` (serde, `str::parse`, `Command`, the `url` crate)   |
+| Bash                 | `bitranox:coding-bash-input-sanitization` (arithmetic contexts, `psql` variables, `jq @html`) |
+| anything else        | nothing: this skill alone; take each sink's primitive from that language's own library        |
 
 The rules below hold in every language. Where one names "the language skill", it means the row
 above: that skill gives the exact call, what the language's own parsers accept that they look
@@ -137,8 +137,8 @@ once at the edge.
 | Log / response header | strip CR/LF + control chars before writing                                                                     | write user data into a header/log line raw (injection/forging)                                             |
 | Device command stream | refuse control bytes (SOH, STX, ESC) in every field of a print or label job, or allowlist printable characters | put a CSV or form value into a printer or device command raw (one value can reset it or clear its modules) |
 
-The Python and the Rust skill carry one heading per sink above, naming the call for it; in
-another language take each sink's primitive from that language's own library.
+The Python, the Rust and the Bash skill carry one heading per sink above, naming the call for
+it; in another language take each sink's primitive from that language's own library.
 
 **Outbound URL: judge the host the client will read, not a string split.** Numeric IPv4
 spellings (`http://2130706433/`, `http://0x7f.1/`), IDNA spellings and a trailing dot pass a naive
