@@ -48,6 +48,22 @@
   "newline",
   "starts"
  ],
+ "coding-bash-refactoring": [
+  "restructuring",
+  "bash",
+  "code",
+  "without",
+  "changing",
+  "behaviour",
+  "extracting",
+  "splitting",
+  "function",
+  "moving",
+  "sourced",
+  "file",
+  "renaming",
+  "called"
+ ],
  "coding-bash-reference": [
   "writing",
   "reviewing",
@@ -539,7 +555,8 @@
   "splitting",
   "auto-fixer",
   "coding-python-refactoring",
-  "coding-rust-refactoring"
+  "coding-rust-refactoring",
+  "coding-bash-refactoring"
  ],
  "coding-resilience": [
   "code",

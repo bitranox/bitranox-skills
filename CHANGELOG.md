@@ -53,6 +53,12 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   argument arrays instead of `eval`, `realpath -m` plus a prefix check, `jq` instead of sourcing
   data, a strict URL pattern plus `curl --proto '=https'`, control characters stripped or refused).
   `coding-input-sanitization` routes Bash to it, and the Bash house rules point at it.
+- `coding-bash-refactoring`: what Bash changes silently when code moves - dynamic scope, `set -e`
+  switched off inside a function called from a condition or through `$( )`, `local x=$(cmd)` hiding
+  a failure, assignments and `exit` lost in `$( )`, the last of two definitions winning, function
+  names held in strings - plus measuring the house size targets with lizard and the proof steps
+  (`declare -F` before and after, `bash -n`, shellcheck, `shfmt -d`). `coding-refactoring` routes
+  Bash to it and maps a language without a companion by role.
 
 ### Changed
 

@@ -18,7 +18,7 @@ yaml = pytest.importorskip("yaml")
 
 SKILLS_DIR = Path(__file__).resolve().parents[2] / "skills"
 GENERIC = "coding-refactoring"
-COMPANIONS = ("coding-python-refactoring", "coding-rust-refactoring")
+COMPANIONS = ("coding-python-refactoring", "coding-rust-refactoring", "coding-bash-refactoring")
 FAMILY = (GENERIC, *COMPANIONS)
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 PROOF_HEADING = "## Proving the refactor changed nothing"
@@ -39,7 +39,8 @@ JOB_HEADINGS = (
 )
 # 2000 held until the house gates (cyclomatic 10, 5 parameters) took about 50 words of the page.
 JOB_MAX_WORDS = 2100
-ROUTER_MAX_WORDS = 1900
+# 1900 held until the Bash row and the any-other-language paragraph took about 80 words.
+ROUTER_MAX_WORDS = 2000
 # A key starts with a letter and holds only letters, digits and hyphens, so `[<start>:<end>]` (a
 # pylint report excerpt) and `[tool.pylint]` are not keys; `[text](url)` is a Markdown link.
 SOURCE_KEY = re.compile(r"\[([A-Za-z][A-Za-z0-9-]*)\](?!\()")

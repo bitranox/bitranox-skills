@@ -247,7 +247,8 @@ These hold in every script, layered or single-file:
 Untrusted input in a script (arithmetic contexts, file names, each sink):
 **bitranox:coding-bash-input-sanitization**.
 
-Size targets and the gates: **bitranox:coding-refactoring**.
+Size targets and the gates: **bitranox:coding-refactoring**; measuring them in Bash and what
+an extraction changes: **bitranox:coding-bash-refactoring**.
 
 ## Naming Conventions
 

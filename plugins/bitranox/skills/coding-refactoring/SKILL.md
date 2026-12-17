@@ -1,6 +1,6 @@
 ---
 name: coding-refactoring
-description: Use when restructuring code without meaning to change what it does, in any language - extracting a function, merging duplicated code, renaming or moving a name, splitting a long function or module, a job to reduce complexity, nesting or duplicate code, deleting dead code, running an auto-fixer (ruff --fix, clippy --fix, cargo fix) over code you did not write, or deciding whether a cleanup you noticed belongs in the current task, its own commit, or the backlog. Routes Python to coding-python-refactoring and Rust to coding-rust-refactoring.
+description: Use when restructuring code without meaning to change what it does, in any language - extracting a function, merging duplicated code, renaming or moving a name, splitting a long function or module, a job to reduce complexity, nesting or duplicate code, deleting dead code, running an auto-fixer (ruff --fix, clippy --fix, cargo fix) over code you did not write, or deciding whether a cleanup you noticed belongs in the current task, its own commit, or the backlog. Routes Python to coding-python-refactoring, Rust to coding-rust-refactoring and Bash to coding-bash-refactoring.
 ---
 
 # Refactoring (any language)
@@ -17,11 +17,18 @@ refactor either: label it.
 
 ## Route by language
 
-| Code being restructured | Load as well                                                                                |
-|-------------------------|---------------------------------------------------------------------------------------------|
-| Python                  | `bitranox:coding-python-refactoring` (ruff fix safety, mock.patch targets, pickle, pyright) |
-| Rust                    | `bitranox:coding-rust-refactoring` (clippy groups, `pub` signatures, derives, `cfg`)        |
-| anything else           | nothing: this skill alone; take the tool facts from that language's own documentation       |
+| Code being restructured | Load as well                                                                                  |
+|-------------------------|-----------------------------------------------------------------------------------------------|
+| Python                  | `bitranox:coding-python-refactoring` (ruff fix safety, mock.patch targets, pickle, pyright)   |
+| Rust                    | `bitranox:coding-rust-refactoring` (clippy groups, `pub` signatures, derives, `cfg`)          |
+| Bash                    | `bitranox:coding-bash-refactoring` (dynamic scope, `set -e` in conditions, subshells, lizard) |
+| anything else           | nothing: this skill alone; map each part by its role, as below                                |
+
+**Any other language** has no companion: map each part by its role. Its syntax check, linter,
+formatter and test runner take the places the companions give `bash -n`, clippy and pytest in
+this skill's proof steps; what an extraction or a move silently changes there (scoping,
+evaluation order, names resolved at run time) comes from that language's own reference, checked
+by a test.
 
 ## Reference files
 
