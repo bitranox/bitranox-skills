@@ -71,6 +71,13 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - Tests: the retired-skill scan matches whole skill names, so retiring a name no longer flags
   every longer skill name that starts with it.
 
+### Fixed
+
+- `coding-bash-clean-architecture`: the example validators accepted a port that Bash wraps into
+  range (2^64+80 passed as 80), refused `080` with a raw arithmetic error, and let a non-ASCII
+  letter into a host name under `en_US.UTF-8`. They bound the length, force base 10 and compare
+  under `LC_ALL=C`; a test runs the functions as shipped.
+
 ## [12.12.0]
 
 ### Added

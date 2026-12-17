@@ -174,13 +174,15 @@ echo "${record[name]}"  # "host" -- I/O happens in adapter/composition
 # Domain (pure validation)
 domain__validate_port() {
     local port="$1"
-    [[ "$port" =~ ^[0-9]+$ ]] || { echo "error: port must be numeric" >&2; return 1; }
-    (( port >= 1 && port <= 65535 )) || { echo "error: port out of range" >&2; return 1; }
-    echo "$port"  # return validated value
+    # Length first: Bash integers wrap, so 2^64+80 would pass the range check as 80. `10#`: a
+    # leading zero means octal.
+    [[ "$port" =~ ^[[:digit:]]{1,5}$ ]] || { echo "error: port must be 1-5 digits" >&2; return 1; }
+    (( 10#$port >= 1 && 10#$port <= 65535 )) || { echo "error: port out of range" >&2; return 1; }
+    echo "$(( 10#$port ))"  # return validated value
 }
 
 domain__validate_host() {
-    local host="$1"
+    local LC_ALL=C host="$1"  # in other locales A-Z also holds non-ASCII letters
     # A host reaches a shell redirection in the adapter below, so "is this a hostname" is a
     # domain rule with a security consequence: anything outside this set is not a hostname.
     [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] \

@@ -14,7 +14,7 @@ Demonstrates all layers, dependency inversion, testability, and structured error
 # stdout: validated string | stderr: error message
 domain__validate_service_def() {
     local def="$1"
-    local name host port
+    local LC_ALL=C name host port  # in other locales A-Z also holds non-ASCII letters
 
     IFS=: read -r name host port <<< "$def"
 
@@ -23,7 +23,9 @@ domain__validate_service_def() {
     # character set is the rule that matters. A non-empty check alone lets `a;id;x` through.
     [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] \
         || { echo "error: invalid host for $name" >&2; return 1; }
-    [[ "$port" =~ ^[0-9]+$ ]] || { echo "error: port must be numeric for $name" >&2; return 1; }
+    # Length first: Bash integers wrap, so 2^64+80 would pass the range check as 80.
+    [[ "$port" =~ ^[[:digit:]]{1,5}$ ]] || { echo "error: port must be 1-5 digits for $name" >&2; return 1; }
+    port=$(( 10#$port ))
     (( port >= 1 && port <= 65535 )) || { echo "error: port out of range for $name" >&2; return 1; }
 
     echo "${name}:${host}:${port}"
@@ -253,9 +255,9 @@ adapter__parse_args() {
     done
 
     [[ -n "$config_file" ]] || { echo "error: --config is required" >&2; return 1; }
-    [[ "$threshold" =~ ^[0-9]+$ ]] || { echo "error: --threshold must be numeric" >&2; return 1; }
+    [[ "$threshold" =~ ^[[:digit:]]{1,9}$ ]] || { echo "error: --threshold must be 1-9 digits" >&2; return 1; }
 
-    echo "${config_file}:${report_dest}:${threshold}"
+    echo "${config_file}:${report_dest}:$(( 10#$threshold ))"
 }
 
 adapter__show_usage() {
