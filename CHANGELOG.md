@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.0.1]
+
+### Changed
+
+- **`coding-python-gitignore`: upper and lower case.** The skill says on which operating systems
+  igittigitt ignores case, how to find out what a repository needs (`git config core.ignorecase`),
+  and how to set it with `fold_case` on `IgnoreParser` and `IncludeParser`.
+
 ## [13.0.0]
 
 ### Removed
