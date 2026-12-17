@@ -1,6 +1,6 @@
 ---
 name: coding-resilience
-description: Use when code depends on any external resource that can be absent, slow, flaky, rate-limited, or vanish mid-run - a network connection, remote service or HTTP/REST API, proxy, DNS name, database or connection pool, mount, disk space, CPU/memory headroom, or SSH/VNC session. Keywords - retry, backoff, jitter, timeout, health check, circuit breaker, graceful degradation, self-healing, pool eviction, rate limit, 429, connection reset, flaky, hang. For where resilience lives in a layered app see coding-clean-architecture; for library picks see coding-python-use-modern-libraries. Routes Python to coding-python-resilience and Rust to coding-rust-resilience.
+description: Use when code depends on any external resource that can be absent, slow, flaky, rate-limited, or vanish mid-run - a network connection, remote service or HTTP/REST API, proxy, DNS name, database or connection pool, mount, disk space, CPU/memory headroom, or SSH/VNC session. Keywords - retry, backoff, jitter, timeout, health check, circuit breaker, graceful degradation, self-healing, pool eviction, rate limit, 429, connection reset, flaky, hang. For where resilience lives in a layered app see coding-clean-architecture; for library picks see coding-use-modern-libraries. Routes Python to coding-python-resilience and Rust to coding-rust-resilience.
 ---
 
 # Design for self-healing; never assume an external resource is up

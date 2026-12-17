@@ -1,9 +1,12 @@
 ---
 name: coding-python-use-modern-libraries
-description: Use when choosing a Python library for a task (HTTP, JSON, XML, TOML, YAML, data models, enums, dates, compression, database, testing, linting and formatting, type checking, CLI parsing, retry/backoff, text encoding, layered configuration, MCP servers), writing new Python code that needs a dependency, writing a subagent brief or design that names a library API, or reviewing imports for dated defaults. For building/editing JSON/XML/YAML files specifically, see bitranox:files-edit-json, bitranox:files-edit-xml, bitranox:files-edit-yml. Public, mainstream defaults; adjust per project.
+description: Use when choosing a Python library for a task (HTTP, JSON, XML, TOML, YAML, data models, enums, dates, compression, database, testing, linting and formatting, type checking, CLI parsing, retry/backoff, text encoding, layered configuration, MCP servers), writing new Python code that needs a dependency, or reviewing imports for dated defaults. For building/editing JSON/XML/YAML files specifically, see bitranox:files-edit-json, bitranox:files-edit-xml, bitranox:files-edit-yml. Public, mainstream defaults; adjust per project. Loads alongside bitranox:coding-use-modern-libraries.
 ---
 
 # Modern Python library choices
+
+Invoke `bitranox:coding-use-modern-libraries` as well: it holds the rules every language shares
+(vetting a library, the minimal one over the heavyweight, checking the API names in a brief).
 
 Default to current, well-maintained libraries over dated stdlib or legacy packages when the
 better option is clear. Install third-party deps via `uv` (a tool with `uvx`, or a script with
@@ -13,14 +16,13 @@ a project's own conventions win.
 
 ## Adding an entry
 
-Before adding a library here, vet it: trustworthy (reputable maintainer or community, not a
-typo-squat), common (widely adopted), and modern (actively maintained, current releases). Each
-new row must carry: a short **description** of what it is for (in the `Use` cell), the older
-library/libraries it **replaces** (in the `Avoid` cell), and - **whenever the pick is not
-self-evident** - **why** it is better (the parenthetical note in the `Use` cell). A swap that
-explains itself (`pathlib.Path` over `os.path`, `pytest` over `unittest`) needs no parenthetical;
-a contested or trade-off pick (`isal` vs `deflate`, one MySQL driver over another) always does.
-Keep rows one line; do not add anyone's private or in-house packages here.
+Before adding a library here, vet it by the rule in `bitranox:coding-use-modern-libraries`
+(trustworthy, common, modern). Each new row must carry: a short **description** of what it is for
+(in the `Use` cell), the older library/libraries it **replaces** (in the `Avoid` cell), and -
+**whenever the pick is not self-evident** - **why** it is better (the parenthetical note in the
+`Use` cell). A swap that explains itself (`pathlib.Path` over `os.path`, `pytest` over `unittest`)
+needs no parenthetical; a contested or trade-off pick (`isal` vs `deflate`, one MySQL driver over
+another) always does. Keep rows one line; do not add anyone's private or in-house packages here.
 
 If the new library overlaps in function with an existing entry, resolve it - never leave two
 rows silently competing for the same job:
@@ -305,7 +307,3 @@ swap it out.
   `cp314t`/`cp315t`, and no sdist), so a package depending on `mcp` cannot be installed on
   free-threaded CPython on Windows: a CI matrix with Windows x 3.14t/3.15t cells fails at
   resolution. Leave those cells out, or make `mcp` an optional extra.
-- **A subagent brief or design that names a library API passes it on as fact.** The agent reading
-  the brief trusts the name (a class, an import path, a flag) and may build on a removed or
-  renamed API. Check every library API a brief names against this table or the installed package
-  before sending it.

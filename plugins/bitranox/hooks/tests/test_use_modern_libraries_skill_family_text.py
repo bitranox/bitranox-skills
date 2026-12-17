@@ -17,8 +17,11 @@ SKILLS_DIR = Path(__file__).resolve().parents[2] / "skills"
 GENERIC = "coding-use-modern-libraries"
 COMPANIONS = ("coding-python-use-modern-libraries", "coding-rust-use-modern-libraries")
 FAMILY = (GENERIC, *COMPANIONS)
-# coding-python-use-modern-libraries predates the router and its description does not name it.
-LOADS_ROUTER = ("coding-rust-use-modern-libraries",)
+# Rules every language shares: stated in the router, so a companion that repeats one can drift.
+SHARED_RULES = (
+    "**Vet a library before you add it:**",
+    "**A subagent brief or design that names a library API passes it on as fact.**",
+)
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 STD_HEADING = "## std over old crates"
 TABLE_ROW = re.compile(r"^\|(.+)\|$")
@@ -69,10 +72,28 @@ def test_the_router_routes_to_each_companion_in_body_and_description():
         assert companion in description, f"{GENERIC} description does not name {companion}"
 
 
-@pytest.mark.parametrize("companion", LOADS_ROUTER)
+@pytest.mark.parametrize("companion", COMPANIONS)
 def test_each_companion_loads_the_router(companion):
     assert GENERIC in _references(companion)
-    assert f"bitranox:{GENERIC}" in _front_matter(companion)["description"]
+    assert _front_matter(companion)["description"].endswith(f"Loads alongside bitranox:{GENERIC}.")
+
+
+@pytest.mark.parametrize("rule", SHARED_RULES)
+def test_a_shared_rule_is_stated_in_the_router_alone(rule):
+    assert _flat(rule) in _flat(_text(GENERIC))
+    repeated = [companion for companion in COMPANIONS if _flat(rule) in _flat(_text(companion))]
+    assert repeated == [], f"{rule} is repeated in {repeated}"
+
+
+def test_the_brief_trigger_moved_with_its_rule():
+    trigger = "subagent brief or design that names a library API"
+    assert trigger in _front_matter(GENERIC)["description"]
+    assert trigger not in _front_matter("coding-python-use-modern-libraries")["description"]
+
+
+def test_the_python_list_is_vetted_by_the_shared_rule():
+    section = _text("coding-python-use-modern-libraries").split("## Adding an entry", 1)[1].split("\n## ", 1)[0]
+    assert f"`bitranox:{GENERIC}`" in section
 
 
 def test_the_router_maps_a_language_without_a_companion_by_role():

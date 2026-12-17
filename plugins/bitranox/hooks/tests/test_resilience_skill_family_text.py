@@ -165,3 +165,8 @@ def test_the_router_names_no_language_call():
 @pytest.mark.parametrize("skill", FAMILY)
 def test_every_rule_survives_a_compaction(skill):
     assert len(_body(skill)) < COMPACTION_KEEP, f"{skill}: body is {len(_body(skill))} characters"
+
+
+def test_the_router_sends_library_picks_to_the_library_router():
+    description = _front_matter(GENERIC)["description"]
+    assert "for library picks see coding-use-modern-libraries" in description

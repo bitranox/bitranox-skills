@@ -43,6 +43,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 - `coding-resilience` routes by language and says what to do in a language without a companion. Its
   rules name no Python calls any more.
+- `coding-use-modern-libraries` holds two rules every language shares, moved from
+  `coding-python-use-modern-libraries`: vet a library before you add it (now also before you compare
+  sizes), and check every library API a subagent brief or design names. The Python skill loads
+  alongside it, and `coding-resilience` sends library picks to it.
 
 ### Fixed
 

@@ -1,6 +1,6 @@
 ---
 name: coding-use-modern-libraries
-description: Use when choosing a library, crate or package for a task in any language, adding a dependency, pulling a heavyweight library into a build for one narrow job, making a heavy dependency optional for consumers who do not need it, forking or patching an upstream library, or reviewing a project's dependencies for dated or unmaintained picks. Routes Python to coding-python-use-modern-libraries and Rust to coding-rust-use-modern-libraries.
+description: Use when choosing a library, crate or package for a task in any language, adding a dependency, pulling a heavyweight library into a build for one narrow job, making a heavy dependency optional for consumers who do not need it, checking whether a package can be trusted or is a typo-squat, forking or patching an upstream library, writing a subagent brief or design that names a library API, or reviewing a project's dependencies for dated or unmaintained picks. Routes Python to coding-python-use-modern-libraries and Rust to coding-rust-use-modern-libraries.
 ---
 
 # Choosing libraries (any language)
@@ -25,6 +25,11 @@ manager's opt-in mechanism (what Cargo features and Python extras are for Rust a
 
 ## Rules
 
+- **Vet a library before you add it:** trustworthy (a reputable maintainer or community, and not a
+  typo-squat: compare the package name with the one the project's own site or repository gives),
+  common (widely adopted) and modern (actively maintained, current releases). This comes before
+  size: a package that fails one of the three is no pick, however small. A library that a
+  companion's table recommends in its `Use` column has passed it.
 - **Pick the minimal purpose-specific library over the heavyweight general one** when you need one
   narrow thing: smaller compile or install time, a smaller binary or environment, a smaller attack
   surface. Measure the difference with the package manager's own dependency tree and the package
@@ -34,6 +39,10 @@ manager's opt-in mechanism (what Cargo features and Python extras are for Rust a
 - **Forking or extending an upstream library: keep changes at the edges** (new files, additive
   methods, existing extension points) rather than editing its core types, to keep the
   merge-conflict surface small.
+- **A subagent brief or design that names a library API passes it on as fact.** The agent reading
+  the brief trusts the name (a class, an import path, a flag) and may build on a removed or
+  renamed API. Check every library API a brief names against the installed package, at the version
+  the project uses, or the companion's table before sending it.
 
 ## See also
 

@@ -748,8 +748,7 @@
   "dependency",
   "lazy_static",
   "once_cell",
-  "cargo.toml",
-  "coding-use-modern-libraries"
+  "cargo.toml"
  ],
  "coding-use-modern-libraries": [
   "choosing",
@@ -766,6 +765,8 @@
   "narrow",
   "making",
   "heavy",
+  "typo-squat",
+  "coding-python-use-modern-libraries",
   "coding-rust-use-modern-libraries"
  ],
  "compuse-bash": [
