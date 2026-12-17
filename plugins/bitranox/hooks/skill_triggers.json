@@ -555,9 +555,7 @@
   "choices",
   "type",
   "design",
-  "review",
-  "non-io",
-  "non-constant-time"
+  "review"
  ],
  "coding-rust-clean-architecture": [
   "structuring",

@@ -46,6 +46,26 @@ def test_every_cross_reference_names_an_existing_skill(skill):
     assert missing == [], f"{skill} points at skills that do not exist: {missing}"
 
 
+# Each rule the retired Rust idioms skill carried, and the companion that now carries it.
+MOVED_RULES = (
+    ("coding-rust-data-architecture", "never a synthetic `std::io::Error`"),
+    ("coding-rust-data-architecture", "`anyhow` (or `eyre`) with `.context()`"),
+    ("coding-rust-data-architecture", "struct S { pair: Option<Pair> }"),
+    ("coding-rust-data-architecture", "and `cargo fmt --all` before every commit"),
+    ("coding-rust-input-sanitization", ".fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0"),
+    ("coding-rust-input-sanitization", "`--password-file PATH` is the primary CLI interface"),
+    ("coding-rust-use-modern-libraries", "Pick the minimal purpose-specific crate"),
+    ("coding-rust-use-modern-libraries", "Feature-gate optional heavy deps"),
+    ("coding-rust-use-modern-libraries", "keep changes at the edges"),
+    ("coding-rust-refactoring", "build and test the whole workspace"),
+)
+
+
+@pytest.mark.parametrize(("skill", "phrase"), MOVED_RULES)
+def test_each_rule_of_the_retired_rust_skill_lives_in_a_companion(skill, phrase):
+    text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert " ".join(phrase.split()) in " ".join(text.split()), f"{skill} lost: {phrase!r}"
+
 
 def test_the_data_architecture_skill_routes_to_the_generic_and_back():
     assert "coding-data-architecture" in _references("coding-rust-data-architecture")

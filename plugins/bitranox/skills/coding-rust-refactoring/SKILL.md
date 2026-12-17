@@ -1,6 +1,6 @@
 ---
 name: coding-rust-refactoring
-description: Use when restructuring Rust code without changing behaviour - acting on a clippy finding (too_many_arguments, ptr_arg, needless_pass_by_value), running cargo clippy --fix or cargo fix, changing a pub fn signature such as &Vec<u8> to &[u8] in a published crate, moving or renaming an item behind pub use, reordering enum variants or struct fields that derive PartialOrd or Ord, renaming a serde field, merging match arms, reordering let bindings, or proving with cargo test that a refactor changed nothing. Loads alongside bitranox:coding-refactoring.
+description: Use when restructuring Rust code without changing behaviour - acting on a clippy finding (too_many_arguments, ptr_arg, needless_pass_by_value), running cargo clippy --fix or cargo fix, changing a pub fn signature such as &Vec<u8> to &[u8] in a published crate, moving or renaming an item behind pub use, reordering enum variants or struct fields that derive PartialOrd or Ord, renaming a serde field, merging match arms, reordering let bindings, changing a shared type in one crate of a workspace, or proving with cargo test that a refactor changed nothing. Loads alongside bitranox:coding-refactoring.
 ---
 
 # Refactoring in Rust
@@ -83,6 +83,9 @@ installed; whether it flags this parameter change was not measured here.
   then `diff`: only a deleted helper's own tests may be missing (the router's test-edit rule);
   then the full gate (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test --all-targets --all-features`).
+- In a workspace, `cargo build -p foo` is not enough when the change touches a shared or `pub`
+  type: build and test the whole workspace (`cargo test --workspace --all-targets`) before
+  pushing, or a downstream crate breaks silently.
 - What the suite exercises: `cargo llvm-cov` (where installed; it was not installed on the
   measuring host, so its output is not quoted here), or a deliberate mutation of each arm.
 - Characterization tests first, in their own commit, passing on the unchanged code; mutate the line
@@ -105,4 +108,4 @@ installed; whether it flags this parameter change was not measured here.
 `bitranox:coding-refactoring` (the rules these mechanisms serve),
 `bitranox:coding-rust-consistency` (two copies that compute the same value differently),
 `bitranox:coding-rust-data-architecture` (newtypes, enums, serde boundaries),
-`bitranox:coding-rust` (error and crate choices).
+`bitranox:coding-rust-use-modern-libraries` (crate choices).

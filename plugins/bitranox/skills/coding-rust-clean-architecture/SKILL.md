@@ -20,8 +20,9 @@ tests, clippy with `-D warnings` and `cargo fmt --check`; its full text is in
 `references/example-workspace.md` (use the Read tool on it when generating a new workspace).
 Idempotency was not built there.
 
-Errors, newtypes, `TryFrom` at boundaries and secrets are not repeated here: see
-`bitranox:coding-rust` and `bitranox:coding-rust-data-architecture`.
+Errors, newtypes and `TryFrom` at boundaries are not repeated here: see
+`bitranox:coding-rust-data-architecture`; secrets at a boundary:
+`bitranox:coding-rust-input-sanitization`.
 
 ## Workspace layout: a crate per layer
 
@@ -283,7 +284,7 @@ account and `{"code":"rejected",...}` for a transfer to the same account.
 | Binary         | `anyhow::Result` in `main`                                | exit status                                    |
 
 The rules for well-behaved error types (variant naming, `source()`, no `unwrap` on input paths)
-are in `bitranox:coding-rust-data-architecture` ("Errors") and `bitranox:coding-rust`.
+are in `bitranox:coding-rust-data-architecture` ("Errors").
 
 ## Unit of work with sqlx
 
@@ -421,7 +422,7 @@ workspace once the rule has to hold under review.
 
 `bitranox:coding-clean-architecture` (the method this serves),
 `bitranox:coding-rust-data-architecture` (newtypes, `TryFrom`, serde boundaries, error types),
-`bitranox:coding-rust` (error and crate choices, secrets),
+`bitranox:coding-rust-use-modern-libraries` (crate choices),
 `bitranox:coding-rust-input-sanitization` (what to validate in the HTTP adapter),
 `bitranox:coding-resilience` (retries and timeouts around adapters),
 `bitranox:coding-python-clean-architecture` (the same method in Python).

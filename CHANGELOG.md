@@ -42,6 +42,12 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ### Changed
 
+- The Rust rules of `coding-rust` now live in the Rust companions: constant-time secret
+  comparison and `--password-file` in `coding-rust-input-sanitization`; the synthetic
+  `std::io::Error` rule, the both-or-neither `Option` example and `cargo fmt`/clippy before every
+  commit in `coding-rust-data-architecture`; the whole-workspace build in
+  `coding-rust-refactoring`. `coding-input-sanitization` states the constant-time and
+  secret-source rule for every language.
 - Tests: the retired-skill scan matches whole skill names, so retiring a name no longer flags
   every longer skill name that starts with it.
 

@@ -1,6 +1,6 @@
 ---
 name: coding-rust-data-architecture
-description: Use when Rust newtype, TryFrom, FromStr, serde Deserialize, deny_unknown_fields, untagged enum, zerocopy, bitfield, num_enum, thiserror or anyhow code needs a data-architecture review - untrusted input parsed at a boundary, open versus closed enums, wire or register structs, builders, or the clippy lints that enforce these. Loads alongside bitranox:coding-data-architecture.
+description: Use when Rust newtype, TryFrom, FromStr, serde Deserialize, deny_unknown_fields, untagged enum, zerocopy, bitfield, num_enum, thiserror or anyhow code needs a data-architecture review - untrusted input parsed at a boundary, open versus closed enums, wire or register structs, builders, a synthetic std::io::Error for a non-IO condition, two Option fields that are only valid together, or the clippy lints that enforce these. Loads alongside bitranox:coding-data-architecture.
 ---
 
 # Rust data architecture
@@ -114,7 +114,14 @@ taken from documentation that was not run.
 - **Variants carry their data.** A `kind` field plus optional fields that are valid only for some
   kinds is an enum whose variants hold exactly those fields.
 - **Fields that are only valid together go in one struct behind one `Option`** (both or neither,
-  enforced by the type); see `bitranox:coding-rust`, "Type design".
+  enforced by the type):
+
+  ```rust
+  // not: struct S { a: Option<X>, b: Option<Y> }   // a=Some,b=None is constructible but invalid
+  struct Pair { a: X, b: Y }
+  struct S { pair: Option<Pair> }                    // both or neither, enforced by the type
+  ```
+
 - **Enums or config structs instead of `bool` arguments.** `submit(body, true, false, true)` is
   unreadable at the call site and admits combinations nobody meant (`fn_params_excessive_bools`
   and `struct_excessive_bools`, pedantic, fire at more than 3).
@@ -272,10 +279,12 @@ taken from documentation that was not run.
   ```
 - **Well-behaved errors:** `Error + Send + Sync + Debug + 'static`; `Display` lowercase without
   trailing punctuation; the cause through `source()`, not pasted into the message; never `()` or
-  `Box<dyn Error>` in a library signature; never a synthetic `std::io::Error` for a non-IO
-  condition (see `bitranox:coding-rust`). Lints: `error_impl_error`, `map_err_ignore`
-  (restriction), `result_large_err` (perf, fires over 128 bytes), `missing_errors_doc`
-  (pedantic).
+  `Box<dyn Error>` in a library signature; never a synthetic `std::io::Error` (`Error::new`,
+  `Error::other`) for a non-IO condition, which erases the type so a caller cannot match on what
+  went wrong: add a variant to the crate's own error enum. Real IO stays in a variant of its own
+  with `#[source]`, named by the operation as `Read` is above. Lints: `error_impl_error`,
+  `map_err_ignore` (restriction), `result_large_err` (perf, fires over 128 bytes),
+  `missing_errors_doc` (pedantic).
 - **A published library does not leak a dependency's error type in a public variant:** wrap it
   in a private enum and expose it with `#[error(transparent)]`, so the dependency can change
   without a breaking release. An application's own error enum may hold it as a `#[source]`.
@@ -337,8 +346,8 @@ allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 ```
 
-- The levels are `warn`; CI fails on them with `cargo clippy --all-targets -- -D warnings`, as
-  `bitranox:coding-rust` prescribes.
+- The levels are `warn`; CI fails on them with `cargo clippy --all-targets -- -D warnings`. Run it
+  and `cargo fmt --all` before every commit and fix every warning, not only what CI would block.
 - Each member crate says `[lints] workspace = true` (Cargo 1.74 or newer). It cannot add its own
   entries beside that: Cargo refuses the manifest with "cannot override `workspace.lints` in
   `lints`" (measured). For lints only one crate needs, put `#![warn(clippy::indexing_slicing)]`
@@ -487,6 +496,7 @@ Both keep the unknown value; pick per type as described under "Enums".
 ## See also
 
 - `bitranox:coding-data-architecture` - the language-neutral principles and workflow.
-- `bitranox:coding-rust` - error, secret and dependency idioms for Rust.
+- `bitranox:coding-rust-use-modern-libraries` - crate choices for Rust; secrets at a boundary
+  are in `bitranox:coding-rust-input-sanitization`.
 - `bitranox:coding-input-sanitization` - what to validate and escape at an untrusted boundary.
 - `bitranox:coding-rust-performance-review` - clippy's perf lints and benchmarking.

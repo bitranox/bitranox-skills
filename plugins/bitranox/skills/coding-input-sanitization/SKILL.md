@@ -74,6 +74,12 @@ like they refuse, and the measured edge cases.
 - **Parse delimited text strictly.** A CSV reader in its default mode can merge every row after
   one stray quote into a single field and still exit 0; use its strict mode and treat its parse
   error as malformed input (the language skill names the call).
+- **Compare a secret in constant time, and take it from a file or stdin.** A comparison that
+  stops at the first differing byte tells an attacker through its timing how much of a guessed
+  token was right: use a constant-time compare (`hmac.compare_digest` in Python; the Rust skill
+  shows the XOR fold and the `subtle` crate). A secret on the command line is readable by every
+  local user in the process list: read it from a file (`--password-file PATH`) or stdin, and keep
+  an inline value only as a convenience fallback.
 
 Test the edge with the adversarial input battery (UTF/emoji/CJK/binary/wrong-type/oversized) in
 `bitranox:process-test-design`.
@@ -148,6 +154,7 @@ it keeps.
 ## Quick checklist
 
 - [ ] Every external input parsed into a typed model at the edge; raw dict/JSON never flows inward
+- [ ] Secrets compared in constant time; read from a file or stdin, not only from the command line
 - [ ] Length / size / range bounded; large data streamed, not fully materialized
 - [ ] Allowed charset decided explicitly; arbitrary bytes/chars rejected, normalized (NFC), or escaped
 - [ ] Numeric, date and case text is checked on the raw string against an explicit pattern, not

@@ -1,6 +1,6 @@
 ---
 name: coding-rust-input-sanitization
-description: Use when Rust code handles untrusted input or writes it into a sink - str::parse on form or query text, f64 parse accepting inf or NaN, a regex with \d or is_match used as a whole-value check, serde Deserialize without deny_unknown_fields, an unbounded String field, serde_json::Value read after another parser checked it, std::process::Command arguments, Path::join or starts_with on a user-supplied name, sqlx or askama output, or a host check on the url crate. Loads alongside bitranox:coding-input-sanitization.
+description: Use when Rust code handles untrusted input or writes it into a sink - str::parse on form or query text, f64 parse accepting inf or NaN, a regex with \d or is_match used as a whole-value check, serde Deserialize without deny_unknown_fields, an unbounded String field, serde_json::Value read after another parser checked it, std::process::Command arguments, Path::join or starts_with on a user-supplied name, sqlx or askama output, a host check on the url crate, a secret or token compared non-constant-time, or an inline --password. Loads alongside bitranox:coding-input-sanitization.
 ---
 
 # Input sanitization in Rust
@@ -138,6 +138,22 @@ No crate does this for you: strip or refuse CR, LF and other control characters 
 No Rust-specific primitive: refuse the control bytes in every field, as the generic rule says
 (`b.is_ascii_control()` on the bytes).
 
+## Secrets at the boundary
+
+- **Compare a secret in constant time** (password, token, HMAC or auth response). A
+  short-circuiting `iter.zip(other).all(|(a, b)| a == b)` leaks length and prefix timing. Use an
+  XOR fold, or a vetted constant-time crate such as `subtle`:
+
+  ```rust
+  let equal = expected.iter().zip(response)
+      .fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
+      && expected.len() == response.len();
+  ```
+
+- **`--password-file PATH` is the primary CLI interface for a secret, `--password VALUE` only a
+  convenience fallback.** An inline value is visible to every local user in `ps aux` and
+  `/proc/<pid>/cmdline`.
+
 ## Checklist (Rust)
 
 - [ ] Boundary structs carry `deny_unknown_fields`; text fields are bounded newtypes
@@ -147,10 +163,12 @@ No Rust-specific primitive: refuse the control bytes in every field, as the gene
 - [ ] `Command` with arguments, `--` before user operands, no `sh -c`
 - [ ] Paths: `canonicalize` then `Path::starts_with` against the canonical base
 - [ ] URL host checks on `Url::host()`, trailing dot stripped, IPv4-mapped IPv6 mapped back
+- [ ] Secrets compared in constant time; taken from `--password-file`, `--password` only as a
+      fallback
 
 ## See also
 
 `bitranox:coding-input-sanitization` (the rules these mechanisms serve),
 `bitranox:coding-rust-data-architecture` (boundary types, newtypes, serde),
-`bitranox:coding-rust` (errors, secrets, crate choice),
+`bitranox:coding-rust-use-modern-libraries` (crate choice),
 `bitranox:process-test-design` (the adversarial input battery).

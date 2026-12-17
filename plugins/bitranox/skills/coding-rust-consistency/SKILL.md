@@ -219,4 +219,4 @@ row in the pair table, not a finding.
 - `bitranox:coding-consistency` - the pairings, the writing rules and the pair table.
 - `bitranox:coding-rust-data-architecture` - newtypes and closed enums, which remove whole rows
   (a unit that is a type cannot be mixed up).
-- `bitranox:coding-rust` - error, secret and dependency idioms for Rust.
+- `bitranox:coding-rust-use-modern-libraries` - crate choices for Rust.
