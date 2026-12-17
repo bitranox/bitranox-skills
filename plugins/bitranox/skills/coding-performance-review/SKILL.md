@@ -14,7 +14,14 @@ in code. The language skills add their own tools on top of this one; the method 
 |-------------------|-------------------------------------------------------------------------------|
 | Python            | `bitranox:coding-python-performance-review` (profiling pipeline, AST finders) |
 | Rust              | `bitranox:coding-rust-performance-review` (clippy, criterion, profilers)      |
-| anything else     | nothing: this skill alone                                                     |
+| anything else     | nothing: this skill alone; map each part by its role, as below                |
+
+**Any other language** (Go, JavaScript, Bash, SQL, ...) has no companion: map each part by its
+role. Its own profiler finds the hot path on the real workload (step 1); for SQL that is the query
+plan with the actual row counts and times. Its benchmark runner, or the whole program timed where
+it has none, supplies the runs, in the build that ships and alternated as in step 4: a runner that
+repeats one version and then the other does not do that by itself. Its linter's performance rules
+point at candidates, and each one still needs a measurement.
 
 ## Method: a number you can believe
 

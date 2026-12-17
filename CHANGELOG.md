@@ -47,6 +47,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   `coding-python-use-modern-libraries`: vet a library before you add it (now also before you compare
   sizes), and check every library API a subagent brief or design names. The Python skill loads
   alongside it, and `coding-resilience` sends library picks to it.
+- `coding-performance-review` says what takes the place of the companions' profilers, benchmark
+  runners and linters in a language without a companion.
+- `coding-rust-performance-review`: the fix that names `spawn_blocking` says that a running closure
+  cannot be cancelled, and points to `coding-rust-resilience`.
 
 ### Fixed
 
