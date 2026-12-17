@@ -34,8 +34,10 @@ the one home of the numbers. Measuring them in Bash:
   list each name it reads that is neither a parameter nor its own `local`.
 - **`set -e` is off inside a function called from a condition.** In `if f; then`, `f || ...`,
   `f && ...` or `! f`, errexit is ignored for the whole body of `f`: a `false` inside it did not
-  stop it (measured). Code that relied on `set -e` and moves into a function a caller tests checks
-  its own failures (`cmd || return`).
+  stop it (measured). The simpler fix is the call: write `f` as a plain command, not in a condition,
+  and errexit stays on in its body, with an `ERR` trap under `set -E` for the message (both
+  measured). That holds only while no caller further up is tested either. Code that relied on
+  `set -e` and moves into a function a caller does test checks its own failures (`cmd || return`).
 - **`local x=$(cmd)` hides the failure of `cmd`.** The line's status is that of `local`, which is
   0: under `set -e` the function ran on with an empty `x` (measured). Write `local x` and
   `x=$(cmd)` as two lines; shellcheck reports the joined form as SC2155.

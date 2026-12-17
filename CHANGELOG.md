@@ -51,6 +51,8 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   runners and linters in a language without a companion.
 - `coding-rust-performance-review`: the fix that names `spawn_blocking` says that a running closure
   cannot be cancelled, and points to `coding-rust-resilience`.
+- `coding-bash-refactoring` names the simpler fix for a function whose body relied on `set -e`: call
+  it as a plain command, so errexit stays on.
 
 ### Fixed
 

@@ -251,3 +251,14 @@ def test_job_names_the_two_gates():
 @pytest.mark.parametrize("stale", STALE_FALLBACKS)
 def test_job_keeps_no_stale_fallback_number(stale):
     assert stale not in _job_text()
+
+
+def test_the_bash_companion_names_the_plain_call_beside_the_checked_one():
+    """A function body that relied on `set -e` has two fixes; the call is the one-line fix."""
+    bullets = _text("coding-bash-refactoring").split("\n- **")
+    errexit = [b for b in bullets if b.startswith("`set -e` is off inside a function called")]
+    assert len(errexit) == 1, f"expected one bullet on errexit in a condition, found {len(errexit)}"
+    text = " ".join(errexit[0].split())
+    assert "write `f` as a plain command" in text
+    assert "no caller further up is tested" in text
+    assert "`cmd || return`" in text
