@@ -1,48 +1,57 @@
-# STALE - read 2026-11-28 19:27 CET, work continued
+# Checkpoint - [43] wave A ships as 13.0.0; wave B and [41] wave 2 are next (2026-12-17 11:07 CET)
 
 ## In flight (read first)
 
-Working the Claude Code 2.1.33x research list (`docs/plans/2026-11-26-claude-code-2-1-332-context-research.md`,
-backlog items [60]-[85]). Work lives in the worktree `.claude/worktrees/research-cc-2-1-332`
-(branch `research-cc-2-1-332`, pushed as `HEAD:master`).
+- **[43] wave A**: built, reviewed and merged with master in `.claude/worktrees/split43-wave-a`
+  (branch `split43-wave-a`, version 13.0.0). What is left is the pre-push gate (about 14 minutes),
+  the push to master and the release check. `git log -1 origin/master` says whether the push
+  happened; the gate and push log is `<S>/p43/push13.log`.
+- The agent that built it (`split43-a`) has reported and is idle; nothing else runs.
+- `<S>` is the scratchpad of session 291c394c.
+- The local master holds 6acc056c; the 13.0.0 branch merges it, so after the push the main checkout
+  fast-forwards once its OPEN-WORK.md and handover.md equal the pushed ones.
 
-- [55] (path-scoped `.claude/rules` for the memory index) is CLOSED by the user's decision: not
-  built. The measurement and the reopen condition are in section 3.1 of the research note.
-- The commit closing [55] is being pushed; check with `git fetch && git log origin/master --oneline -3`.
-- A CI watch on the earlier probe commit may still report into this session; it needs no action
-  unless it reports a failure.
-- Two private repos with skills of their own got their part of the research as backlog items and
-  a note there, committed locally, NOT pushed (named in the session, not here: this file is public).
+## Done today
+
+- PR #7 merged, 12.12.0 released, its 222 queue entries closed, its worktrees removed.
+- The five tool-repo copies pushed with a plugin bump (bmk 3.40.4, template 2.0.10,
+  lib_layered_config 9.2.1, lib_log_rich 8.3.2, pwshpy 1.17.1). pwshpy also got a test fix: uv
+  0.13.15 only warns about an unknown setting in uv.toml, so its tests now plant invalid TOML.
 
 ## Decided, and why
 
-- [55] not built (user, 2026-11-26): only 14-26% of recent project sessions touch no `.py` file,
-  so the average saving is 4-7% of the index, against an engine change and a fact gap after every
-  compaction.
-- The research note is split: this public repo holds sections 1-4; material about private
-  projects stays in those private repos.
-- Probe evidence = captured request bodies via an ANTHROPIC_BASE_URL proxy, never the model's answer.
-
-## Still open, untouched
-
-- `OPEN-WORK.md` [60]-[85] in this repo (and the two private repos' own backlogs).
+- The user: "Push with plugin bump (Recommended)" for the five tool repos; 13.0.0 is a major
+  release because it removes coding-rust; the Bash skills may carry facts measured for the plan.
+- Mine, logged in `EXECUTION-USER-REVIEW.md`: the validator examples in
+  coding-bash-clean-architecture were fixed in this release, because the new Bash input skill
+  contradicts them (2^64+80 passed as port 80).
 
 ## Exact next action
 
-Ask the user whether to start [60] (split oversized SKILL.md files into `references/`,
-`compuse-toolbox` first, 409 KB). That skill is a mirrored or plain bitranox skill: check
-`repo-gate.py --mirrors` and its decisions ledger (`hooks/skill_decisions.py show compuse-toolbox`)
-before editing it.
+1. Finish the 13.0.0 push if origin/master does not hold it yet, then check tag, GitHub release and
+   PyPI, end the meta-skill-writer receipt and remove the worktree.
+2. Ask [43] Q1 (create coding-rust-resilience? recommended: yes), then plan 43 wave B from B0.
+3. [41] wave 2, Task 8b first (plan `.plan/2026-12-11-plan-41-systemprompt-fold.md`).
+
+## Owed to the user
+
+- The amendment of the pinned memory-bound fact, which only the user may apply. The text is in
+  `~/.claude/self-improve-audit/membound-amend.body.md`; the command is `memory_engine.py
+  amend-pinned` with the slug `feedback-memory-bound-by-design-iterate-never-collect-then-act`.
+- [33]: three deferred entries need a decision (E167, E208, E225).
+- [34]: the 2026-12-07 dream proposals were never asked.
 
 ## How to verify
 
-- `python3 docs/plans/probes/2026-11-26-rules-loading/run_probe.py` (S0 shows TOKEN_PROJ_CLAUDEMD = live)
-- CI: `python3 <plugin>/skills/compuse-toolbox/scripts/ci_wait.py --ref HEAD`
+- `gh release view v13.0.0`, `git log -1 origin/master`
+- `python3 plugins/bitranox/hooks/repo-gate.py --mirrors` from a checkout at origin/master
 
 ## Lessons for the next nap
 
-- (captured already) When a claude -p probe tree sits under /tmp/claude-<uid>, no CLAUDE.md or rule loads.
-- (queued for meta-context-watcher) When a checkpoint goes into a tracked file of a public repo, name no private repo, project or org.
+- A uv release can turn a hard error into a warning (unknown uv.toml setting, 0.13.15): a test that
+  needs uv to refuse its config plants text that is not valid TOML.
+- A subagent's finished report can sit unread: its transcript showed the final text 45 minutes
+  before anything told the main session. Check the agent's last record when it goes quiet.
 
 > Read this, then replace the first line with `# STALE - read <date>, work continued`. Do not
 > delete it - if this session ends badly it is the only record of where things stood.
