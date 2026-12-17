@@ -150,3 +150,21 @@ def test_a_nap_owed_by_a_live_peer_does_not_block_this_session(tmp_path):
     assert GATE._nap_owed_hint("/proj/x", "sid-mine") == ""
     assert GATE._nap_owed_hint("/proj/x", "sid-peer") != ""     # its own gate still blocks it
     assert GATE._nap_owed_hint("/proj/x", "") != ""             # no caller to compare: flag stands
+
+
+@pytest.mark.parametrize("extra", [
+    {"agent_id": "a1b2", "agent_type": "general-purpose"},
+    {"transcript_path": "/p/sid-main/subagents/agent-a1b2.jsonl"},
+])
+def test_a_subagent_compaction_owes_the_main_session_no_nap(monkeypatch, isolate_home, extra):
+    # A subagent's PostCompact carries the MAIN session's id and cwd; marking it made the main
+    # session's Stop gate demand a nap over material that was not new.
+    event = {"session_id": "sid-main", "transcript_path": "/p/sid-main.jsonl"}
+    event.update(extra)
+    assert run(monkeypatch, "/proj/x", **event) == 0
+    assert SIG.is_nap_owed("/proj/x") is False
+
+
+def test_the_main_session_compaction_still_owes_a_nap(monkeypatch, isolate_home):
+    run(monkeypatch, "/proj/x", session_id="sid-main", transcript_path="/p/sid-main.jsonl")
+    assert SIG.is_nap_owed("/proj/x") is True

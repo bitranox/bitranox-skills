@@ -32,7 +32,7 @@ import json
 import os
 import sys
 
-from hook_event import HookEventBase, parse_hook_event
+from hook_event import HookEventBase, is_subagent_event, parse_hook_event
 from self_improve_signals import mark_nap_owed
 
 
@@ -47,6 +47,11 @@ def _read_event() -> HookEventBase:
 
 def main():
     event = _read_event()
+    if is_subagent_event(event):
+        # A subagent's compaction fires this hook with the MAIN session's id and cwd, so marking
+        # it would make the main session owe a nap over material that is not new (measured: the
+        # marker's time was a subagent's compact_boundary, the main transcript had none).
+        return 0
     proj = event.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     try:  # a hook cannot RUN the nap; record the obligation and let the Stop gate enforce it.
         # Record WHICH session compacted and where its transcript is: the flag is per-project and

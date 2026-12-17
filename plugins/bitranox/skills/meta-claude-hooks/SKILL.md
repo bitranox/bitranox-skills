@@ -5,12 +5,12 @@ description: Use when writing, editing, debugging or reviewing a Claude Code hoo
 
 # Claude Code hooks
 
-Reference baseline: hooks.md, fetched 2026-12-02, 34 events, content 7a6c855a50cc
+Reference baseline: hooks.md, fetched 2026-12-11, 35 events, content ff8af53fe062
 
 Hooks are the deterministic layer around the agent: Claude Code runs your handler at a fixed point in its
 lifecycle, so a rule holds whether or not the model decides to honour it.
 
-There are **34 hook events** and **five handler types**. Most people know nine events and one type, which is why
+There are **35 hook events** and **five handler types**. Most people know nine events and one type, which is why
 the common failure here is not a bug but an absence: building a polling workaround for something a dedicated
 event already does, or declaring a capability missing because it is not in the familiar nine.
 
@@ -82,10 +82,10 @@ Use the Read tool to load the file identified as relevant for full details.
 
 | Topic | Read |
 |---|---|
-| **All 34 events** - SessionStart, Setup, InstructionsLoaded, UserPromptSubmit, UserPromptExpansion, MessageDisplay, PreToolUse, PermissionRequest, PostToolUse, PostToolUseFailure, PostToolBatch, PreSkillShellCommand, PermissionDenied, Notification, SubagentStart, SubagentStop, TaskCreated, TaskCompleted, Stop, StopFailure, TeammateIdle, ConfigChange, CwdChanged, DirectoryAdded, FileChanged, WorktreeCreate, WorktreeRemove, PreCompact, PostCompact, PreModelSwitch, PostModelSwitch, SessionEnd, Elicitation, ElicitationResult | `references/events.md` |
+| **All 35 events** - SessionStart, Setup, InstructionsLoaded, UserPromptSubmit, UserPromptExpansion, MessageDisplay, PreToolUse, PermissionRequest, PostToolUse, PostToolUseFailure, PostToolBatch, PreSkillShellCommand, PermissionDenied, Notification, SubagentStart, SubagentStop, TaskCreated, TaskCompleted, Stop, StopFailure, Interrupt, TeammateIdle, ConfigChange, CwdChanged, DirectoryAdded, FileChanged, WorktreeCreate, WorktreeRemove, PreCompact, PostCompact, PreModelSwitch, PostModelSwitch, SessionEnd, Elicitation, ElicitationResult | `references/events.md` |
 | **Configuration** - hook locations and precedence, matcher patterns and the exact-match vs regex rule, MCP tool matchers, the five handler types, common fields, `if` and Bash pattern matching, exec form vs shell form, HTTP and MCP tool and prompt fields, path placeholders, hooks in skill and subagent frontmatter, `/hooks`, `disableAllHooks` | `references/configuration.md` |
-| **I/O contract** - common input fields, exit codes 0/2/other, timeouts, `onFailure` (block when a hook fails), exit-code-2-per-event table, HTTP response handling, JSON output, `continue`, `stopReason`, `systemMessage`, `terminalSequence`, `additionalContext`, decision control per event, `updatedInput` and `updatedToolOutput`, reading typed prompts and skill bodies out of the transcript, subagent transcripts, same-message sibling calls | `references/io-contract.md` |
-| **Authoring** - which handler types each event supports, prompt and agent response schema and `continueOnBlock`, async and `asyncRewake`, testing a hook from stdin, `claude --debug`, traps, no dependency provisioning and the lazy-import degrade, the `Decisions:` block in the module docstring, security and workspace trust, Windows PowerShell, environment variables, probing `AskUserQuestion` interactively, write guards and the shell, launchers, value vs structure, prose intent matchers | `references/authoring.md` |
+| **I/O contract** - common input fields, exit codes 0/2/other, timeouts, `onFailure` (block when a hook fails), exit-code-2-per-event table, what the reader sees for each block form, HTTP response handling, JSON output, `continue`, `stopReason`, `systemMessage`, `terminalSequence`, `additionalContext`, decision control per event, `updatedInput` and `updatedToolOutput`, reading typed prompts and skill bodies out of the transcript, subagent transcripts, same-message sibling calls | `references/io-contract.md` |
+| **Authoring** - which handler types each event supports, prompt and agent response schema and `continueOnBlock`, async and `asyncRewake`, testing a hook from stdin, `claude --debug`, probing a plugin's hooks in isolation, per-event outcome and timing, replaying events through hook processes, traps, no dependency provisioning and the lazy-import degrade, the `Decisions:` block in the module docstring, security and workspace trust, Windows PowerShell, environment variables, probing `AskUserQuestion` interactively, write guards and the shell, launchers, value vs structure, prose intent matchers | `references/authoring.md` |
 
 Upstream, for detail beyond these files: <https://code.claude.com/docs/en/hooks.md> (reference) and
 <https://code.claude.com/docs/en/hooks-guide.md> (guide). Both serve raw markdown.
@@ -230,15 +230,17 @@ correct on its own and only the rate shows it.
 The same kind of replay gates ANY rule change in a hook that runs every session, escalation or not:
 a guard predicate, a signal pattern a hook helper scans for, an exclusion or discount clause. Replay
 it over the corpus that rule reads: Bash calls through `guard_replay`, typed prompts through
-`corpus_prompts`, transcript text through `jsonl_grep`. The unit tests cover the cases you thought
-of; the hook runs over every session, and a green suite can sit beside a changed rule that reports
-many more candidates, most of them noise. Classify every firing the change ADDS or REMOVES (the
-firing-set diff above), not a sample, reading each against its source transcript. A widening is not
-safe by being a fix: a loosened exclusion over-reaches just as a narrowed matcher goes blind. For
-a rule that defines a REGION (a heredoc body, a fence, a quoted span), check what the widened
-OPENER swallows, not only what it now matches: the region runs to its delimiter, so an opener that
-matches too much silences every later line. Measured: dropping the "opener names a test file"
-clause let a bare `<<` match a C++ shift operator, and one `cout << x` in a source listing
+`corpus_prompts`, transcript text through `jsonl_grep`. A harness that runs recorded events through
+the hook PROCESSES instead drops commit, push, test-gate and release payloads first
+(`references/authoring.md`, "Testing a hook without a live session"). The unit tests cover the cases
+you thought of; the hook runs over every session, and a green suite can sit beside a changed rule
+that reports many more candidates, most of them noise. Classify every firing the change ADDS or
+REMOVES (the firing-set diff above), not a sample, reading each against its source transcript. A
+widening is not safe by being a fix: a loosened exclusion over-reaches just as a narrowed matcher
+goes blind. For a rule that defines a REGION (a heredoc body, a fence, a quoted span), check what
+the widened OPENER swallows, not only what it now matches: the region runs to its delimiter, so an
+opener that matches too much silences every later line. Measured: dropping the "opener names a test
+file" clause let a bare `<<` match a C++ shift operator, and one `cout << x` in a source listing
 suppressed the rest of that file.
 
 A rule keyed on what the person TYPED (a router trigger, a prompt-matching nudge) gets the same

@@ -117,3 +117,29 @@ def test_the_hook_is_silent_otherwise(monkeypatch, capsys, payload):
 
     assert code == 0
     assert (out.out, out.err) == ("", "")
+
+
+BUMP = ("python3 - <<'PY'\nfrom pathlib import Path\nPath('plugin.json').write_text('x')\nPY\n"
+        "git add plugin.json")
+REFUSED = ("PreToolUse:Bash hook error: [bitranox: block-git-semicolon-chain.py] "
+           "a heredoc reaches git add")
+LATER_COMMIT = "git commit -q -F m.txt"
+
+
+def test_a_commit_after_a_refused_shell_preparation_is_named():
+    # 2026-12-04: the bump heredoc was refused by a hook and its sibling commit shipped the page
+    # without the bump.
+    pairs = hook.findings([_shell(BUMP, REFUSED), _shell(LATER_COMMIT, "abc1234 docs: x")])
+    assert len(pairs) == 1
+    note = hook.note(pairs)
+    assert "python3 - <<'PY'" in note and "block-git-semicolon-chain" in note
+
+
+def test_a_shell_preparation_that_ran_is_not_a_finding():
+    assert hook.findings([_shell(BUMP, ""), _shell(LATER_COMMIT, "abc1234 docs: x")]) == []
+
+
+def test_a_refused_publishing_call_is_not_a_preparation_for_the_next_one():
+    refused_push = "PreToolUse:Bash hook error: [repo-gate] blocked"
+    assert hook.findings([_shell("git push origin HEAD", refused_push),
+                          _shell("git commit -q -F m.txt", "abc1234 docs: x")]) == []

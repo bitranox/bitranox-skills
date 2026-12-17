@@ -1,11 +1,11 @@
-# The 34 hook events
+# The 35 hook events
 
 Every event, what fires it, what its matcher filters, the fields it adds to the
 [common input](io-contract.md#common-input-fields), and how it can answer.
 
-Events fall into three cadences: **once per session** (`SessionStart`, `SessionEnd`), **once per turn**
-(`UserPromptSubmit`, `Stop`, `StopFailure`), and **on every tool call** inside the agentic loop (`PreToolUse`,
-`PostToolUse`). `EndConversation` calls skip both tool events.
+Events fall into three cadences: **once per session** (`SessionStart`, `SessionEnd`), **once per
+turn** (`UserPromptSubmit`, `Stop`, `StopFailure`, `Interrupt`), and **on every tool call** inside
+the agentic loop (`PreToolUse`, `PostToolUse`). `EndConversation` calls skip both tool events.
 
 Quick index by what you are trying to do:
 
@@ -27,6 +27,7 @@ Quick index by what you are trying to do:
 | own worktree creation or removal                | `WorktreeCreate`, `WorktreeRemove`                              |
 | observe or gate tasks and subagents             | `TaskCreated`, `TaskCompleted`, `SubagentStart`, `SubagentStop` |
 | notify a desktop or terminal                    | `Notification`, `StopFailure`                                   |
+| log or clean up after an interrupted turn       | `Interrupt`                                                     |
 | intercept MCP user prompts                      | `Elicitation`, `ElicitationResult`                              |
 | rewrite what is shown on screen                 | `MessageDisplay`                                                |
 | clean up at the end                             | `SessionEnd`                                                    |
@@ -131,8 +132,11 @@ hook blocks with `decision: "block"` or by exiting 2 - but an exit-2 hook that p
 prompt text in its block message. It changes only the block message: the text can still sit in the transcript and
 prompt history, so a blocking hook is **not** a way to keep a pasted secret off disk.
 
-Default `timeout` is lowered to 30 seconds for `command`, `http` and `mcp_tool` handlers. A timed-out one is
-cancelled and its `additionalContext` discarded, and the prompt still goes through.
+Default `timeout` is lowered to 30 seconds for `command`, `http` and `mcp_tool` handlers. A
+timed-out one is cancelled and its `additionalContext` discarded, and the prompt still goes through;
+`onFailure: "block"` blocks the prompt instead. The transcript shows a notice naming the hook, but
+in a `-p` run nobody reads it: there the `hook_cancelled` attachment is the only trace
+(`authoring.md`, "Testing a hook without a live session").
 
 ### UserPromptExpansion
 
@@ -290,10 +294,12 @@ Top-level `decision: "block"` plus `reason` gives feedback. `updatedToolOutput` 
 this is the inbound half of a redaction pair with `PreToolUse`. It must match the tool's output shape, or a
 built-in tool silently keeps its original output (see the [rewrite note](io-contract.md#rewriting-content-rather-than-allowing-or-blocking)).
 
-For `Bash`, v2.1.269+ can add `tool_response.bashEditDiff`: the files a command changed in a Git repository
-(`changedFiles`, up to 5 diffs in `files`, plus `moreFiles`, `unavailable`, `skipped`, `shared`). It is recorded in
-auto and `bypassPermissions` mode, or in any mode with the `bashEditDiffEnabled` setting. It is best effort and in
-public beta, so use it to find what to review, **not to enforce a policy**.
+For `Bash`, v2.1.269+ can add `tool_response.bashEditDiff`: the files a command changed in a Git
+repository (`changedFiles`, up to 5 diffs in `files`, plus `moreFiles`, `unavailable`, `skipped`,
+`shared`; v2.1.335+ adds `createdFiles` and `deletedFiles`, the paths in `changedFiles` it can tell
+were created or deleted, each absent when empty). It is recorded in auto and `bypassPermissions`
+mode, or in any mode with the `bashEditDiffEnabled` setting. It is best effort and in public beta,
+so use it to find what to review, **not to enforce a policy**.
 
 **After an interrupt, the key pressed decides whether the hook finishes.** `Ctrl+Enter` that ends the turn while a
 tool runs gives `PostToolUse` hooks 10 seconds on the finished tool's result, then kills a command hook still
@@ -381,6 +387,22 @@ Matcher: `rate_limit`, `overloaded`, `authentication_failed`, `oauth_org_not_all
 
 Input adds `error`, `error_details`, `last_assistant_message` - here the API error string itself, not Claude's
 output. Useful only for notification and logging.
+
+### Interrupt
+
+Fires (v2.1.335+) when an interrupt ends the main conversation's turn, such as `Esc` while Claude
+responds. **Output and exit code are ignored**, except `terminalSequence`; `async` and `asyncRewake`
+are ignored here. Default `timeout` 30 seconds, and the user can send the next prompt while it runs.
+It does not fire while Claude Code exits, nor when the turn is ended by sending queued messages with
+`Ctrl+Enter`.
+
+Matcher: `source` - `user` (a person, or a request that does not say who sent it, such as an Agent
+SDK `interrupt()`), `session` (Claude in another session), `system` (a hook, plugin, permission
+check or service, for example a `PermissionRequest` hook that sets `interrupt: true`).
+
+Input adds `source`, `reason` (`stop`, `permission_denied`, `rewind`, `other`) and an optional
+`via`: `terminal` (the session's own terminal) or `client` (a request from an app or service, such
+as an Agent SDK program). Use it to log an interrupted turn or clean up after one.
 
 ### SubagentStart
 

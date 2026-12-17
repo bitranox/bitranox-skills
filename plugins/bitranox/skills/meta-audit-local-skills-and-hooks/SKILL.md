@@ -35,13 +35,14 @@ with plugin-owned directories.
 It prints what it selected AND what it skipped with the reason. Read both halves. The skipped list
 is the proof the ownership filter ran, not noise to scroll past.
 
-| Location                                                                             | Verdict                                                   |
-|--------------------------------------------------------------------------------------|-----------------------------------------------------------|
-| `~/.claude/skills` (minus `synced/`), `~/.claude/hooks`                              | yours - audit and fix                                     |
-| a project's `.claude/skills`                                                         | yours - audit and fix                                     |
-| any dir under an ancestor holding `.claude-plugin/plugin.json` or `marketplace.json` | owned by that plugin - REPORT ONLY                        |
-| anything under `~/.claude/plugins/`                                                  | an installed copy - REPORT ONLY, an edit there evaporates |
-| `~/.claude/skills/synced/` (the claude.ai account skill sync)                        | owned by the account - REPORT ONLY, fix it in claude.ai   |
+| Location                                                                             | Verdict                                                    |
+|--------------------------------------------------------------------------------------|------------------------------------------------------------|
+| `~/.claude/skills` (minus `synced/` and `.trash/`), `~/.claude/hooks`                | yours - audit and fix                                      |
+| a project's `.claude/skills`                                                         | yours - audit and fix                                      |
+| any dir under an ancestor holding `.claude-plugin/plugin.json` or `marketplace.json` | owned by that plugin - REPORT ONLY                         |
+| anything under `~/.claude/plugins/`                                                  | an installed copy - REPORT ONLY, an edit there evaporates  |
+| `~/.claude/skills/synced/` (the claude.ai account skill sync)                        | owned by the account - REPORT ONLY, fix it in claude.ai    |
+| `~/.claude/skills/.trash/` (Claude Code's trash of removed skills)                   | harness state - not audited, never delete it for a finding |
 
 **You may not edit a file the selection skipped.** Not to keep copies consistent, not because it
 is "the same skill", not because the fix is one line. A skipped file belongs to a repo with its own

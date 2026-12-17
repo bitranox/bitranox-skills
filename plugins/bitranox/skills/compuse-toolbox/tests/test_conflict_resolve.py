@@ -533,3 +533,53 @@ def test_cli_minus_rule_writes_the_file_and_refusal_leaves_it(tmp_path):
     r = _run(bad, "--all", _MINUS)
     assert r.returncode == 2 and "not a pure deletion" in r.stderr
     assert bad.read_text(encoding="utf-8") == raw
+
+
+def test_cli_show_prints_one_hunks_sides_in_full(tmp_path):
+    """--list --json holds a 3-line preview per side, so a file: resolution could not be built
+    from it and the hunk was read out of the conflicted file by hand."""
+    text = ("a\n<<<<<<< HEAD\n1\n2\n3\nFOURTH\n||||||| base\nb1\n=======\nt1\nt2\nt3\nt4\nt5\n"
+            ">>>>>>> b\nz\n")
+    p = _file(tmp_path, text)
+    before = p.read_bytes()
+    proc = _run(p, "--show", "1", "--json")
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)["data"]
+    assert data["ours"] == ["1", "2", "3", "FOURTH"]
+    assert data["base"] == ["b1"] and data["theirs"] == ["t1", "t2", "t3", "t4", "t5"]
+    assert data["lines"] == [2, 15] and p.read_bytes() == before
+    text_out = _run(p, "--show", "1").stdout
+    assert "    | FOURTH" in text_out and "    | t5" in text_out
+
+
+def test_cli_show_refuses_a_hunk_that_does_not_exist_and_rules(tmp_path):
+    p = _file(tmp_path, TWO_HUNKS)
+    assert _run(p, "--show", "3").returncode == 2
+    assert _run(p, "--show", "1", "--all", "ours").returncode == 2
+
+
+DUP_HEADING_HUNK = ("## [Unreleased]\n\n<<<<<<< HEAD\n### Changed\n\n- ours\n=======\n"
+                  "### Changed\n\n- theirs\n>>>>>>> b\n")
+
+
+def test_both_on_sides_opening_with_one_heading_warns_in_markdown(tmp_path):
+    p = tmp_path / "CHANGELOG.md"
+    p.write_bytes(DUP_HEADING_HUNK.encode("utf-8"))
+    proc = _run(p, "--all", "both", "--json")
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)["data"]
+    assert "warnings" in data, data
+    (warning,) = data["warnings"]
+    assert "'### Changed'" in warning and "--show 1" in warning
+    p.write_bytes(DUP_HEADING_HUNK.encode("utf-8"))
+    text = _run(p, "--all", "both-theirs-first")
+    assert "warning: hunk 1" in text.stderr
+
+
+def test_no_heading_warning_for_ours_or_different_headings(tmp_path):
+    p = tmp_path / "CHANGELOG.md"
+    p.write_bytes(DUP_HEADING_HUNK.encode("utf-8"))
+    assert "warnings" not in json.loads(_run(p, "--all", "ours", "--json").stdout)["data"]
+    p.write_bytes(DUP_HEADING_HUNK.replace("### Changed\n\n- theirs", "### Fixed\n\n- theirs")
+                  .encode("utf-8"))
+    assert "warnings" not in json.loads(_run(p, "--all", "both", "--json").stdout)["data"]

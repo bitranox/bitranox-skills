@@ -58,7 +58,9 @@ leaves its comment beside the wrong one. Rebuilding an array (`tomlkit.array()` 
 a new list) drops EVERY comment inside it: filter or replace items in place, then read the diff.
 Read `references/tomlkit-not-diff-minimal.md` when that check
 is False, when a diff shows tables moved that you did not touch, after adding a table or deleting a
-key, and before adding, replacing or removing a commented array value or an array comment.
+key, when `.add()` raises `AttributeError` on an `OutOfOrderTableProxy` (assign the sub-table with
+`doc["tool"]["x"] = table` instead), and before adding, replacing or removing a commented array
+value or an array comment.
 
 ## Common mistakes
 

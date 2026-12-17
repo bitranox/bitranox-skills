@@ -109,7 +109,7 @@ Conclude with a clear decision: either **"Execute action"** or **"Ask user for c
 | **Node won't join** | Verify UDP 5405-5412, time sync, SSH (TCP 22). Try: `pvecm add {IP} --fingerprint {SHA256}`. |
 | **VM won't start** | Check lock: `qm config {vmid} \| grep lock`. Storage: `pvesm status`. Log: `pvenode task list --vmid {vmid}`. |
 | **Is a script using this VM?** | `qm status` and the lock cannot tell. A lock records only PVE's own operations (backup, snapshot, migration, suspend); a VM a test harness or script drives reads `status: running` with no lock and no active task, exactly like an idle one. Ask the tool's own record (its lease, pid or log) before stopping, resetting or restoring it. |
-| **CT won't start** | Check lock: `pct config {vmid} \| grep lock`. Try: `pct fsck {vmid}`. Log: `journalctl -u pve-container@{vmid}`. |
+| **CT won't start** | Check lock: `pct config {vmid} \| grep lock`. Try: `pct fsck {vmid}`. Log: `journalctl -u pve-container@{vmid}`. A `run_buffer: Script exited with status N` from `lxc.hook.pre-start` is an errno (`os.strerror(N)`); 116 is ESTALE, a stale NFS/CIFS host path under an `mpN` bind mount: `references/ct-start-stale-bind-mount.md`. |
 | **`pct start` exits non-zero but the CT runs** | After `pct stop` and a rollback, `pct start` can exit 255 with `failed to connect to monitor socket: Connection refused` and `unable to get PID for CT <id> (not running?)` although the container DID start (journal: `pve-container@<id>` Started a second later). On that pair of messages check `pct status <id>` or `lxc-info -n <id>` before acting; never re-run the start or read a rollback script that stopped there (`set -e`) as failed. |
 | **Storage offline** | `pvesm status` (check active). NFS: `mount \| grep nfs`. Ceph: `ceph -s`. iSCSI: `iscsiadm -m session`. |
 | **Migration fails** | Target storage: `pvesm status --target {node}`. Locks: `qm unlock {vmid}`. Network: `ping {target}`. |
@@ -176,6 +176,7 @@ relevant chapter file from the skill directory.
 | Read the package repo from a script      | `references/package-repo-from-script.md`     |
 | Set up networking                        | `ch03-host-admin/network-configuration.md`   |
 | Change node networking over SSH          | `references/host-networking.md`              |
+| Re-role a bridge; snapshots keep old one | `references/host-networking.md`              |
 | Manage ZFS on the host                   | `ch03-host-admin/zfs.md`                     |
 | Repair a ZFS member with no label        | `references/zfs-member-label-missing.md`     |
 | Manage LVM on the host                   | `ch03-host-admin/lvm.md`                     |
@@ -200,6 +201,7 @@ relevant chapter file from the skill directory.
 | ZFS guest volumes: clone, rollback, grow | `references/zfs-guest-disks.md`              |
 | Renumber a VMID, keep its snapshots      | `references/zfs-guest-disks.md`              |
 | Fix a guest ignoring qm shutdown         | `references/guest-ignores-shutdown.md`       |
+| CT start fails: stale bind-mount source  | `references/ct-start-stale-bind-mount.md`    |
 | Create or manage containers              | `ch11-containers/_index.md`                  |
 | Configure SDN                            | `ch12-sdn/_index.md`                         |
 | Configure the firewall                   | `ch13-firewall/_index.md`                    |

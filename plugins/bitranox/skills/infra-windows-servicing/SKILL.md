@@ -43,6 +43,7 @@ do not tell you.
 | `DISM /Add-Package` hit the driver's ceiling    | the install failed                | **a slow guest class** - VBS+HVCI took 2.8x as long; read the exit code file and `UBR` first                |
 | Guest still up 10 min after `shutdown /r`       | the reboot hung, stop the guest   | **the restart is HELD** while TiWorker finishes a staged package - time out from its CPU, not the request   |
 | Remote cleanup script times out with no output  | the script crashed                | **an unbounded `Start-Service`** - BITS sat in StartPending 20 min after a CU; bound it, log each phase     |
+| WUA install: `ResultCode 0`, hr 0, `0x80240016` | the install is broken, repair it  | **USO was installing at the same time** - `WU_E_INSTALL_NOT_ALLOWED`; retry the pass unchanged              |
 
 ## A clean health check does not mean an update will install
 
@@ -1048,6 +1049,15 @@ only then is a guest that did not go down a finding. After that reboot Windows U
 again, and both rounds reported result code 2 (succeeded): a second package of the update, not a
 failed first install. Read each round's result code before calling the first one failed; a .NET
 update does not move the OS `UBR`, so the `UBR` cannot answer this one.
+
+**A cumulative update can restart the guest a SECOND time.** After the first reboot,
+TrustedInstaller can request another restart on its own (event 1074 naming TrustedInstaller), so a
+waiter polling a SYSTEM task's result file over ssh meets a run of failed connections
+(`No route to host`, refused, timeout) well after the first reboot was over. Count CONSECUTIVE ssh
+failures, treat a short run as a reboot in progress, and stop waiting after a stated number of them
+(6 at a one-minute poll) to re-check the guest and re-run the pass, never only at the overall
+deadline: a waiter that retried every failure sat out its whole 5400 s ceiling with nothing but its
+start line in the log, while the re-run with a cap of 6 finished.
 
 ## Red flags - stop and re-diagnose
 

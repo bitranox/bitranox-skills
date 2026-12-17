@@ -62,7 +62,11 @@ violation.
   blocking until the next compaction owes a new nap, and the flag stays set (declined is not
   consolidated), so a later dream still offers that transcript. Run it only on the user's own
   word in this conversation: the gate's block is not a reason to decline, and neither is a
-  transcript that looks uninteresting.
+  transcript that looks uninteresting. A pause for budget or time ("pause here, the subscription
+  is getting tight") is not a decline either: it says nothing about the nap, and auto mode can
+  refuse a `--by user` record resting on it. Run the nap then: with little new to capture (step
+  1 may end in a verified "nothing durable" line) its passes have little to do and it costs a few
+  calls. Offer the user the decline as an option in the reply.
 - Owed while plan mode is active: plan mode blocks the engine writes a nap needs, so it cannot run
   there. Write "run the owed nap" as step 0 of the plan, naming the specific learnings, and run it
   right after ExitPlanMode.
@@ -229,10 +233,11 @@ violation.
    line of a fact placed by topic that a level above already holds), and step 4b's
    `render-topics --scope chain` is what drops it: run that render again, never edit the line.
    When the store is committed, `git add` only the paths this nap wrote,
-   never `git add -A`, and compare `git diff --cached --name-only` with the nap's own list first
-   (the store is shared, per the core's verification contract) - then report counts AND an explicit
-   "deferred to the full dream" list (sibling dedup, tree-wide placement, descriptor synthesis
-   for every level but the cwd's, tagging facts by topic and the tree-wide render,
+   never `git add -A`, and compare `git diff --cached --name-only --no-renames` with the nap's
+   own list first (the store is shared, and without `--no-renames` an archived fact's deleted
+   path is not printed; both per the core's verification contract) - then report counts AND an
+   explicit "deferred to the full dream" list (sibling dedup, tree-wide placement, descriptor
+   synthesis for every level but the cwd's, tagging facts by topic and the tree-wide render,
    behavioral passes, unshipped skill/hook contributions (skill-fit) queued but not delivered, and
    the toolbox CONSOLIDATE half per dream-core.md - machine-global, outside the nap's chain-only
    budget; its READ half already ran at step 2b). A nap is PARTIAL BY DESIGN and says so - never silently incomplete.

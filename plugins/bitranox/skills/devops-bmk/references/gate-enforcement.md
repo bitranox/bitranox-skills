@@ -57,6 +57,16 @@ JSON mode (bmk's default) it prints one object,
 `{"findings": [{"path", "line", "call", "expression", "kind", "reason", "remedy"}], "files": N}`,
 with an `"error"` key (a one-line explanation) added on exit 2.
 
+A runner function that takes a whole environment its callers build in ANOTHER module
+(`run_tool(argv, env=env)`) reads as `unknown`, since only same-module callers are followed. The
+merge remedy, `env={**os.environ, **env}`, clears the finding but puts back every variable a caller
+dropped on purpose (`VIRTUAL_ENV`, `PYTHONPATH`, `GIT_*`). To keep the drops, pass the runner the
+change instead (the names to drop and the values to set, never dropping `SYSTEMROOT`) and build
+the environment there as a filter over `os.environ`, which reads as safe:
+`env={**{k: v for k, v in os.environ.items() if k not in drop}, **values}`. Run the check alone
+with bmk's own interpreter (on Windows `Scripts\python.exe` in place of `bin/python`):
+`"$(uv tool dir)/bmk/bin/python" -m bmk.adapters.stagerunner.helpers._envcheck --project-dir .`.
+
 **`pyright` checks every OS your CI runs on.** pyright type-checks one platform
 per run, so a check on Linux passes code whose types break under Windows' stubs (`os.geteuid()`,
 `signal.SIGHUP`). Unless one of the two project files below changes the runs, the stage runs

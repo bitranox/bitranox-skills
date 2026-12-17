@@ -160,7 +160,7 @@ def test_an_if_with_nothing_after_it_passes() -> None:
 
 def test_the_refusals_offered_forms_pass_the_guard() -> None:
     offered = re.findall(r'ssh <host> "[^"]*"', guard.refusal("if exist X rmdir /s /q X & mkdir X"))
-    assert len(offered) == 4, offered
+    assert len(offered) == 5, offered
     for form in offered:
         assert not fires(form.replace("<host>", "win")), form
 
@@ -285,3 +285,27 @@ def test_replay_decision_is_recorded() -> None:
         assert needle in block, needle
     for name in re.findall(r"`(test_\w+)`", block):
         assert name in globals(), name
+
+
+@pytest.mark.parametrize("remote", [
+    r'if exist "C:\Program Files\Git\bin\bash.exe" (echo YES) else (echo NO) & where git',
+    r"if exist C:\temp\d (echo EXISTS) else echo free & dir C:\temp /b",
+    r"ver & if exist C:\x (echo A) else (echo B) && where uv",
+])
+def test_an_else_branch_takes_the_chain_after_it(remote) -> None:
+    # Measured on a Windows host: with the file present, only YES printed; `where git` never ran.
+    assert guard.find_swallowing_if('ssh win "%s"' % remote) is not None
+
+
+@pytest.mark.parametrize("remote", [
+    r"if exist C:\x (echo A) else (echo B)",
+    r"(if exist C:\x (echo A) else (echo B)) & where git",
+    r"if exist C:\x (echo A) else (echo B ^& where git)",
+    r"if exist C:\x (echo A) elsewhere & where git",
+])
+def test_an_if_else_without_a_chain_passes(remote) -> None:
+    assert guard.find_swallowing_if('ssh win "%s"' % remote) is None
+
+
+def test_the_refusal_names_the_else_route() -> None:
+    assert "(if exist X (a) else (b)) & c" in guard.refusal("x")

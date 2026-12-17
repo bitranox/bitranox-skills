@@ -51,38 +51,21 @@ never into the workpiece); `init --repo <workpiece> --base <commit> --skills-ref
 --skill <name>` names the repository, the commit every arm starts from, the frozen plugin
 checkout and the skill under test, and the profile's `[run]` holds the model (`opus` only) and
 the arms, `C` being the shipped control. `score` reports USD and new tokens per model from each
-arm's stream. An arm's work is its commits on the workpiece branch `abx/<run>/...` plus
-`arms/<label>/uncommitted.patch`: judge the diffs pairwise BEFORE `prune-run`, which deletes those
-branches and keeps the run dir; first it writes every branch of the run (set-aside attempts and killed
-arms included, which an arm's own `bundle.git` does not hold) into `<run dir>/branches.bundle`, and
+arm's stream. An arm's elapsed time is `wall_s`; `last_result_duration_ms` covers only the last
+segment when a background-task wake-up made `result_events` above 1. An arm's work is its commits on
+the workpiece branch `abx/<run>/...` plus `arms/<label>/uncommitted.patch`: judge the diffs pairwise
+BEFORE `prune-run`, which deletes those branches and keeps the run dir; first it writes every branch
+of the run (set-aside attempts and killed arms included, which an arm's own `bundle.git` does not
+hold) into `<run dir>/branches.bundle`, and
 deletes nothing if that fails. It also removes, by exact path, a worktree an arm registered itself
 under `arms/` (a parallel node's), with its branch. Never delete a run dir by hand: it can hold the
 pinned plugin checkout (`--skills-repo` worktree), still registered in the skills repository, that
 later runs start from. Remove the arm data inside it and leave that checkout.
 
-Each `score` line also reads three fields from the arm dir; they inform, they never void. Each
-field shows `-` when its own source is absent: `subagents=` when the arm has no `transcripts/`
-dir, `ideas=` when it has neither `stream.jsonl` nor a subagent transcript, `suite=` when the
-floor ran no suite step. `subagents=N(max M at once)` counts the arm's subagent transcripts
-(`agent-*.jsonl` under `transcripts/`) and the most whose first-to-last timestamp spans overlap
-at one instant (a background Agent call returns at once, so the stream alone cannot show
-parallelism; `max 1` means no two spans overlapped). `ideas=1x2,3x1` reads idea 1 with 2
-distinct marker lines, idea 3 with 1, and prints the first line of each idea below the arm.
-Markers are read from the writing tool calls (Write, Edit, MultiEdit, NotebookEdit, a Bash
-redirect or `tee`, into any file) in `stream.jsonl` and in the subagent transcripts, a call
-found in both counted once, because `.bitranox/` is untracked and in no branch; a marker only
-quoted in a prompt, a brief or a read-back does not count, a write by any other route
-(`sed -i`, a script) is not seen, and `none` means the calls were read and hold no written
-marker. `suite=` splits a failing acceptance suite by its log into
-`does_not_compile(<code>x<error lines>,...; missing <symbols>)` and `tests_failed(<failed> of
-<total>)`; plain `failed` is a non-zero exit its log explains neither way, and
-`did_not_finish` a suite that timed out, could not start or was not placed. `gate=` reads the
-floor's gate step from `floor-gate.log` the same way (`-` when no gate ran; a failed gate runs no
-suite, so `suite=-` then). Either one reads `build_prerequisite_missing(protoc)` when a build
-script failed (`failed to run custom build command`) and the log says protoc is missing (`Could
-not find protoc`, `failed to invoke protoc`, or a protoc path with `No such file or directory`),
-checked before the rustc codes: the worktree lacked a tool, so the arm's code was never compiled,
-unlike `does_not_compile`. Only protoc is recognised; another missing tool reads `failed`.
+Each `score` line also reads `subagents=`, `ideas=`, `suite=` and `gate=` from the arm dir; they
+inform, they never void. What each counts, and how `suite=` and `gate=` classify a failing log
+(`does_not_compile`, `tests_failed(<failed> of <total>)`, `build_prerequisite_missing(protoc)`,
+`failed`, `did_not_finish`), is in `references/score-fields.md`.
 
 Do not judge a variant from transcripts (the design's reason for this skill), do not run arms in
 parallel (serial interleaved arms isolate CPU, quota and the prompt cache; the design's
@@ -154,8 +137,12 @@ them. The paid arm is started by the user in their own terminal, never from a to
   When `run` pauses with "expires within the arm's deadline", the user types `/login`, which
   renews the login at once, then runs the same `run` command again to resume; a cheap `claude -p`
   call does not renew it, so otherwise the run waits until the last minutes before expiry.
-  Measured arms took 12 to 42 minutes; 7200 (2 h) is ample. Set it before `seal`: `abtest.toml`
-  is frozen there, `run` refuses a committed change to it after the seal as well as an
+  Size it, and `max_tokens`, from the slowest arm's measured per-task cost times its task count
+  (a quality-mode arm with reviews, never a guess): cheap-mode arms took 12 to 42 minutes (7200
+  is ample), a quality-mode arm with reviews 5 h 06 min for 12 tasks. A deadline past the ~8 h
+  login never starts an arm; keep it at most ~7.5 h, with a `/login` right before each long
+  arm. An arm that needs longer does not fit: put cutting its task list to the user before
+  `seal`. Set it before `seal`: `abtest.toml` is frozen there, `run` refuses a committed change to it after the seal as well as an
   uncommitted one, and `seal` does not run twice, so a wrong value then means a new run dir.
 - **`max_tokens` is frozen at the seal too.** An arm that ended with stop reason `token_cap`
   reruns under a higher cap only in a new run dir: `init`, copy in every variant, the task files
@@ -219,7 +206,11 @@ them. The paid arm is started by the user in their own terminal, never from a to
   the full floor (the gate and the acceptance suite), which takes minutes per arm and competes for
   CPU with a live arm, so never run it beside one, for this run dir or any other. A killed dry
   run leaves arm dirs, branches and a worktree behind; the next `run` sets them aside, and
-  `prune-run` removes them.
+  `prune-run` removes them. It installs and checks every arm's frozen plugin, and `result.json`
+  keeps `frozen.hashes` (each skill file's sha256; empty for a `remove_skill` arm). A dry arm
+  whose gate failed, or whose suite did not run to its end, is journaled `dry-failed`: `run`
+  answers 1 and the next `--dry-run` runs it again (a suite that ran and failed at the base is
+  a normal dry result). The floor runs outside the sandbox: see `references/run-setup.md`.
 - **A dry run cannot prove a session-level precondition.** It skips the session, so it cannot show
   that an arm can read a file outside the workpiece or that a tool (WebSearch) works in the
   sandbox. Check such a precondition from an earlier arm's `stream.jsonl` on the same workpiece
@@ -228,7 +219,12 @@ them. The paid arm is started by the user in their own terminal, never from a to
 - **A pinned `skills_ref` must exist in the skills repo `run` uses.** `run` cuts each frozen
   plugin from the marketplace clone unless given `--skills-repo`; a commit that clone does not
   hold (an unpushed or dev-checkout commit) needs `--skills-repo <a clone that has it>` on every
-  `run`, the dry run included.
+  `run`, the dry run included; `run` refuses before any arm when that repo lacks the commit.
+- **More setup facts live in `references/run-setup.md`:** what `seal` refuses (an abbreviated
+  `skills_ref`, a run dir with no `[[variant]]`, a suite directory), files the sandbox hides, a
+  gate that needs a writable home cache or a home config, a tool the gate installs from the
+  network, a workpiece that needs a remote host, and an arm without skills other than the one
+  under test. Writing a hidden acceptance suite: `references/acceptance-suite.md`.
 
 ## Judging the arms
 
@@ -301,14 +297,23 @@ arm, with the judge's ruling, for the spec's owner. Otherwise the departure is s
 counted like any other defect. A departure that breaks a caller outside the arm's change is
 ruled on the same way, and its entry names the callers it breaks where the judge knows them. Two
 arms that depart soundly from one spec point in different directions are a finding about the
-spec, reported with the comparison.
+spec, reported with the comparison. So are arms that all depart from one pinned point in the
+SAME way: when every arm fails the same hidden-suite tests, check first whether each changed
+that point (each stating why) before reading it as a shared completeness loss.
 
-The arm's statements are its commit messages (`git log` of its branch) and its hand-over (the
-session's last model text in `stream.jsonl`, in full). Hand both to every judge, verifier and
-hunter beside the diff, relabelled like the diff and with every line that names the arm, its
-skill or its variant removed. They help the judge find the ground for a departure; what the code
+The arm's statements are its commit messages (`git log` of its branch), its hand-over (the
+session's last model text in `stream.jsonl`, in full) and any decision log it kept under
+`.bitranox/` (`run` copies that dir, ignored files included, into `arms/<label>/bitranox/`
+before the worktree is removed). Hand them to every judge, verifier and hunter beside the diff,
+relabelled like the diff and with every line that names the arm, its skill or its variant
+removed. They help the judge find the ground for a departure; what the code
 does is read from the diff, and the judge rules on the merit whether or not the arm gave a
 reason, so a run judged without statements scores the same way. For each departure the judge
 also records a flag, `stated` (a commit message or the hand-over names it) or `silent`, and the
 flag is reported beside the SOUND-DEPARTURE list and never counted. Where the judges were given
 no statements, the flag is `silent` and the report says the statements were not seen.
+
+**More judging steps live in `references/judging-more.md`:** the user's decision log as part of
+the spec, a hunt finding that overrides a checklist cell, an arm redefined mid-experiment, an
+OS stage run outside the sandbox, a review lens an arm adds, attributing a fix to a reviewer,
+reviewing an arm with `/code-review`, and landing the chosen arm's code on the workpiece.

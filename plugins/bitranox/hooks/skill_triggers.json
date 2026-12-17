@@ -952,6 +952,9 @@
   "generating",
   "editing",
   "validating",
+  "reading",
+  "python",
+  "code",
   "yaml",
   "file",
   "config",
@@ -959,9 +962,7 @@
   "dynamic",
   "docker",
   "compose",
-  "kubernetes",
-  "manifests",
-  "pipelines"
+  "on-triggers"
  ],
  "git-worktrees": [
   "starting",

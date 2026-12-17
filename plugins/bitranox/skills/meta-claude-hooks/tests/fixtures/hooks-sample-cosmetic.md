@@ -129,6 +129,10 @@ This event fires for Stop; refer to the table above.
 
 This event fires for StopFailure; refer to the table above.
 
+### Interrupt
+
+This event fires for Interrupt; refer to the table above.
+
 ### TeammateIdle
 
 This event fires for TeammateIdle; refer to the table above.

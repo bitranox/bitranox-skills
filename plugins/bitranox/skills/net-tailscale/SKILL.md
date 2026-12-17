@@ -168,6 +168,18 @@ long-poll timed out!" and never reconnects on its own). Key it on what the daemo
 Build it self-healing per `bitranox:coding-resilience` (timeout, backoff, a stderr note on
 failure).
 
+**Replacing the NAT or firewall in front of running nodes cuts their control connection silently.**
+Every running `tailscaled` behind it keeps reusing the control connection it opened through the OLD
+NAT; the new NAT has no state for it and drops it without a reset. The node then shows itself
+`offline` in `tailscale status`, its health says it "hasn't received a network map", and the map
+long-poll times out every one to two minutes, while a fresh `curl` to the control server works and
+traffic to peers it already knows still flows, so it looks half-alive. It was not seen to recover on
+its own within 5 minutes, and the watchdog above waits 8 minutes before its warning appears. Plan
+`systemctl restart tailscaled` on each node behind the new NAT into the cut-over, run once the new
+firewall carries the traffic (online again in about 10 s); a `tailscaled` started after the swap,
+such as the new firewall's own, is not affected. A cut-over watcher that judges success by a
+Tailscale check must restart the nodes first, or it reads the new firewall as broken.
+
 ## DNS: MagicDNS on quad-100 is platform-asymmetric
 
 MagicDNS answers on `100.100.100.100` (quad-100), but WHO answers it depends on the node's OS.

@@ -93,7 +93,11 @@ request leaves it open, ask in the same question that proposes this review (see
    `$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/references/reviewer-prompts.md`.
    Its "Severity rubric" section is the scale every reviewer here rates on, the failure-modes
    reviewer included (instead of its own High, Medium and Low), and its fix-dispatch rules are the
-   contract every fixer here carries.
+   contract every fixer here carries. Those rules are bullets under no heading of their own: the
+   one that starts "Every fix dispatch carries the implementer contract" names what a fixer's
+   dispatch copies from `process-agents-subagent-driven-development/implementer-prompt.md`, its
+   "Load These Skills First" and "Committing" sections and, under "Your Job", the gate.py
+   paragraph and the scratch-output paragraph after it.
 
 ## Stage 1
 
@@ -110,6 +114,11 @@ request leaves it open, ask in the same question that proposes this review (see
      there and report its path.
 2. Write every reviewer's findings into ONE file before fixing anything (outside git, or
    git-ignored): a compaction keeps only a summary of findings that live in the conversation.
+   A reviewer the platform stops (a safety classifier's stop, such as a `[cyber]` safeguard
+   flag) is NOT RUN, with the stop as its reason: do not redo its review in this session, which
+   the same safeguard covers, and do not dispatch it again with reworded content. Code that opens
+   access on a device or builds shell commands from config values can trip it for ANY lens, the
+   data architecture reviewer included, so keep the other reviewers' results and go on.
 3. Confirm each finding against the code yourself; its rating is a claim until then. Merge a
    finding two reviewers both report. Where two findings touch the same lines, the lower number
    in the table above wins, and the other is judged again after the fix.
@@ -193,7 +202,8 @@ reviewer reports it. A wrong or missing item the change did not cause is reporte
   as such, and every fix reverted because it failed the check.
 - Every Minor finding, and every finding that did not confirm, with what you found; neither is
   fixed.
-- Every reviewer that did not run, with its reason.
+- Every reviewer that did not run, with its reason: no matching content, or stopped by the
+  platform (named as such).
 - The documentation reviewer's counts: pages listed and read, examples run, examples not run.
 - That nothing reviewed the stage 2 fixer's commits, when there were any, so the user can decide
   whether they need another look.

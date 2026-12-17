@@ -202,6 +202,18 @@ a row in the pair table, not a finding.
   Group the hits by the quantity they compute, not by file: two hits for one quantity with
   different spellings are a pair. Then list the module-level constants and check each literal
   in a formula against them and against the configuration.
+
+  Sibling code paths that do the same job (two writers, two commands that compare paths) pair
+  on their error handling, cleanup and path identity too:
+
+  ```bash
+  grep -rnE 'except\b.*\b(OSError|IOError|Exception)\b|raise .* from|finally:|\.unlink\(|os\.remove\(|rmtree|realpath|\.resolve\(|samefile|os\.path\.(abspath|normpath)' --include='*.py' src/
+  ```
+
+  Here the pair is often a hit in one sibling and NONE in the other: one writer maps `OSError`
+  to the domain error and removes its temp file, its sibling lets both through; one command
+  compares `resolve()` or `samefile()`, its sibling compares the path text. So for each hit,
+  open the siblings that do the same job and look for the missing line.
 - **Source 6, a stored value and its readers.** For an attribute the prose says is kept for a
   use, list every occurrence and separate writes from reads by eye:
 

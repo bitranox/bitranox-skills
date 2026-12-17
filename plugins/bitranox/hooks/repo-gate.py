@@ -2627,8 +2627,8 @@ def mirror_failures(root: StrPath, names: Iterable[str], committing: str | None 
         return []
     mirrors = MIRRORED_SKILLS if mirrors is None else mirrors
     read_here, read_twin, from_published = _mirror_readers(committing, stage)
-    # An audit (committing None) already reads both sides at their newest text, so it never matches here.
-    lenient = _is_commit(stage) and notices is not None
+    # An audit (committing None) already reads both sides at their newest text: never lenient.
+    lenient = committing is not None and _is_commit(stage) and notices is not None
     fails: list[str] = []
     for name in sorted(names):
         relative = mirrors.get(name)
@@ -2649,8 +2649,13 @@ def mirror_failures(root: StrPath, names: Iterable[str], committing: str | None 
         differing, sample = _mirror_differences(mine_files, their_files)
         if not differing:
             continue
-        held = (_twin_held_in_tool_worktree(name, twin_dir, mine_files, lenient, notices)
-                if committing == "marketplace" else False)
+        if committing == "marketplace":
+            held = _twin_held_in_tool_worktree(name, twin_dir, mine_files, lenient, notices)
+        elif committing is None and twins is None:
+            # `--mirrors` only: `--mirror-of` (``twins`` given) asks about ONE checkout's text.
+            held = _twin_in_sync_in_tool_worktree(name, twin_dir, mine_files, notices)
+        else:
+            held = False
         if held:
             continue
         # ``lenient`` is only ever True with ``notices`` given; the test states it for the reader.
@@ -2672,8 +2677,10 @@ def mirror_failures(root: StrPath, names: Iterable[str], committing: str | None 
         notes = stale_ref_notes([dirs[side] for side in from_published])
         between = "\n    %s\n    " % "\n    ".join(notes) if notes else " "
         shown, against = differing, ""
-        if committing == "marketplace":
-            closest = _closest_twin_checkout(twin_dir, mine_files, (differing, sample), lenient)
+        if committing == "marketplace" or (committing is None and twins is None):
+            # An audit reads every checkout at its newest text, the way it read the twin itself.
+            closest = _closest_twin_checkout(twin_dir, mine_files, (differing, sample),
+                                             lenient or committing is None)
             if closest is not None:
                 # Header and lines from ONE reading, so the lines never name a file the header omits.
                 where, kind, (shown, near_sample) = closest
@@ -2772,6 +2779,24 @@ def _twin_held_in_tool_worktree(name: str, twin_dir: Path, mine_files: Files, le
                                "so this commit is allowed; commit that side next - a push from "
                                "either repo is refused until both sides are committed."
                                % (name, other))
+            return True
+    return False
+
+
+def _twin_in_sync_in_tool_worktree(name: str, twin_dir: Path, mine_files: Files,
+                                   notices: list[str] | None) -> bool:
+    """True when an AUDIT finds the marketplace text in another checkout of the tool repo.
+
+    The audit's counterpart of `_twin_held_in_tool_worktree`: one change made in fresh worktrees
+    on both sides read DRIFT for every pair, because the audit read only the tool repo's main
+    checkout, and each pair had to be diffed by hand (measured 2026-11-27). Every other checkout is
+    read at its newest text, as the audit reads the twin itself; a match is named in ``notices``."""
+    for other in _tool_worktrees(twin_dir):
+        if not _mirror_differences(mine_files, mirror_files(other))[0]:
+            if notices is not None:
+                notices.append("skills/%s matches its twin in the tool repo's checkout at %s; "
+                               "the tool repo's main checkout still differs until that change "
+                               "lands there." % (name, other))
             return True
     return False
 
@@ -3370,6 +3395,10 @@ def _commit_prelude(command: str, tool: str, cwd: str | None) -> Prelude | None:
     if tool != "Bash" or cwd is None:
         return None
     text = shell_text.strip_heredoc_bodies(command or "")
+    # A command with no commit has no prelude. Without this check a `git merge --ff-only` after a
+    # `git push` (gated because it pushes) was refused as running "before its `git commit`".
+    if _commit_count(command or "", tool) == 0:      # it strips the heredoc bodies itself
+        return None
     here, adds, first_other = cwd, [], ""
     known: dict[str, str] = {}
     for _at, raw in shell_text.iter_segments(text, tool):
@@ -3898,13 +3927,19 @@ def audit_mirrors(root: Path, mirrors: Mapping[str, str] | None = None) -> int:
         if not twin.exists():
             print("SKIP    %-34s twin not checked out: %s" % (name, relative))
             continue
-        fails = mirror_failures(root, {name}, mirrors=mirrors)
+        notices: list[str] = []
+        fails = mirror_failures(root, {name}, notices=notices, mirrors=mirrors)
         if fails:
             drifted += 1
             print("DRIFT   %-34s %s" % (name, relative))
+            closest = re.search(r"; against its closest checkout (.+?), at its \w+ text", fails[0])
+            if closest:
+                print("        closest checkout: " + closest.group(1))
             print("        " + fails[0].split("First lines:\n")[-1].strip()[:400])
         else:
             print("in sync %-34s %s" % (name, relative))
+            for note in notices:
+                print("        " + note)
         for note in stale_ref_notes([twin.parent]):
             print("        " + note)
     unlisted = unlisted_mirrors(root, public, mirrors)
@@ -4504,10 +4539,34 @@ def _say_context(notes: Sequence[str] | None) -> None:
 
 
 
+#: What `--help` prints. Without it the flag fell through to hook mode, which then waited on stdin
+#: for an event that never came (measured: a `--help` call ran past a 120 s tool timeout).
+USAGE = """usage: repo-gate.py [MODE]
+
+The commit and push gate of the bitranox-skills marketplace.
+
+modes:
+  (none)               hook mode: read a PreToolUse event on stdin and judge its git commit or push
+  --ci                 every check against the working tree, the whole suite included
+  --pre-push           what the git pre-push hook runs: the --ci checks plus the plugin checks
+  --mirrors            audit every mirrored skill pair against its tool-repo twin
+  --mirror-of [REPO]   audit only the pair(s) REPO ships (default: the current directory)
+  --pytest-only        run the suite as CI runs it and hold it to the collection floor
+  --print-test-deps    print the packages CI installs for the suite
+  --no-pytest          with --ci or --pre-push: skip the suite
+  -h, --help           print this text and exit
+
+exit codes (CLI modes): 0 clean, 1 a finding, 2 could not run. Hook mode exits 2 to block.
+"""
+
+
 def main(parts: GateParts | None = None) -> int:
     """The gate's entry point for every mode; ``parts`` replaces its collaborators (`GateParts`)."""
-    parts = parts or GateParts()
     args = sys.argv[1:]
+    if "--help" in args or "-h" in args:
+        print(USAGE, end="")
+        return 0
+    parts = parts or GateParts()
     ci = "--ci" in args
     mirrors = "--mirrors" in args
     pre_push = "--pre-push" in args
@@ -4658,7 +4717,8 @@ def main(parts: GateParts | None = None) -> int:
 
 
 #: Flags that start a CLI mode. Anything else is hook mode, the one mode a crash may not fail.
-_CLI_FLAGS = ("--ci", "--pre-push", "--mirrors", "--mirror-of", "--pytest-only", "--print-test-deps")
+_CLI_FLAGS = ("--ci", "--pre-push", "--mirrors", "--mirror-of", "--pytest-only",
+              "--print-test-deps", "--help", "-h")
 
 
 def entry(run: Callable[[], int] | None = None) -> int:

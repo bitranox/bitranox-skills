@@ -62,6 +62,10 @@ proposals stay proposals, as they do in every mode.
    promoted: drift means most of them are now wrong, so deduplicating by picking the most-copied
    variant installs a stale claim at an ancestor where it binds every repo below. Do not re-derive
    that procedure here.
+   **Before proposing any `CLAUDE.md` fix the scan found, look for it in the owning repo's
+   backlog:** grep its `OPEN-WORK.md` and its unpushed commits (`git log @{u}..`, or every local
+   branch when it has no upstream) for the defect. A finding already recorded there is that
+   item, closed by the fix, not a new discovery, and its `next:` text may already name the remedy.
 3b. **Misplacement audit - EXHAUSTIVE here.** Run crosstree's step 4b
    (`reconcile_memory_index.py --check-misplaced <anchor>`) over EVERY tree, not just the ones this
    run touched: a wrong-tree fact is invisible from inside its own tree, so it survives every
@@ -85,6 +89,13 @@ proposals stay proposals, as they do in every mode.
      whatever `run` printed or exited with. Before the report, run crosstree step 8's
      `jev_shadow.py receipt` for this `<dream id>`; its result goes on crosstree's `jev shadow:`
      report line.
+3c. **Truncated bodies.** Per tree, run `bodyshrink.py --store <anchor>` (home:
+   `<plugin>/skills/meta-dream-tree/`, launch via `hooks/run-python.sh`; read-only). It lists each
+   fact body now under half the size it had earlier in the store's recent git history, with the
+   commit that held the larger text (`git -C <store> show <largest_commit>:facts/<slug>.md`
+   prints it). Read both versions: when the cut lost content, write that larger text back with
+   `factedit.py apply --slug <slug> --level <its level> --body-file <f>`; leave a deliberate trim
+   as it is. Report per tree how many were restored and how many left as trims.
 
 4. **Org-chart audit (deep dream only - propose, never apply).** With the cross-tree view, assess whether
    the directory structure still fits. Using each project's scope descriptor + what it has learned, look
@@ -151,11 +162,12 @@ proposals stay proposals, as they do in every mode.
    cross-session recurring chore -> a new tool), report counts). The tree-wide check matters MORE here:
    promoting to common ancestors across many trees is exactly what can leave a slug pointed at from two
    levels, which the chain-only `--check` cannot see.
-   **Add two lines crosstree's report list has no slot for: the org-chart proposals from step 4**
+   **Add three lines crosstree's report list has no slot for: the truncated bodies from step 3c**
+   (restored and left as trims, per tree), **the org-chart proposals from step 4**
    (moves / new rungs / splits / umbrella-repo suggestions, applied or proposed) **and the personal
    harness findings from step 4b** (counts per check, plus how many dirs were REFUSED as
    plugin-owned - a refusal count of zero on a machine holding tool repos means the ownership
-   filter did not run). Without them a deep run can generate both and never surface either.
+   filter did not run). Without them a deep run can generate all three and never surface any.
 
 ## Boundaries (unchanged from meta-dream-crosstree)
 

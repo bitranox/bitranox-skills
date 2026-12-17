@@ -20,8 +20,11 @@ ported from a template, isolates the suite in an autouse fixture (an override or
 sets, a file it plants), feeds a FIFO from a writer thread, times a cost ratio or a growth ratio,
 or verifies a fix for a rare flake. Also when a test proves an input was refused before any side
 effect, proves a timed wake or poll fires, or runs `git commit` under a sandboxed or fresh home
-directory, or cancels an operation at every await or step to check what it leaves behind. Each
-entry names the trigger, the mechanism that makes the test pass (or fail) for the wrong reason, and
+directory, or cancels an operation at every await or step to check what it leaves behind. Also
+when a test asserts a killed child process is gone, runs property tests under a per-example
+deadline, proves a refusal on a machine that has the real expensive tool, judges the fix of a
+timing-dependent test, or sizes a fake server's timeout for a child-process client. Each entry
+names the trigger, the mechanism that makes the test pass (or fail) for the wrong reason, and
 the fix.
 
 ## Determinism and environment
@@ -236,6 +239,27 @@ A doctest that ECHOES a path has a second trap besides existence: `str(Path("/ab
 `\abs\probe` on Windows, so the expected output fails every Windows cell while Linux and macOS
 pass. In a doctest that prints a path, use a relative single-component name (`Path("probe-name")`)
 or compare `.as_posix()`, never a POSIX-absolute literal.
+
+### A property framework's per-example deadline times one-time work too
+
+Hypothesis gives every example a deadline (200 ms by default) measured on the wall clock, so the
+FIRST example of a property test also pays whatever runs once (a module import, a cache fill, a
+codec table built on first use). On a loaded gate host that example overruns, the replay of it
+passes, and the test fails as `FlakyFailure` wrapping `DeadlineExceeded` ("Failed on the first call
+but did not on a subsequent one") with nothing wrong in the code. Measured: a one-time 350 ms cost
+failed 3 of 3 runs at the default deadline. When the suite's property tests check RESULTS rather
+than speed, turn the deadline off once, in the conftest, not per test with
+`@settings(deadline=None)`, which every new test can forget:
+
+```python
+from hypothesis import settings
+
+settings.register_profile("results-only", deadline=None)
+settings.load_profile("results-only")
+```
+
+A speed claim then belongs in a test of its own that measures it (SKILL.md, the cost rules), not in
+a deadline every property test carries.
 
 ### Reproducing a flake against a UI framework's tick
 
@@ -699,6 +723,31 @@ bypass), and identify the processes the nested run is about by an `os.getpid()` 
 inside itself, never by a label it may have inherited. Run such a test under `-n 2` as well as
 serially before trusting it.
 
+### A killed child is gone when its OWNER says so, never when its pid is free
+
+A test that asserts a killed child process is gone by looking up its pid (`psutil.pid_exists(pid)`,
+`os.kill(pid, 0)`, a process-list search) is racy on Windows, which hands a freed pid to the next
+process soon; under parallel workers (pytest-xdist) the pid already names another process and the
+assertion fails with nothing wrong. On Windows `os.kill(pid, 0)` is not even a probe: signal 0 is
+`CTRL_C_EVENT` there. Assert through the OWNER of the process instead: `Popen.poll()` or
+`returncode` on the object that started it, the job object's active-process count for a process
+tree, or `psutil.Process.is_running()` on the `Process` object captured BEFORE the kill (it compares
+the creation time, so a reused pid reads as gone). Read that owner before any cleanup that itself
+kills survivors, such as closing a job object created with kill-on-close: read after it, the check
+sees no survivor whatever the code under test did, and can no longer catch the defect it guards.
+Measured: one `pid_exists` failure in a Windows gate run of about 4,100 tests blocked an unrelated
+push; the job-object check went RED with the code's kill-and-wait removed.
+
+### A stand-in's hang guard for a child-process client covers its interpreter start
+
+A fake server's accept timeout (or any hang guard a stand-in carries) whose client is a CHILD
+PROCESS the test starts (`python -m pkg`, a CLI) also covers that child's interpreter start, which
+a loaded gate host can stretch to many seconds. Size it as a hang guard, in tens of seconds, not
+as the tight bound an in-process client gets, and end the passing run on its own condition (a
+connection count), never on the wait. Measured: a 5 s accept timeout closed the listener before a
+child that took 23 s to start on a loaded Windows gate host connected, so the test failed as the
+refused port it exists to rule out, and every later assertion cascaded.
+
 ### Concurrent appends to one shared file tear on Windows
 
 Child processes (xdist workers, multiprocessing workers) that each APPEND records to one shared
@@ -821,6 +870,18 @@ To audit an existing suite before the guard lands, run it in a namespace with no
 `PATH` that append `$PYTEST_CURRENT_TEST` and their argv to a file. A test's own `PATH` stub
 SHADOWS the audit stub, so the audit undercounts: tests driving their own stubs never reach it,
 and the Popen guard is what finds those.
+
+### A refusal test on a machine with the real tool makes the tool unreachable
+
+A test proving that a CLI REFUSES a job (a container build, a VM start, a release upload) passes as
+long as the refusal fires. On a machine that has the real tool, a regression or a mutation that
+skips the refusal then starts the real, expensive job: the test runs into its timeout, or the job
+runs for real, instead of failing at once. Point `PATH` at an empty directory for such a test
+(`monkeypatch.setenv("PATH", str(empty_dir))`) and assert `shutil.which(tool) is None` before
+calling the code, so a skipped refusal fails fast with the code's own "tool not found" path. Code
+that runs the tool by an absolute or configured path bypasses `PATH`: point that setting at a
+missing file too. Measured: a mutation arm that removed a build refusal started a real container
+build and hit the arm's timeout; with `PATH` emptied the same arm failed in under a second.
 
 ### A self-skipping test must decide without touching the resource
 
@@ -1015,6 +1076,11 @@ confidence. Instead:
    the core count), alternating which arm runs first each round.
 3. Require liveness: the old arm must reproduce the CI failure's own shape first. Zero failures in
    the new arm mean nothing until it has.
+4. When the test's verdict compares a measurement with a threshold (a separation between a slow and
+   a fast arm, a gap the assertion checks), log each run's MARGIN to that threshold (for a
+   separation, `min(slow) - max(fast)`), not only pass or fail. A failure that comes 1 run in 8
+   cannot tell the old fixture from the new one in a handful of runs, while the margins can: under
+   the same contention the old fixture's margins sat near zero and the fixed one's clearly above.
 
 Measured on a platform-only stderr race: old arm 8 of 2800, new arm 0 of 2800 (P about 0.004), in
 about 45 minutes on one 12-core machine, against an estimated two months of nightly CI for the

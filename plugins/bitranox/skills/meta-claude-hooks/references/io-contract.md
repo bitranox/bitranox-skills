@@ -230,6 +230,17 @@ The blocking message is the `reason` from your JSON when it makes a blocking dec
 A hook that exits 2 while printing schema-invalid JSON still blocks, using stderr as the reason. Before v2.1.214
 that combination was a non-blocking error and the action proceeded.
 
+**What the reader sees depends on the form, and only one form leaves the hook unnamed.** An exit-2
+block is shown headed by the WHOLE hook command (`PreToolUse:Bash hook error: [<command>]:
+<stderr>`), and for a plugin hook with a line saying which plugin it comes from. A JSON `decision:
+"block"` on `PostToolUse` and `Stop` is headed by the whole command too (`hook blocking error from
+command: "<command>": <reason>`). Only a `PreToolUse` JSON `permissionDecision: "deny"` shows the
+reason alone (observed live, the JSON forms on a PostToolUse `Write` block and a Stop block;
+re-probe after a CLI upgrade). So a hook or dispatcher that answers with a JSON deny must put its
+own name into the reason, or the reader cannot tell which guard refused; and a dispatcher that
+bundles many scripts into one long command line puts that whole line in front of every PostToolUse
+and Stop block.
+
 ### Any other exit code
 
 Not a block, for most events. What happens depends on stdout:
@@ -252,9 +263,10 @@ block instead, set `onFailure` (next section).
 
 ### Blocking when the hook fails (`onFailure`)
 
-By default a hook that fails lets the action go ahead, so a policy hook with a wrong path or a crashing script
-lets everything through. `"onFailure": "block"` on a `command` or `http` hook (Claude Code 2.1.295+) turns a
-failure into a block. Each of these counts as a failure:
+By default a hook that fails lets the action go ahead, so a policy hook with a wrong path or a
+crashing script lets everything through. `"onFailure": "block"` on a `command` or `http` hook
+(Claude Code 2.1.295+), or on an `mcp_tool` hook (2.1.328+), turns a failure into a block. Each of
+these counts as a failure:
 
 - **cannot start** - the script or executable does not exist
 - **exit code other than 0 or 2** - even when it printed JSON that allows the action; to return a JSON decision,
@@ -286,11 +298,11 @@ A timed-out `command`, `http` or `mcp_tool` hook is cancelled, its output discar
 A command hook running with `async: true` is exempt: its `timeout` is not enforced once it is running in the
 background (`asyncRewake` hooks still have theirs enforced).
 
-On `PreToolUse` this means a stalled hook **does not block** the call, which continues through the normal
-permission flow, unless the hook sets `"onFailure": "block"` (`command` and `http` hooks; see above). Do not rely on
-a hook that might hang as a gate without it. An Agent SDK callback hook is the exception:
-exceeding its timeout does block the tool call, and on `UserPromptSubmit` it blocks the prompt (before v2.1.208 it
-ended the turn with an execution error).
+On `PreToolUse` this means a stalled hook **does not block** the call, which continues through the
+normal permission flow, unless the hook sets `"onFailure": "block"` (`command`, `http` and
+`mcp_tool` hooks; see above). Do not rely on a hook that might hang as a gate without it. An Agent
+SDK callback hook is the exception: exceeding its timeout does block the tool call, and on
+`UserPromptSubmit` it blocks the prompt (before v2.1.208 it ended the turn with an execution error).
 
 **`PreModelSwitch` is the reverse case:** a hook cancelled at its timeout **blocks** the model switch.
 
@@ -320,6 +332,7 @@ ended the turn with an execution error).
 | `PostToolUse`          | no         | shows stderr **to Claude**; the tool already ran          |
 | `PostToolUseFailure`   | no         | shows stderr **to Claude**; the tool already failed       |
 | `StopFailure`          | no         | output and exit ignored, except `terminalSequence`        |
+| `Interrupt`            | no         | output and exit ignored, except `terminalSequence`        |
 | `Notification`         | no         | exit code and stderr ignored                              |
 | `SessionStart`         | no         | stderr to the user only                                   |
 | `Setup`                | no         | exit code and stderr ignored                              |
@@ -465,7 +478,7 @@ application, not from the tool.
 | `ElicitationResult` | `hookSpecificOutput` | `action`: `accept` / `decline` / `cancel`, plus `content` to override |
 | `MessageDisplay` | `hookSpecificOutput` | `displayContent` replaces the text on screen only; transcript and Claude keep the original |
 | `SessionStart`, `SubagentStart`, `PostModelSwitch` | context only | `additionalContext`; `SessionStart` also takes `initialUserMessage`, `watchPaths`, `sessionTitle`, `reloadSkills` |
-| `Setup`, `Notification`, `SessionEnd`, `PostCompact`, `InstructionsLoaded`, `StopFailure`, `CwdChanged`, `DirectoryAdded`, `FileChanged` | none | side effects only, such as logging or cleanup |
+| `Setup`, `Notification`, `SessionEnd`, `PostCompact`, `InstructionsLoaded`, `StopFailure`, `Interrupt`, `CwdChanged`, `DirectoryAdded`, `FileChanged` | none | side effects only, such as logging or cleanup |
 
 The only value for a top-level `decision` is `"block"`. To allow, omit it or exit 0 with no JSON.
 

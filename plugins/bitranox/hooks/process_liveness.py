@@ -80,8 +80,9 @@ def process_start_ticks(pid: int) -> str | None:
 class LiveSessions:
     """The session ids with a live process behind them.
 
-    `uncertain` is True when some registry entry could not be read: its session id is then unknown,
-    so ANY session-named directory might be its own and a caller must not delete on this answer.
+    `uncertain` is True when some registry entry could not be read, or the registry itself is
+    missing: a session id is then unknown, so ANY session-named directory might be its own and a
+    caller must not delete on this answer.
     """
 
     ids: frozenset[str]
@@ -91,7 +92,11 @@ class LiveSessions:
 def live_session_ids(sessions_dir: Path) -> LiveSessions:
     """Read Claude Code's session registry and keep the entries whose process still runs."""
     if not sessions_dir.exists():
-        return LiveSessions(frozenset(), uncertain=False)  # no Claude Code session ever ran here
+        # Not "no session ever ran": a session under another config dir (CLAUDE_CONFIG_DIR, a
+        # throwaway HOME in a test or benchmark) registers elsewhere and is still live. Measured
+        # 2026-12-04: hooks run under a pytest HOME judged the real machine's scratch dirs against
+        # this empty answer. Unknowable, so it is uncertain, and callers keep.
+        return LiveSessions(frozenset(), uncertain=True)
     try:
         records = sorted(p for p in sessions_dir.iterdir() if p.suffix == ".json")
     except OSError:

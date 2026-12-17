@@ -1934,3 +1934,131 @@ def test_a_battery_arm_written_like_the_mutate_flag_is_refused_with_the_shape(tm
     assert '"file"' in proc.stderr and '"mutations"' in proc.stderr
     assert "inline" in proc.stderr
     assert "'mutate'" in proc.stderr
+
+
+# --------------------------------------------------------------------------
+# What a timeout, a zero-test command, an arm's own tests and a by-error kill tell the reader
+# --------------------------------------------------------------------------
+
+
+def test_a_timed_out_arm_names_the_tests_that_had_already_failed(tmp_path):
+    """pytest runs on after a first failure: a fast test killed the mutant, a slow one ran out the
+    clock, and the arm read TIMEOUT. The partial output names the test that already failed."""
+    p = make_project(tmp_path)
+    (p / "test_slow.py").write_text("import time\n\n\ndef test_wait():\n    time.sleep(60)\n",
+                                    encoding="utf-8")
+    (p / "old.txt").write_text('return "zero"', encoding="utf-8")
+    (p / "new.txt").write_text('return "ZERO"', encoding="utf-8")
+    proc = run(p, "--mutate", "src.py", "old.txt", "new.txt", "--test", "test_src.py::test_zero",
+               "--test", "test_slow.py::test_wait", "--timeout", "8", "--json")
+    assert proc.returncode == 2, (proc.stdout, proc.stderr)
+    data = json.loads(proc.stdout)["data"]
+    assert data["verdict"] == "timeout"
+    assert data["failed_before_timeout"] == ["test_src.py::test_zero"]
+    assert "already FAILED" in data["failure"] and "ANY test the arm runs" in data["failure"]
+    assert "container" in data["failure"], "a timeout names the state it may leave behind"
+
+
+def test_a_timed_out_arm_with_no_failure_yet_still_names_leftover_state(tmp_path):
+    p = make_project(tmp_path)
+    (p / "old.txt").write_text('return "zero"', encoding="utf-8")
+    (p / "new.txt").write_text('import time; time.sleep(60)', encoding="utf-8")
+    proc = run(p, "--mutate", "src.py", "old.txt", "new.txt", "--test", "test_src.py::test_zero",
+               "--timeout", "8", "--json")
+    data = json.loads(proc.stdout)["data"]
+    assert data["verdict"] == "timeout" and data["failed_before_timeout"] == []
+    failure = data["failure"] or ""
+    assert "already FAILED" not in failure and "container" in failure
+
+
+@pytest.mark.parametrize("output,expected", [
+    ("tests/t.py::test_a FAILED                                   [ 50%]\ntests/t.py::test_b ",
+     ["tests/t.py::test_a"]),
+    ("t.py::test_p[a b] ERROR [ 10%]\nt.py::test_q PASSED [ 20%]\n", ["t.py::test_p[a b]"]),
+    ("t.py::test_q PASSED [ 20%]\n", []),
+    ("FAILED t.py::test_a - assert 1 == 2\n", []),
+])
+def test_failed_before_timeout_reads_the_progress_lines(output, expected):
+    assert M.failed_before_timeout(output) == expected
+
+
+CARGO_ZERO = ("running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; "
+              "12 filtered out; finished in 0.00s\n\n   Doc-tests demo\n\nrunning 0 tests\n\n"
+              "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n")
+CARGO_ONE = CARGO_ZERO.replace("ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12",
+                               "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11", 1)
+
+
+def test_a_command_arm_that_ran_zero_tests_is_inconclusive_not_survived(tmp_path):
+    """--revert of a Rust file holding its own #[cfg(test)] module reverted the test away; cargo
+    said 0 passed; 0 failed and exited 0, which read SURVIVED for a test that does catch it."""
+    p = _cmd_project(tmp_path)
+    (p / "zero.py").write_text(f"print({CARGO_ZERO!r})\n", encoding="utf-8")
+    (p / "old.txt").write_text('return "positive"', encoding="utf-8")
+    (p / "new.txt").write_text('return "POSITIVE"', encoding="utf-8")
+    proc = run(p, "--mutate", "src.py", "old.txt", "new.txt",
+               "--cmd", f'"{sys.executable}" zero.py', "--json")
+    assert proc.returncode == 2, (proc.stdout, proc.stderr)
+    data = json.loads(proc.stdout)["data"]
+    assert data["verdict"] == "inconclusive" and "zero tests" in data["failure"]
+    assert "--mutate the production line" in data["failure"]
+
+
+@pytest.mark.parametrize("rc,output,zero", [
+    (0, CARGO_ZERO, True),
+    (0, CARGO_ONE, False),
+    (0, "all good\n", False),
+    (5, "collected 0 items\n\n=== no tests ran in 0.01s ===\n", True),
+    (1, CARGO_ZERO, False),
+])
+def test_ran_zero_tests(rc, output, zero):
+    assert (M.ran_zero_tests(rc, output) is not None) is zero
+
+
+def test_an_arms_own_test_runs_in_the_baseline(tmp_path):
+    """An arm's own test outside the top-level list was never run unmutated, so a test red on its
+    own read KILLED beside a GREEN baseline. It is part of the baseline now, which goes RED."""
+    p = make_project(tmp_path)
+    (p / "test_red.py").write_text("def test_red_on_its_own():\n    assert False\n",
+                                   encoding="utf-8")
+    spec = _battery(p, [
+        {"label": "own-test", "file": "src.py", "old": 'return "positive"', "new": 'return "P"',
+         "tests": ["test_red.py::test_red_on_its_own"]},
+    ], tests=("test_src.py",))
+    proc = run(p, "--battery", str(spec), "--json")
+    assert proc.returncode == 2, (proc.stdout, proc.stderr)
+    data = json.loads(proc.stdout)["data"]
+    assert data["baseline"]["green"] is False and data["arms"] == []
+    assert "test_red.py::test_red_on_its_own" in data["tests"]
+
+
+def test_an_arm_without_own_tests_still_runs_only_the_top_level_ones(tmp_path):
+    p = make_project(tmp_path)
+    (p / "test_more.py").write_text(TEST.replace("test_zero", "test_zero_again"),
+                                    encoding="utf-8")
+    # "plain" mutates a branch only the OWN arm's test covers: run against the baseline's union
+    # it would read KILLED; against the top-level list it must SURVIVE.
+    spec = _battery(p, [
+        {"label": "plain", "file": "src.py", "old": 'return "negative"', "new": 'return "N"'},
+        {"label": "own", "file": "src.py", "old": 'return "negative"', "new": 'return "N"',
+         "tests": ["test_more.py::test_negative"]},
+    ], tests=("test_src.py::test_zero",))
+    data = json.loads(run(p, "--battery", str(spec), "--json").stdout)["data"]
+    by_label = {arm["label"]: arm for arm in data["arms"]}
+    assert by_label["plain"]["verdict"] == "survived", by_label["plain"]
+    assert by_label["own"]["caught_by"] == ["test_more.py::test_negative"]
+
+
+def test_help_shows_the_battery_spec_layout():
+    proc = subprocess.run([sys.executable, str(TOOL), "--help"], capture_output=True, text=True,
+                          encoding="utf-8", check=False)
+    assert proc.returncode == 0
+    assert '"arms"' in proc.stdout and '"label"' in proc.stdout and '"mutations"' in proc.stdout
+
+
+def test_a_keyerror_kill_names_the_assert_order_fix():
+    note = M.by_error_note({"failure": "KeyError: 'step'"})
+    assert "on its own line first" in note
+    plain = M.by_error_note({"failure": "PermissionError: denied"})
+    assert "on its own line first" not in plain
+    assert "IGNORED must be valid" in plain and "narrow the" in plain

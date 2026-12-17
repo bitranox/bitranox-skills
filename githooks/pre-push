@@ -33,6 +33,29 @@ if [ ! -f "$gate" ]; then
     exit 0
 fi
 
+# A push that only DELETES remote refs (`git push origin --delete <merged branch>`) ships no tree,
+# so there is nothing for the gate to judge; running it cost a full suite run per deleted branch.
+# git feeds one line per ref, `<local ref> <local sha> <remote ref> <remote sha>`, and a deletion's
+# local sha is all zeros. No lines at all (a hand run with `< /dev/null`) still runs the gate, and
+# a terminal on stdin is never read.
+pushed=0
+deleted=0
+if [ ! -t 0 ]; then
+    while read -r _local_ref local_sha _remote_ref _remote_sha || [ -n "${local_sha:-}" ]; do
+        [ -n "${local_sha:-}" ] || continue
+        pushed=$((pushed + 1))
+        case "$local_sha" in
+            *[!0]*) ;;
+            *) deleted=$((deleted + 1)) ;;
+        esac
+        local_sha=""
+    done
+fi
+if [ "$pushed" -gt 0 ] && [ "$pushed" -eq "$deleted" ]; then
+    echo "pre-push: delete-only push: nothing ships, gate skipped" >&2
+    exit 0
+fi
+
 # An inherited VIRTUAL_ENV points python3 at whatever project the shell last activated, which is
 # how this gate once reported CI dependencies missing while sitting in an unrelated venv. The
 # interpreter must be chosen by this repo, never by the caller's shell.

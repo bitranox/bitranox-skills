@@ -457,7 +457,9 @@ Each hit is
 `Runs that fail from every start:` line listing runs such as `'a' * N (end of text)`,
 `'a/' * N (end of text)` or `' ' * N + 'x'`, then the `Fix:` for its shape. The finder parses
 the pattern with the `re` module's own parser and runs it once on a short witness of each listed
-run, so a hit is a pattern that rescans that run from every start. Before filing it, time the
+run (longer than the repeat's minimum count, so `{40,}` does not fail every start on length
+alone), so a hit is a pattern that rescans that run from every start. An unbounded repeat whose
+minimum count is above 256 is listed as `shape not modelled`. Before filing it, time the
 pattern on those runs at N and 8N, for example 2,000 and 16,000 (they are the growth test's
 inputs, one per kind of character the class accepts), then read what text the call site is
 given: the severity rules above decide on that input. A hit that times near 8x is a finder

@@ -113,6 +113,15 @@ Keep the marks; forcing `-n` would race the groups. The check reads the installe
 version numbers, so a pytest-xdist release newer than 3.8.0 with the fix, or `pytest<9.2` in the
 dev extra (relock), restores the parallel run.
 
+**A `scope="session"` fixture runs once per xdist WORKER, not once per run.** An expensive one (a
+download, a `git clone`, a compiled build) runs up to `<workers>` times at once under `make test`,
+and the copies race each other. Do not reach for `xdist_group` to make it run once: with the pair
+above it sends the whole suite to one process. Use pytest-xdist's own pattern: under xdist (the
+`worker_id` fixture is not `"master"`) put the result in `tmp_path_factory.getbasetemp().parent`,
+the run's directory every worker shares, and guard build-then-publish with a file lock
+(`filelock`), so the first worker builds and the others reuse it; with `worker_id == "master"` (no
+xdist) just build, since that parent is then shared by EVERY run and would serve a stale result.
+
 **`make test`'s `pytest` stage also uploads coverage to Codecov**, so a failed upload is reported
 as `[pytest]` failing even when every test passed. The upload runs only when a `CODECOV_TOKEN` is
 found (the environment first, else a `.env` in the project or any parent directory) and

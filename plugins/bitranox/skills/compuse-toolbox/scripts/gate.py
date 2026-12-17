@@ -84,6 +84,14 @@ matches the run headers and nothing the gate itself wrote (a gated command that 
 text can still add a match of its own). When the earlier log cannot be read (a write-only file),
 the line number is left out and the report says the run starts at its own header.
 
+A gate can REWRITE the tree it checks (bmk's `make test` runs `ruff format` and `ruff --fix`, and
+re-locks), so a green run certifies the rewritten tree, not the commit about to be pushed.
+Measured: ALL GATES PASSED, the push went out without the two files the gate had fixed, and CI
+failed on ruff. So `git status` of each work tree the gates run in is read before and after, and
+every path dirty after the run and not in that same state before it is named on a
+`[CHANGED BY GATE]` line above the verdict (the log file itself excluded). A path the run made
+clean (a gate that commits) is not named.
+
 Exit codes: 0 every gate passed (or, with --then, the follow-up's own code); a red run exits the
 single failing gate's OWN code where that is unambiguous (a taxonomy code such as 2 survives),
 else 1; 2 when the runner itself could not do its job - a gate that could not be STARTED (not
@@ -108,6 +116,7 @@ out to `python3 -m pytest` then died with `No module named pytest` and reported 
 LAUNCH_WITH = "python3"
 
 import argparse
+import hashlib
 import os
 import re
 import shlex
@@ -607,6 +616,8 @@ class GateReport:
     appended_to_earlier_run: bool = False
     start_line: int = 0
     """1-based line of this run's header in the log; 0 when it is not known."""
+    changed_by_gate: list[str] = field(default_factory=list)
+    """Work-tree paths the gates themselves left changed (see :func:`changed_by_gates`)."""
 
     @property
     def ok(self) -> bool:
@@ -739,6 +750,80 @@ def git_toplevel(directory: str) -> str:
     return str(Path(top).resolve()) if proc.returncode == 0 and top else NOT_A_REPO
 
 
+def _git_env() -> dict[str, str]:
+    """os.environ without the GIT_ variables that would make git answer for another repository."""
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith("GIT_") or k == "GIT_CEILING_DIRECTORIES"}
+
+
+def worktree_state(top: str) -> dict[str, str] | None:
+    """{path: status and content digest} for every changed or untracked path of the work tree
+    at `top`; None when git cannot answer. Paths are as `git status --porcelain` prints them,
+    relative to `top`. The digest is read from the file, so a path dirty before and rewritten by
+    a gate (a formatter on a file you were editing) still reads as changed."""
+    try:
+        proc = subprocess.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                              cwd=top, env=_git_env(), capture_output=True, timeout=60,
+                              check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    state: dict[str, str] = {}
+    entries = iter(proc.stdout.decode("utf-8", "surrogateescape").split("\0"))
+    for entry in entries:
+        if len(entry) < 4:
+            continue
+        status, path = entry[:2], entry[3:]
+        if status[0] in "RC":
+            next(entries, None)                       # -z prints a rename's old path after it
+        state[path] = f"{status}:{_digest(Path(top) / path)}"
+    return state
+
+
+def _digest(path: Path) -> str:
+    try:
+        with path.open("rb") as handle:
+            return hashlib.file_digest(handle, "sha1").hexdigest()
+    except OSError:
+        return "-"
+
+
+def snapshot_worktrees(dirs) -> dict[str, dict[str, str]]:
+    """{work tree top level: worktree_state} for every distinct work tree the gates run in."""
+    states: dict[str, dict[str, str]] = {}
+    for directory in dirs:
+        top = git_toplevel(directory)
+        if top == NOT_A_REPO or top in states:
+            continue
+        state = worktree_state(top)
+        if state is not None:
+            states[top] = state
+    return states
+
+
+def changed_by_gates(before: dict[str, dict[str, str]], after: dict[str, dict[str, str]],
+                     *, ignore=()) -> list[str]:
+    """Paths left changed by the run: dirty AFTER it, and not in the same state before it. PURE.
+
+    Measured: bmk's `make test` rewrote two sources (ruff format, ruff --fix) and the gate said
+    ALL GATES PASSED; the commit pushed without them and CI failed on ruff. A green run certifies
+    the REWRITTEN tree, not the commit. A path the run made clean (a gate that commits) is not
+    listed: nothing of it is left to commit. `ignore` holds absolute paths (the gate's own log).
+    """
+    skip = {str(Path(p).resolve()) for p in ignore}
+    changed = []
+    for top, now in after.items():
+        then = before.get(top)
+        if then is None:
+            continue
+        for path, state in now.items():
+            full = str((Path(top) / path).resolve())
+            if then.get(path) != state and full not in skip:
+                changed.append(full if len(after) > 1 else path)
+    return sorted(changed)
+
+
 def run_gates(gates, log_path, summary: str = "", run_cwd: str | None = None) -> GateReport:
     """Run `gates` in order, appending all output to `log_path`; return the real statuses.
 
@@ -808,6 +893,12 @@ def format_report(report: GateReport, log_path) -> str:
                        "this gate's status is not evidence that anything was checked.")
         out.extend(f"         {ln.strip()}" for ln in r.summary_lines[:3])
     out.append("")
+    if report.changed_by_gate:
+        shown = report.changed_by_gate[:_CHANGED_SHOWN]
+        more = len(report.changed_by_gate) - len(shown)
+        out.append(f"[CHANGED BY GATE] {', '.join(shown)}{f' and {more} more' if more else ''}"
+                   " - the gates rewrote these: the verdict below is for the REWRITTEN tree, so "
+                   "commit them before pushing")
     out.append("ALL GATES PASSED" if report.ok else "GATE RED - follow-up NOT run")
     out.append(f"log: {log_path}")
     if report.appended_to_earlier_run:
@@ -819,6 +910,11 @@ def format_report(report: GateReport, log_path) -> str:
                    "and its verdict is the line above, or the LAST closing line in the log - "
                    "never the first one a grep finds")
     return "\n".join(out)
+
+
+#: How many changed paths the report names before "and N more": a formatter run over a whole tree
+#: can touch hundreds, and the line is for noticing, not for listing.
+_CHANGED_SHOWN = 20
 
 
 def append_verdict(log_path, text: str) -> None:
@@ -1034,7 +1130,8 @@ def _main(argv=None) -> int:
                         "anything else is left as part of the command untouched. For a label "
                         "with spaces, use --name instead")
     p.add_argument("--name", action=_WrittenOrder, default=None,
-                   help="an explicit label for the --gate WRITTEN BEFORE IT (repeatable; "
+                   help="an explicit label for a --gate: write --name AFTER the --gate it labels "
+                        "(--gate \"make test\" --name LABEL; repeatable; "
                         "overrides any 'name=' prefix on that gate and is the only way to give "
                         "a label with spaces). A lone positional gate may be labeled too. An "
                         "empty or blank label is a usage error, not a silently ignored one")
@@ -1137,7 +1234,12 @@ def _main(argv=None) -> int:
     # and reintroduce the sharing this fixes one scope further in.
     try:
         log_path = args.log or default_log_path()
+        dirs = [args.cwd or os.getcwd(),
+                *(settings.cwd for _, _, settings in gates if settings.cwd)]
+        before = snapshot_worktrees(dirs)
         report = run_gates(gates, log_path, args.summary, run_cwd=args.cwd)
+        report.changed_by_gate = changed_by_gates(before, snapshot_worktrees(dirs),
+                                                  ignore=[log_path])
     except OSError as exc:
         # The LOG, not a gate: run_gates turns a gate that cannot start into a red result, so an
         # OSError reaching here is the runner unable to write where it was told to.

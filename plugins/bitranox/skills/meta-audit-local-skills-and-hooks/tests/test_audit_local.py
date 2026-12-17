@@ -782,6 +782,47 @@ def test_check_reports_the_sync_dir_as_externally_owned(tmp_path, monkeypatch, c
     assert rc == 0, env
 
 
+def _trash_home(tmp_path):
+    """A home whose skills dir holds Claude Code's trash of a removed skill that ships a .py."""
+    home = tmp_path / "home"
+    removed = (home / ".claude" / "skills" / ".trash" / "1796403930919-3574528-0f-AbCdEf"
+               / "some-skill")
+    removed.mkdir(parents=True)
+    (removed / "SKILL.md").write_text("---\nname: some-skill\n---\n", encoding="utf-8")
+    (removed / "tool.py").write_text("print('x')\n", encoding="utf-8")
+    return home
+
+
+def test_check_skips_claude_codes_skill_trash_and_says_why(tmp_path, monkeypatch, capsys):
+    home = _trash_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    rc = audit_local.main(["check", "--home", str(home), "--json"])
+    env = json.loads(capsys.readouterr().out)
+    messages = [f["message"] for r in env["data"]["results"] for f in r["findings"]]
+    assert not [m for m in messages if ".trash" in m], messages
+    reasons = {s["path"]: s["reason"] for s in env["skipped"]}
+    trash = str(home / ".claude" / "skills" / ".trash")
+    assert trash in reasons and "harness state" in reasons[trash], reasons
+    assert rc == 0, env
+
+
+def test_control_the_trash_dir_unmarked_is_audited(tmp_path):
+    home = _trash_home(tmp_path)
+    found = audit_local.check_skills(home / ".claude" / "skills")
+    assert any(c == "tests-missing" and ".trash" in m for c, m in found), found
+
+
+def test_a_trashed_copy_of_a_shipped_script_is_not_a_duplicate_finding(tmp_path):
+    plug = _plugin_with(tmp_path, hooks=[])
+    shipped = plug / "skills" / "some-skill"
+    shipped.mkdir(parents=True)
+    (shipped / "tool.py").write_text("print('x')\n", encoding="utf-8")
+    home = _trash_home(tmp_path)
+    found = audit_local.check_personal(home, shipped_root=plug)
+    assert not [m for c, m in found if c == "duplicate-of-shipped"], found
+
+
 def test_control_a_personal_non_synced_copy_is_still_a_duplicate_finding(tmp_path):
     plug = _plugin_with(tmp_path, hooks=[])
     shipped = plug / "skills" / "markitdown"

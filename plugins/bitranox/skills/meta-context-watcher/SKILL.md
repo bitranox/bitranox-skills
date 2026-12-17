@@ -83,8 +83,9 @@ list marker no deeper than the item's own indent, so a field its author wrote fu
 indented `| next:` after a blank line, say) comes back empty: a field missing from the tool's
 output is no evidence the item lacks it, so read the item in the file before saying a field is
 missing. The tools can sit in the deferred-tool list: load the schema first with ToolSearch
-(`select:mcp__bitranox__backlog_add`). They take no path, so an item that belongs in ANOTHER
-repo's backlog (see below) is a hand edit there. A session without them (the plugin's mod needs
+(`select:mcp__bitranox__backlog_add`). They act on the repo of the session's cwd unless `repo`
+names another: when the work lands in a repo other than the cwd's, pass `repo` on every call, or
+the item goes into the cwd's backlog. A session without them (the plugin's mod needs
 Claude Code 2.1.259 or newer) edits the file by hand under the same rules.
 `backlog_add` refuses with "a new file here would split the backlog" when the cwd's repository
 has no `OPEN-WORK.md` but a directory above it has one. That ancestor file sits in whatever
@@ -107,12 +108,12 @@ or closed, bring the commit to the main checkout (a fast-forward there, when its
 and yours to touch), or tell the user which file holds it - the only option for a backlog that
 is not tracked, since no commit carries it.
 
-**Read the returned `path` before anything else.** The tools act on the session's cwd at the
-moment of the call, and that is not always the tree you are editing: the harness can reset it to
-the launch directory, so a worktree session's close can land in the main checkout's file, beside a
-peer's uncommitted lines. When `path` is not the copy you meant, put the line back in that file
-from the text the tool returned, at its old place and leaving every other line alone, then make
-the change in the right copy by hand.
+**Read the returned `path` before anything else.** Without `repo`, the tools act on the session's
+cwd at the moment of the call, and that is not always the tree you are editing: the harness can
+reset it to the launch directory, so a worktree session's close can land in the main checkout's
+file, beside a peer's uncommitted lines. When `path` is not the copy you meant, put the line back
+in that file from the text the tool returned, at its old place and leaving every other line alone,
+then make the change in the right copy by hand.
 
 The date is when it was FIRST raised and never changes. `ORIGIN` is `USER:` (their own words where
 they gave any) or `FOUND:`. `size` is how much is left; it is the field that disappears first when
@@ -137,6 +138,14 @@ makes the next closure keep one too. Before deleting a line, ask git whether the
 backlog a deleted line is gone for good, with nothing to diff it back from, so first put any
 lasting reason somewhere durable - a CHANGELOG entry, a tracked decision log, a commit message
 of the change itself - and name what you deleted in your reply.
+
+**When a multi-step project or plan finishes** (its last phase merged or released), sweep EVERY
+backlog it touched for lines gated on it ("PLANNED via <project>", "next: once <project> phase
+N", "after <release>") in the same pass. Close each one the project already did, with a
+`measured:` reason naming what you checked, and rewrite the `open:` field of each one it
+unblocked to lead with "workable now". Left for the next "what next", such a line still reads as
+blocked or planned after its work shipped (measured: two lines in two repos still waited on a
+project whose five phases had all been released).
 
 **A line can hold more than one item, so read all of it before you close any of it.** Lines
 accrete follow-ups: an appended `also:` clause, a dated `| also (<date>) ...` segment, review
@@ -204,7 +213,11 @@ OPEN-WORK.md`): a number another line's text cites ("see [170]") is not free eit
 that citation would then point at your new item.
 Grep the history too, `git log --all --oneline --grep '\[170\]'`: a rank a closed item held is
 still cited by its commits, and reusing it makes that grep name two items (measured: two new
-items took ranks a release commit had just closed).
+items took ranks a release commit had just closed). `backlog_add` refuses a rank any commit
+message in the repo's history cites as `[N]`; a hand edit needs the grep.
+Citing a planned rank in another line's text before the item exists makes that rank taken, so
+the add is then refused. Until the add succeeds, refer to the new item by position ("the next
+FOUND item below"), and quote its rank only after the add returns it.
 The SessionStart block names any rank an open item shares with another line - give the open item
 a free number before citing it.
 
@@ -361,7 +374,11 @@ after it; a handover the user asked for takes steps 7 and 8 instead.
    not re-typed here"): the copy overwrites the text they point at, so carry the content they
    point at into the new handover (or into `OPEN-WORK.md`, per step 2) before you copy.
 4. **Write `handover.md` at the repo root, OVERWRITING whatever is there, unless it is another
-   live session's (see the end of this step).** If the handover will quote a gate result, run that
+   live session's (see the end of this step).** The repo root is the WORK repo's, the one the
+   in-flight edits and commits land in, for `handover.md` and the `OPEN-WORK.md` lines alike;
+   when that is not the cwd's repo, never write the cwd's `handover.md`, which can hold another,
+   paused task. The compaction resume still finds the file there, since it is written with the
+   Write tool. If the handover will quote a gate result, run that
    gate now, after steps 2 and 3 have written their files (see "How to verify"), and say the
    handover was written after it. A stale handover from an earlier session is
    superseded the moment you write yours - replace it wholesale, never append to it and never keep
@@ -585,6 +602,15 @@ classification, not an afterthought to it:
    `gh pr list --state open` and `gh issue list --state open` (bot PRs such as dependency updates
    included) show work the backlog never recorded. Classify each like a backlog line; a PR that
    changes files another repo distributes (a CI template's workflows) is that repo's.
+
+**Describe each item you recommend, and say when it pays off.** Name it in plain words (what is
+wrong, what the fix does, its size), never by its rank and a cut first line alone: the user knows
+the ranks only as numbers, and has to ask "what is [410]" before choosing. Read the item's own
+design or decision text far enough to say when its work PAYS OFF. When the payoff waits on an
+item that is deferred or blocked, say so beside the recommendation and weigh it against the
+smaller items that ship something the user decided and will see; size alone ranks a large
+preparatory item above work wanted now (measured: a large item recommended by size was reversed
+a turn later, its checks mattering only once a deferred item shipped).
 
 **A recorded "no X available" is a claim about the session that wrote it, not a class.** Before
 you put a line in blocked because a host, server, OS release, network link or disk state is

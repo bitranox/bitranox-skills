@@ -509,3 +509,33 @@ def test_a_prefix_before_a_command_word_is_still_blocked(command: str) -> None:
     """The direction where the standalone-assignment exemption must NOT apply: once a command word
     follows the assignments they are prefixes, whatever their values contain."""
     assert blocked(command)
+
+
+# ---- the short -m is a message only to a version-control commit, tag, merge or stash ----------
+
+
+@pytest.mark.parametrize("command", [
+    'git branch -m "$(git branch --show-current)" main',
+    'for g in a b; do wt=$(cd "$(dirname "$g")" && realpath -m "$(cat gitdir)"); echo "$wt"; done',
+    'mkdir -m "$(cat mode)" d',
+    'uv run pytest -m "not $(cat marker)" tests',
+])
+def test_a_short_m_that_is_not_a_message_runs_its_substitution(command):
+    assert guard.substitutes_inside_text_arg(command) is False
+
+
+@pytest.mark.parametrize("command", [
+    'git commit -m "fix `shutdown -r now`"',
+    'git -C /r -c user.name=x commit -q -m "x $(y)"',
+    'out=$(git commit -m "fix $(date)")',
+    'git tag -a v1 -m"release $(whoami)"',
+    'git stash push -m "wip $(date)"',
+    'hg commit -m "x $(y)"',
+    'mkdir -m 700 d && git commit -m "x $(y)"',
+])
+def test_a_short_m_message_with_a_substitution_is_still_caught(command):
+    assert guard.substitutes_inside_text_arg(command) is True
+
+
+def test_a_long_text_flag_stays_unscoped():
+    assert guard.substitutes_inside_text_arg('tool add --hook "x $(y)"') is True

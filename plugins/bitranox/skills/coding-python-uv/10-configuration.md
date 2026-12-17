@@ -404,7 +404,10 @@ satisfies. If it does, the release is fine and uv answered from an index respons
 the upload. Re-run with `--no-cache`. This is the one case where the `--refresh` advice above and
 below does not hold: `--refresh` has been observed not to clear this stale answer while
 `--no-cache` resolved the version at once (uv version not recorded). If even `--no-cache` cannot
-find it, the index has not propagated yet: wait about a minute and retry. Investigate the release
+find it, the index has not propagated yet: wait about a minute and retry. The same lag hits `uvx`
+in the first minute after a release: `uvx <pkg>@latest` runs the PREVIOUS version and
+`uvx <pkg>==<new>` fails as unsatisfiable, `--refresh` or not, so a post-release check that runs
+either at once reads a good release as broken. Investigate the release
 itself only when the Simple API disagrees with the JSON API (files missing, yanked, or a
 `requires-python` the target fails).
 
