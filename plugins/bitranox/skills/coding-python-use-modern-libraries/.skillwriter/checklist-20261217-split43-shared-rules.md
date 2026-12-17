@@ -4,7 +4,7 @@ Change: the vetting sentence and the bullet on library APIs named in a brief mov
 coding-use-modern-libraries. The skill opens by telling the reader to load that router, and its
 description ends with it.
 
-- Decisions: none - neither moved rule had an entry here; the router's ledger holds them as d-20261217-dc054b5b and d-20261217-eed7a4b2
+- Decisions: none - neither moved rule had an entry here; the router's ledger holds them (see the coding-use-modern-libraries checklist of the same name)
 - [x] Step 0b: ledger read; no rejected entry is touched, and no anchor is in the moved text.
 - [x] RED test: 6 failed, 61 passed over the library and resilience family tests; 67 pass with the
       new text.

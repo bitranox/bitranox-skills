@@ -62,9 +62,9 @@ the platform's own disk, memory and CPU figures.
   reader that never recovers (it must time out naming the last error). Both must FAIL on a
   fail-fast loop, so run them against one before trusting them.
 - **Validate a user-supplied socket timeout or deadline against one portable cap, 2147483 s.** The
-  limit differs by platform, so a longer value works on one and fails on another: `poll()` takes
-  its timeout as a signed 32-bit count of milliseconds (`2**31 - 1` ms is 2147483.647 s), and
-  CPython accepts on Linux a socket timeout it refuses on Windows. One fixed whole number also
+  limit differs by platform: `poll()` takes its timeout as a signed 32-bit count of milliseconds
+  (`2**31 - 1` ms is 2147483.647 s), and a value past that count can be refused on one platform
+  and silently turned into a much SHORTER wait on another. One fixed whole number also
   keeps the refusal message identical on every platform. Shape the check so it cannot crash
   itself: compare an integer before converting it to a float, reject infinity and NaN before the
   range check, and never put the refused value into the error; name the field and the allowed

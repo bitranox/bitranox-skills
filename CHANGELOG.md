@@ -58,6 +58,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 - The timeout cap: on Windows `settimeout()` itself refuses a value over 2147483 s. The skill said
   the call accepts it and fails later.
+- The timeout cap on Linux: CPython 3.10 and 3.11 accept a value past the 32-bit millisecond count
+  and wrap it into a much shorter wait. The skill said Linux never sees the limit, and told you to
+  test the cap on Windows only; it now asks for a test that your own check refuses the cap + 1 on
+  every platform.
 - Stopping an asyncio service: wait for a cancelled task with `asyncio.wait({task}, timeout=...)`.
   The skill recommended `asyncio.timeout(...)`, which hangs too when the task swallows its cancel.
 

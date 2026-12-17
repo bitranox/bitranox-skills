@@ -170,3 +170,22 @@ def test_every_rule_survives_a_compaction(skill):
 def test_the_router_sends_library_picks_to_the_library_router():
     description = _front_matter(GENERIC)["description"]
     assert "for library picks see coding-use-modern-libraries" in description
+
+
+def test_the_router_says_the_cap_turns_into_a_shorter_wait_on_another_platform():
+    rule = _flat(_text(GENERIC))
+    assert "refused on one platform" in rule
+    assert "silently turned into a much SHORTER wait on another" in rule
+
+
+def test_the_python_companion_names_the_linux_wrap_and_drops_the_never_sees_it_claim():
+    text = _flat(_text(PYTHON))
+    assert "so Linux CI never sees it" not in text
+    assert "On Linux, CPython 3.10 and 3.11 accept such a value and wrap it" in text
+    assert "3.12 and later wait the full time" in text
+
+
+def test_the_python_companion_tests_the_cap_on_every_platform():
+    text = _flat(_text(PYTHON))
+    assert "on Windows pass the cap itself to a real" not in text
+    assert "assert that your own check refuses the cap + 1 on every platform" in text

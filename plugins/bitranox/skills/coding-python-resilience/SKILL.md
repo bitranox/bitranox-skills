@@ -29,9 +29,10 @@ never against `threading.TIMEOUT_MAX`.** On Windows a socket timeout above `2**3
 (2147483.647 s) raises `OverflowError: timeout doesn't fit into C timeval` in `settimeout()`,
 `socket.setdefaulttimeout()` and `create_connection(timeout=...)` (measured on CPython 3.10 to
 3.15), while `TIMEOUT_MAX` is 4294967 s there: a check against it passes a value that every
-connection then refuses, far from where the value was read. On Linux both limits are about 9.2e9 s,
-so Linux CI never sees it. A message built from `TIMEOUT_MAX` also prints a platform-specific
-number.
+connection then refuses, far from where the value was read. On Linux, CPython 3.10 and 3.11 accept
+such a value and wrap it in `poll()`'s C int: `settimeout(4294968)` timed out after 0.7 s, since
+4294968000 ms modulo `2**32` is 704 ms. 3.12 and later wait the full time (measured on 3.10, 3.11,
+3.12 and 3.14). A message built from `TIMEOUT_MAX` also prints a platform-specific number.
 
 Shape the check so it cannot crash itself:
 
@@ -43,8 +44,9 @@ Shape the check so it cannot crash itself:
 - Never interpolate the refused value into the error (`str()` of an int over 4300 digits raises
   `ValueError`); name the field and the allowed range instead.
 - Test it with a `10**5000` int (too big for `float()` and for `str()`), the strings `"1e400"` and
-  `"nan"`, and a value just over the cap, and on Windows pass the cap itself to a real
-  `settimeout()`.
+  `"nan"`, and assert that your own check refuses the cap + 1 on every platform, because the
+  platforms fail in different ways: Windows refuses at the call, older CPython on Linux silently
+  shortens the wait.
 
 ## Python asyncio: two shutdowns that hang instead of failing
 
