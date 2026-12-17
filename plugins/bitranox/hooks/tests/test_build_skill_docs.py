@@ -199,7 +199,7 @@ def test_reference_doc_documents_every_config_knob():
 # The Python data-architecture skill was renamed with no alias, so a pointer at the old name
 # resolves to nothing for the reader who follows it. Ledgers, old checklists and CHANGELOG
 # entries are historical records and keep the old name.
-RETIRED_SKILL_NAMES = ("coding-python-enforce-data-architecture-strict",)
+RETIRED_SKILL_NAMES = ("coding-python-enforce-data-architecture-strict", "coding-rust")
 
 
 def _live_mentions(root, name):

@@ -117,7 +117,7 @@ def test_distinctive_admits_identifiers():
 
 def test_distinctive_rejects_plain_words_however_long():
     # A length bar cannot separate these: `condition` and `description` are ordinary English and
-    # ordinary in prompts (33 and 50 of 2146), and admitting them put coding-rust on a prompt about
+    # ordinary in prompts (33 and 50 of 2146), and admitting them put a Rust skill on a prompt about
     # reviewing skills. Only the identifier shape has zero such tokens.
     for tok in ("line", "report", "main", "sleep", "itself", "denied",
                 "condition", "description", "interface", "documentation"):

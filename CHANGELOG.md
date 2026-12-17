@@ -31,6 +31,13 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ## [13.0.0]
 
+### Removed
+
+- `coding-rust`: its rules moved to the Rust companions (see Changed). Invoke
+  `bitranox:coding-rust-data-architecture`, `coding-rust-input-sanitization`,
+  `coding-rust-use-modern-libraries` or `coding-rust-refactoring` instead; the old name has no
+  alias.
+
 ### Added
 
 - `coding-use-modern-libraries`: the library rules every language shares (the minimal

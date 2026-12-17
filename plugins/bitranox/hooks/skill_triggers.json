@@ -541,22 +541,6 @@
   "service",
   "self-healing"
  ],
- "coding-rust": [
-  "writing",
-  "reviewing",
-  "rust",
-  "deciding",
-  "handle",
-  "errors",
-  "secrets",
-  "credentials",
-  "dependency",
-  "crate",
-  "choices",
-  "type",
-  "design",
-  "review"
- ],
  "coding-rust-clean-architecture": [
   "structuring",
   "rust",
@@ -612,7 +596,8 @@
   "num_enum",
   "thiserror",
   "anyhow",
-  "data-architecture"
+  "data-architecture",
+  "non-io"
  ],
  "coding-rust-input-sanitization": [
   "rust",
@@ -630,7 +615,8 @@
   "regex",
   "is_match",
   "serde_json",
-  "starts_with"
+  "starts_with",
+  "non-constant-time"
  ],
  "coding-rust-performance-review": [
   "rust",

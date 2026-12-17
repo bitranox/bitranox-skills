@@ -1899,7 +1899,7 @@ def test_tool_matches_ignores_ordinary_tool_output():
     for text in [
         "1170 passed, 7 skipped in 14.18s",
         "wrote /tmp/x/docs/skills.md",
-        "  M plugins/bitranox/skills/coding-rust/SKILL.md",
+        "  M plugins/bitranox/skills/coding-rust-refactoring/SKILL.md",
         "",
     ]:
         assert not S.tool_matches(text), text

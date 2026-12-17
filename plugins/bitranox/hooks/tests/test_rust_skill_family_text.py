@@ -13,7 +13,11 @@ import pytest
 yaml = pytest.importorskip("yaml")
 
 SKILLS_DIR = Path(__file__).resolve().parents[2] / "skills"
-RUST_SKILLS = ("coding-rust", "coding-rust-data-architecture", "coding-rust-performance-review")
+RUST_SKILLS = (
+    "coding-rust-use-modern-libraries",
+    "coding-rust-data-architecture",
+    "coding-rust-performance-review",
+)
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 
 
@@ -67,6 +71,6 @@ def test_each_rule_of_the_retired_rust_skill_lives_in_a_companion(skill, phrase)
     assert " ".join(phrase.split()) in " ".join(text.split()), f"{skill} lost: {phrase!r}"
 
 
-def test_the_data_architecture_skill_routes_to_the_generic_and_back():
+def test_the_data_architecture_skill_routes_to_the_generic_and_is_reached_from_the_crate_skill():
     assert "coding-data-architecture" in _references("coding-rust-data-architecture")
-    assert "coding-rust-data-architecture" in _references("coding-rust")
+    assert "coding-rust-data-architecture" in _references("coding-rust-use-modern-libraries")

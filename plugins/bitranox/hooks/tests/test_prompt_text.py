@@ -186,8 +186,9 @@ def test_prose_drops_ids_hashes_and_slugs():
 
 
 def test_prose_keeps_the_identifiers_a_trigger_map_is_built_from():
-    # These ARE keywords in skill_triggers.json (infra-windows-servicing, coding-rust and
-    # friends): an over-eager id filter would silence the skills a user in trouble types for.
+    # These ARE keywords in skill_triggers.json (infra-windows-servicing,
+    # coding-rust-input-sanitization and friends): an over-eager id filter would silence the skills
+    # a user in trouble types for.
     for tok in ("0xc1900200", "setup.exe", "windows.old", "utf-8", "non-constant-time", "0x7b"):
         assert tok in P.prose("it failed with %s on the reboot" % tok), tok
 
