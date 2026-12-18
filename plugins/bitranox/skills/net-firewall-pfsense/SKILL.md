@@ -47,6 +47,9 @@ hypervisor snapshot, can cut the one path back in: before it, read
 | Every connection of every host drops at once while the line is full       | `gw_down_kill_states`, `references/remote-changes.md`    |
 | A shaper is set, yet latency under load still rises                       | measure the line, `references/limiters.md`               |
 | Installing pfSense CE in a VM, or replacing a bare-metal box by a VM      | `references/vm-install-and-migration.md`                 |
+| Setting `queues=` (multiqueue) on a pfSense VM's NICs                     | `references/vm-install-and-migration.md`                 |
+| DMZ, VPN or trunk traffic to the LAN capped near the internet line speed  | the ALTQ root section of `references/limiters.md`        |
+| What changed between two `config.xml` copies (a snapshot, the live one)   | `references/comparing-configs.md`: never a plain `diff`  |
 | Hosts got new addresses after a config restore onto a new box             | leases are not in `config.xml`: the same reference       |
 
 **The first row is the one that gets missed.** Every instinct points at firewall rules, aliases,
@@ -246,9 +249,9 @@ goes on the list:
 
 pfBlockerNG, certificate and acme renewal, and traffic shaping in general are inspection-shaped
 and change between releases. Drive them from the GUI or `pfSsh.php playback`, and take a
-`snapshot` first. The shaping this skill does cover is a dummynet limiter and a low-priority ALTQ
-queue: read `references/limiters.md` before attaching either or choosing its rate, or when a
-limiter is on a rule but shapes nothing.
+`snapshot` first. The shaping this skill does cover is a dummynet limiter, a low-priority ALTQ
+queue and the root of a LAN-side ALTQ tree: read `references/limiters.md` before attaching or
+setting any of them, or when a limiter is on a rule but shapes nothing.
 
 If you edited `config.xml` out of band rather than through the config API, the running config is
 stale until `rm -f /tmp/config.cache && /etc/rc.filter_configure_sync`. That reloads the filter

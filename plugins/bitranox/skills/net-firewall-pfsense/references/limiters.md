@@ -109,6 +109,26 @@ A pipe listed in `dnctl pipe show` does not prove a limiter exists. Removing lim
 `pfctl -sq` indents queue names with several spaces, so a check that greps for `queue <name>` with
 one space reports a present queue as missing. Match the name alone: `pfctl -sq | grep -i <name>`.
 
+## The root of a LAN-side ALTQ tree caps all traffic to the LAN
+
+An ALTQ tree on an interface shapes every packet that leaves through it, not only the internet
+downloads. A packet no rule assigns to a queue goes to the default queue (`qLink` in the wizard's
+tree), still under the root. The wizard sets the LAN root to the line rate, so traffic from a DMZ,
+a VPN or a SIP trunk gateway to LAN hosts shares that cap with the downloads (measured: LAN
+egress peaked at 23.1 Mbit under a 24 Mbit root while trunk media to a PBX and DMZ traffic
+crossed it). Set the root of a LAN-side tree well above what the box forwards (1 Gbit on a 10G
+virtual NIC, under Firewall > Traffic Shaper > By Interface > LAN) and keep the line-rate cap on
+the internet child queue's `upperlimit`. That cap holds only for downloads that land under that
+queue: first run a download and check in `pfctl -vsq` that the counters under it grow on the LAN
+interface. Read its own child queues: a queue with children counts nothing itself (measured:
+`qInternet` 0 packets while its child `qOthersHigh` counted 2 GB). A match rule that sets a queue
+on WAN classifies the download as it leaves LAN too, where a queue of that name exists (measured:
+that 2 GB came from floating match rules on WAN only). If only the default queue counts, the root
+is the only download cap: add such a match rule first, then raise the root. The default queue
+must carry no `upperlimit` of its own (the wizard's reads `hfsc( codel default )`), or it keeps
+capping those flows. Saving reloads the shaper, so check for calls first. Read the result in
+`pfctl -s queue`: the `root_<if>` line shows the bandwidth.
+
 ## Giving way with no cap: an ALTQ priority queue
 
 When a host should yield to others but keep the line when it is idle, a low-share ALTQ queue fits

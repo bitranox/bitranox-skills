@@ -29,6 +29,19 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.1.1]
+
+### Fixed
+
+- `net-firewall-pfsense` compares two `config.xml` copies without printing their secrets: a new
+  reference page holds a comparison that masks secret elements and prints its result only when no
+  long value is left outside the mask, and the skill says never to `diff` two copies.
+- `net-firewall-pfsense` says to leave `queues=` off a pfSense VM's NICs: with ALTQ in the kernel
+  the vtnet driver uses one queue pair whatever the host offers, checked with
+  `sysctl dev.vtnet | grep vq_pairs`.
+- `net-firewall-pfsense` explains that the root of a LAN-side ALTQ tree caps all traffic to the
+  LAN, DMZ, VPN and trunk traffic included, and how to raise it without losing the download cap.
+
 ## [13.1.0]
 
 ### Added

@@ -20,6 +20,13 @@ running pfSense CE as a virtual machine (QEMU/Proxmox), measured on 2.8.1. None 
   sent in a batch fall out of step as soon as a dialog restarts. A QEMU VNC console needs shifted
   characters sent as shifted keys (`bitranox:compuse-vnc`, its `--us-shift` handling).
 - The console root shell is tcsh, not sh: see "The console shell is tcsh" in SKILL.md.
+- **Leave `queues=` off the VM's NICs: pfSense uses one queue pair per NIC whatever the host
+  offers.** Its kernel has ALTQ, and FreeBSD's vtnet driver then drops the multiqueue feature
+  (`if_vtnet.c`: "Deactivate MQ Feature flag, if driver has ALTQ enabled"). Measured on 2.8.1
+  with `queues=2` offered: `dev.vtnet.N.max_vq_pairs: 1` on every NIC, `hw.vtnet.mq_disable: 0`.
+  2.8.1 has no tunable that changes this (`sysctl -d hw.vtnet` lists none); newer FreeBSD source
+  has `hw.vtnet.altq_disable`, which would trade the extra queues for ALTQ on vtnet. Extra queues
+  only add vhost threads on the host. Check on the box: `sysctl dev.vtnet | grep vq_pairs`.
 
 ## Handing a secret-bearing file to a VM with no network
 
