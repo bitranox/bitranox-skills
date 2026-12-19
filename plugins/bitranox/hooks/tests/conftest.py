@@ -71,6 +71,7 @@ _HOOK_MODULES = {
     "reformat-md-tables": "reformat_md_tables",
     "recall-memory": "recall_memory",
     "subagent-model-gate": "subagent_model_gate",
+    "subagent-isolation-cross-repo-gate": "subagent_isolation_cross_repo_gate",
     "subagent-probe-capability-gate": "subagent_probe_capability_gate",
     "subagent-backstop-nudge": "subagent_backstop_nudge",
     "withheld-report-nudge": "withheld_report_nudge",

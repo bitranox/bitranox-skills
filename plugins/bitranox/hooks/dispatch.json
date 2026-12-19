@@ -59,6 +59,7 @@
     {"script": "decision-claim-guard.py", "when": "Bash|PowerShell"},
     {"script": "subagent-probe-capability-gate.py", "when": "Task|Agent"},
     {"script": "subagent-model-gate.py", "when": "Task|Agent"},
+    {"script": "subagent-isolation-cross-repo-gate.py", "when": "Task|Agent"},
     {"script": "subagent-backstop-nudge.py", "when": "Task|Agent"},
     {"script": "subagent-brief-pyright-nudge.py", "when": "Task|Agent"},
     {"script": "subagent-brief-fetch-nudge.py", "when": "Task|Agent"},

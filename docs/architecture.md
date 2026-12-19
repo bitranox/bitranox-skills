@@ -145,7 +145,7 @@ read hooks.json, with every registration form expanded.
 | `PreToolUse` Bash | `block-truncate-before-read.py` | Block a Python program run by Bash that opens a file for writing before reading it back (`open(p, 'w').write(f(open(p).read()))`) |
 | `PreToolUse` Bash | `block-partial-typecheck.py` | Block trusting a pyright run given explicit paths: they replace the config's include list, so `tests/` is never checked |
 | `PreToolUse` Bash | `block-unbounded-find.py` | Refuse `find /` with no `-maxdepth` and no `timeout` wrapper; name the roots to search instead |
-| `PreToolUse` Bash | `block-worktree-remove-in-use.py` | Refuse `git worktree remove` while a live process still has its working directory inside that worktree; name each holder |
+| `PreToolUse` Bash | `block-worktree-remove-in-use.py` | Refuse `git worktree remove` while a live process still has its working directory inside that worktree; name each holder. Otherwise refuse the first removal of it in a session once when it holds gitignored files that are not build or cache output, listing them |
 | `PreToolUse` Bash/Edit/Write | `stamp-clock-nudge.py` | Warn when a write to OPEN-WORK.md, a handover or EXECUTION-USER-REVIEW.md adds a same-day HH:MM far from the clock |
 | `PreToolUse` Edit/Write | `open-work-line-guard.py` | Warn when an edit touches an OPEN-WORK.md item that a branch this checkout has not merged changed since the merge base |
 | `PreToolUse` Bash | `shell-prefix-selfref-guard.py` | Block `VAR=x cmd "$VAR"`: the current shell expands `$VAR` before the prefix assignment binds, so the argument is silently empty |
@@ -173,6 +173,7 @@ read hooks.json, with every registration form expanded.
 | `PreToolUse` AskUserQuestion | `missing-mechanism-nudge.py` | Refuses the first ask of each question once (deny reason: measure every option's premise or mark it unverified), lets the re-send through with a one-line reminder |
 | `PreToolUse` EnterWorktree | `enter-worktree-first-refusal.py` | Refuses the first EnterWorktree of a session once (deny reason: finish any git pending in the main checkout first, since git aimed at another checkout is refused once isolated); every later entry passes |
 | `PreToolUse` Task | `subagent-model-gate.py` | Warn on unpinned subagent model; DENY while a plan execution is armed; warn on a review dispatch not on opus at effort medium |
+| `PreToolUse` Task | `subagent-isolation-cross-repo-gate.py` | Deny once per set of repositories in a session a `worktree` isolation dispatch whose brief asks, on a line naming its path, for git work (commit, push, branch) in another repository; the re-send passes |
 | `PreToolUse` Task | `subagent-backstop-nudge.py` | At every dispatch, remind the main agent to set an expected-duration ceiling and arm its own backstop |
 | `PreToolUse` Task | `subagent-brief-pyright-nudge.py` | Nudge a brief that tells a subagent to run pyright without pinning its interpreter (`--pythonpath`) |
 | `PreToolUse` Task | `subagent-brief-fetch-nudge.py` | Nudge a brief that reads or compares state across several repos and never says to fetch first or read origin |

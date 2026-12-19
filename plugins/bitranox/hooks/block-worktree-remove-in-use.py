@@ -37,6 +37,22 @@ Decisions:
   first removes a directory nobody has named as a worktree, the second removes only worktrees whose
   directory is already gone.
 
+Gitignored files that are not build or cache output (user decision 2026-12-17, "Build it, refuse
+once (Recommended)"): `git worktree remove` deletes them without asking and no commit holds them, so
+a subagent's notes.txt or a review's findings log written there is gone for good. When no process
+holds the worktree, the first removal of it in a session is refused with the list of such files
+(from `git status --ignored`, a directory collapsed to one entry); the same removal then passes.
+Measured before building: 1 of 28 live worktrees held any (a `.bitranox/` notes directory).
+
+- Cache is named in CACHE_NAMES, plus any `.venv*` directory and any `*.egg-info`; an entry counts
+  as cache when any component of its path is one of these. Everything else counts, `.env` included.
+- The refusal is recorded per session AND worktree path before it is shown; a session with no id,
+  a state dir that cannot be written, or a git that cannot list the worktree lets the removal
+  through, because a refusal that cannot be recorded would refuse the retry forever.
+- `git status` runs with `core.fsmonitor` off, since the worktree's own config could name a
+  program for it to run; each listed name has its non-printable characters escaped.
+- A holder (above) is refused every time and is checked first: it is the larger harm.
+
 NOT GUARDED, deliberately: an IDLE subagent that will be resumed into the worktree. Between its
 calls no process sits there, so nothing on the machine says it will come back; the git-worktrees
 skill covers that case in prose.
@@ -44,9 +60,11 @@ skill covers that case in prose.
 Exit 2 through `shell_text.refuse`; every other path, any error included, exits 0. ASCII only.
 """
 
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -54,6 +72,7 @@ from pathlib import Path
 
 from hook_event import parse_pre_tool_use
 import shell_text
+from self_improve_signals import session_state_path
 from shell_text import (
     argv_for_match,
     blank_heredoc_bodies,
@@ -66,13 +85,21 @@ from shell_text import (
     resolve_path,
 )
 
-__all__ = ["Holder", "assess", "holders_in", "main", "removal_targets"]
+__all__ = ["CACHE_NAMES", "Holder", "assess", "holders_in", "ignored_keepers", "is_cache", "main",
+           "removal_targets"]
 
 PROC = Path("/proc")
 _SHOWN = 5
 _COMMAND_CHARS = 120
 _PID = re.compile(r"[0-9]+")
 _SUBSHELL_OPENERS = frozenset({"(", "$(", "<(", ">("})
+_GIT_TIMEOUT_S = 10
+_FLAG_PREFIX = ".worktree-remove-ignored-"
+
+CACHE_NAMES = frozenset({
+    "uv.lock", "__pycache__", "target", "build", "dist", "node_modules", ".pytest_cache",
+    ".ruff_cache", ".mypy_cache", ".hypothesis", ".import_linter_cache", "coverage.xml",
+})
 
 
 @dataclass(frozen=True)
@@ -203,8 +230,59 @@ def _self_and_ancestors(proc: Path) -> frozenset[int]:
     return frozenset(chain)
 
 
+def is_cache(path: str) -> bool:
+    """True when any component of `path` is build or cache output.
+
+    Examples:
+        >>> is_cache("a/__pycache__/"), is_cache(".venv-win/"), is_cache("notes.txt")
+        (True, True, False)
+    """
+    return any(_cache_component(part) for part in path.replace("\\", "/").strip("/").split("/"))
+
+
+def _cache_component(part: str) -> bool:
+    return part in CACHE_NAMES or part.startswith(".venv") or part.endswith(".egg-info")
+
+
+def ignored_keepers(worktree: str) -> list[str] | None:
+    """Gitignored entries of `worktree` that are not cache, or None when git cannot list them.
+
+    A directory whose whole content is ignored comes back as one entry ending in `/`.
+    """
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        done = subprocess.run(
+            # The worktree's own config may name an fsmonitor program; status would run it.
+            ["git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", worktree,
+             "status", "--ignored", "--porcelain", "-z"],
+            capture_output=True, env=env, timeout=_GIT_TIMEOUT_S, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    entries = done.stdout.decode("utf-8", "replace").split("\0")
+    return [e[3:] for e in entries if e.startswith("!! ") and not is_cache(e[3:])]
+
+
+def _first_refusal(session: object, worktree: str) -> bool:
+    """Record that `session` was refused the removal of `worktree`; False when already or not storable."""
+    if not isinstance(session, str) or not session.strip():
+        return False
+    digest = hashlib.sha256(worktree.encode("utf-8", "replace")).hexdigest()[:16]
+    try:
+        flag = session_state_path(session, _FLAG_PREFIX + digest)
+        if flag.exists():
+            return False
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.write_text(worktree + "\n", encoding="utf-8")
+    except OSError:
+        return False
+    return True
+
+
 def assess(command: str, cwd: str | None, tool_name: str = "Bash", *, proc: Path = PROC,
-           exclude: frozenset[int] | None = None) -> str | None:
+           exclude: frozenset[int] | None = None, session: object = None) -> str | None:
     """The refusal message for `command`, or None when it may run.
 
     Args:
@@ -213,9 +291,10 @@ def assess(command: str, cwd: str | None, tool_name: str = "Bash", *, proc: Path
         tool_name: "Bash" or "PowerShell".
         proc: the procfs root, a parameter so tests can point it at a missing one.
         exclude: pids never to count (see `holders_in`).
+        session: the session id the ignored-files refusal is recorded under; None skips that check.
 
     Returns:
-        The message naming each holder, or None.
+        The message naming each holder, or else the ignored files of a first removal, or None.
     """
     if not command or "worktree" not in command:
         return None
@@ -223,7 +302,42 @@ def assess(command: str, cwd: str | None, tool_name: str = "Bash", *, proc: Path
     if not targets:
         return None
     holders = holders_in(targets, proc=proc, exclude=exclude)
-    return _message(targets, holders) if holders else None
+    if holders:
+        return _message(targets, holders)
+    for target in targets:
+        keepers = ignored_keepers(target)
+        if keepers and _first_refusal(session, target):
+            return _ignored_message(target, keepers)
+    return None
+
+
+def _printable(name: str) -> str:
+    """`name` with every character outside printable ASCII escaped, cut to _COMMAND_CHARS.
+
+    A file name is data the model reads as part of the refusal: a newline in it must not start a
+    line of its own.
+
+    Examples:
+        >>> _printable("a\\nb")
+        'a\\\\nb'
+    """
+    text = "".join(c if " " <= c <= "~" else c.encode("unicode_escape").decode("ascii") for c in name)
+    return text if len(text) <= _COMMAND_CHARS else text[: _COMMAND_CHARS - 3] + "..."
+
+
+def _ignored_message(target: str, keepers: Sequence[str]) -> str:
+    lines = [f"IGNORED FILES: `git worktree remove` would delete {target}, which holds gitignored "
+             "files that are not build or cache output:"]
+    lines += [f"  {_printable(path)}" for path in keepers[:_SHOWN]]
+    if len(keepers) > _SHOWN:
+        lines.append(f"  ... and {len(keepers) - _SHOWN} more")
+    lines.append(
+        "A `git worktree remove` deletes them without asking, and no commit holds them, so notes or "
+        "a findings log written there are gone for good. Copy out what you still need, or confirm "
+        "nothing is, then run the same removal again: it passes (refused once per worktree in a "
+        "session)."
+    )
+    return "\n".join(lines)
 
 
 def _message(targets: Sequence[str], holders: Sequence[Holder]) -> str:
@@ -257,7 +371,7 @@ def main() -> int:
         return 0
     command = (event.get("tool_input") or {}).get("command") or ""
     cwd = event.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    message = assess(command, cwd, tool_name)
+    message = assess(command, cwd, tool_name, session=event.get("session_id"))
     return shell_text.refuse(message) if message else 0
 
 

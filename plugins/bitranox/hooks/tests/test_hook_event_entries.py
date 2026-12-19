@@ -447,6 +447,7 @@ DISPATCH_FIELDS = [
     (("tool_input", "name"), {"n": 1}),
     (("tool_input", "model"), 0),
     (("tool_input", "effort"), True),
+    (("tool_input", "isolation"), ["worktree"]),
     (("tool_input", "description"), 2.5),
     (("session_id",), ["s"]),
     (("cwd",), 5),
@@ -455,7 +456,7 @@ DISPATCH_FIELDS = [
 
 def _dispatch_event(work: Path, name: str | None = None) -> dict[str, Any]:
     tool_input = {"description": "Review the release diff", "subagent_type": "general-purpose",
-                  "name": "reviewer", "model": "sonnet", "effort": "high",
+                  "name": "reviewer", "model": "sonnet", "effort": "high", "isolation": "worktree",
                   "prompt": "Across the templates, compare the bmk floor each pyproject.toml "
                             "carries. Then run `.venv/bin/pyright` and report."}
     tool_input.update(DISPATCH_FIRING.get(name or "", {}))

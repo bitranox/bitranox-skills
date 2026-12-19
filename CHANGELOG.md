@@ -29,6 +29,29 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.2.0]
+
+### Added
+
+- `block-worktree-remove-in-use.py` also refuses, once per worktree in a session, a
+  `git worktree remove` of a worktree that holds gitignored files which are not build or cache
+  output (a `notes.txt`, a `.bitranox/` findings log). The removal deletes them without asking and
+  no commit holds them. The refusal lists the files; the same removal then passes. `.venv*`,
+  `*.egg-info`, `uv.lock`, `__pycache__`, `target`, `build`, `dist`, `node_modules`, the pytest,
+  ruff, mypy, hypothesis and import-linter caches and `coverage.xml` count as cache. A process
+  still working inside the worktree is refused first, every time, as before. It runs `git status`
+  with `core.fsmonitor` off, so a worktree's own config cannot make it start a program, and escapes
+  non-printable characters in the file names it lists.
+- New PreToolUse guard `subagent-isolation-cross-repo-gate.py`: an Agent dispatch with
+  `isolation: "worktree"` whose brief asks, on a line naming the path, for git work (commit, push,
+  branch, rebase, merge, cherry-pick, `git add`, `git worktree add`) in a repository other than the
+  session's is refused once. The isolation worktree belongs to the session's repository and never
+  reaches the other one, so the agent ends up committing on whatever branch that checkout holds.
+  The refusal names each repository and line and says to dispatch without isolation and have the
+  agent create its own worktree in the target repository; the same dispatch sent again passes. The
+  Claude config dir and other checkouts of the session's own repository never count.
+- `hook_event.ToolInput` carries a dispatch's `isolation` field.
+
 ## [13.1.2]
 
 ### Changed

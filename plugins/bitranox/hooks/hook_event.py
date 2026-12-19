@@ -80,6 +80,7 @@ class ToolInput(TypedDict, total=False):
     subagent_type: str
     model: str
     effort: str
+    isolation: str
     to: str
     task_id: str
     shell_id: str
@@ -241,6 +242,8 @@ def parse_tool_input(raw: object) -> ToolInput | None:
         tool_input["model"] = value
     if (value := _text(raw, "effort")) is not None:
         tool_input["effort"] = value
+    if (value := _text(raw, "isolation")) is not None:
+        tool_input["isolation"] = value
     if (value := _text(raw, "to")) is not None:
         tool_input["to"] = value
     if (value := _text(raw, "task_id")) is not None:
