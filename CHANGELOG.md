@@ -29,6 +29,15 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.1.2]
+
+### Changed
+
+- `coding-python-pwshpy`: the pack runner section says what the runner does with the uv it finds
+  (`uv self update` at every start, a current uv below the packed `--min-uv`, the exit 127 cases),
+  spells out every runner switch, says the first `--` ends them (quote every `--` from PowerShell)
+  and that an elevated run also judges uv's cache buckets.
+
 ## [13.1.1]
 
 ### Fixed

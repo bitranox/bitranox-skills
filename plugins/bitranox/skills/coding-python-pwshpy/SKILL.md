@@ -425,8 +425,13 @@ instead of failing silently).
 ## Ship a script to a machine without Python - `pwshpy pack`
 
 Hand someone a Python tool as ONE self-extracting file: it unpacks itself into a per-user cache,
-installs `uv` if the machine has none, runs the script, and returns the script's own exit code, with
-no Python and nothing pre-installed. Pick the format for the target - a `.ps1` for Windows
+makes sure a current `uv` runs it, runs the script, and returns the script's own exit code, with no
+Python and nothing pre-installed. With no `uv` found it installs one; with one found it runs
+`uv self update` on it at every start (one stderr line only when the version changed or the update
+failed), and installs a current uv when the found one is still older than the minimum the pack
+recorded; it stops with exit code 127 naming both versions when that install fails, or at once
+when `-PwshPyNoInstallUv` was given. Packed with `--min-uv none` it records no minimum and neither
+checks nor updates the uv it finds. Pick the format for the target - a `.ps1` for Windows
 PowerShell 5.1 / pwsh 7, or a `.sh` for **any POSIX `/bin/sh`, not only bash** (dash, busybox ash,
 macOS `sh`, ...). `unpack` is the inverse, so the recipient can read, edit, and repack it.
 
@@ -436,6 +441,8 @@ pwshpy pack tool.py -o tool.sh           # ...as a POSIX shell runner instead (a
 pwshpy pack tool.py -o run --format sh   # force the shell runner for a name without a .sh suffix
 pwshpy pack tool.py --with rich          # add a dependency at pack time (repeatable)
 pwshpy pack tool.py --include data.json  # embed a file no import reveals
+pwshpy pack tool.py --min-uv 0.13.0      # oldest uv it runs with (default auto: the packing
+                                         # machine's uv version; none: any uv, no update)
 pwshpy unpack tool.ps1 -o src/           # restore the sources, then edit and repack (reads .ps1 or .sh)
 ```
 
@@ -470,15 +477,28 @@ automatically. Two ways:
    `PackOptions(with_packages=["rich", "httpx"])` (library).
 
 The artefact forwards every argument to your script untouched (empty strings, quotes, unicode,
-`-v`/`-d`) and takes its own help/info/clean/no-install-uv/elevate switches - spelled
-`-PwshPyHelp` ... on the `.ps1`, `--pwshpy-help` ... on the `.sh` - plus `-PwshPyUv PATH` /
-`--pwshpy-uv PATH` to pin the `uv` it runs (absolute path; relative or empty exits 64). Run elevated
+`-v`/`-d`) and takes its own switches - `-PwshPyHelp`, `-PwshPyInfo`, `-PwshPyClean`,
+`-PwshPyNoInstallUv` and `-PwshPyElevate` on the `.ps1`, `--pwshpy-help`, `--pwshpy-info`,
+`--pwshpy-clean`, `--pwshpy-no-install-uv` and `--pwshpy-elevate` on the `.sh` - plus
+`-PwshPyUv PATH` / `--pwshpy-uv PATH` to pin the `uv` it runs (absolute path; relative or empty
+exits 64). `-PwshPyNoInstallUv` / `--pwshpy-no-install-uv` skips both installing and updating uv:
+a uv below the packed minimum then ends the run with exit code 127.
+The first `--` ends these switches on both runners: put it in front of words you forward but did
+not write (a user's command, a value from a file), so a forwarded `-PwshPyUv` or `-PwshPyClean`
+reaches the script instead of steering the run; a literal `--` for the script is written `-- --`,
+and the elevated relaunch keeps the same split. From PowerShell quote every `--`
+(`& .\tool.ps1 '--' @words`, `.\tool.ps1 '--' '--'` for a literal one), with or without `&`:
+PowerShell drops the first bare `--` of a script call. A `--` inside `@words` passes unchanged. Run
+elevated
 (administrator, SYSTEM or root) it only runs a `uv` no other account can modify (on POSIX: root
 alone), skipping others with a `pwshpy: skipping uv at` line and refusing an untrusted pin with exit
 127, and only a uv-managed Python from the running account's own data directory, found with
 `uv python find --system`, checked like the `uv` and named to `uv run --python` (the first elevated
 run downloads one, so it fails offline or with `UV_PYTHON_DOWNLOADS` `never` / `manual` and none
-installed); every uv call it makes reads no `uv.toml` (`--no-config`). On Windows an elevated process
+installed); uv's cache directory, every directory above it and every entry directly in it (uv's
+buckets, such as `wheels-v5`) must pass the same check, else exit 127 (`refusing uv's cache
+directory`); every uv call it makes reads no `uv.toml` (`--no-config`). On Windows an
+elevated process
 does not see a `net use` drive unless `EnableLinkedConnections` is set, and the runner does not
 switch to the share: from a directory on one the `-PwshPyElevate` child stops with exit 70 naming the drive's UNC path, and a runner on one (`.\tool.ps1` run there too) cannot
 start at all, with the child's own exit code rather than 70 and the parent naming its UNC path. Change to a local path, or to the UNC path if you mean it: from
