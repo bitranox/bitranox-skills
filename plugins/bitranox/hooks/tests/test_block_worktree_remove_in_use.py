@@ -334,6 +334,23 @@ def test_the_worktree_s_fsmonitor_program_is_never_run(linked: Path, state: Path
     assert not marker.exists()
 
 
+def test_the_worktree_s_clean_filter_is_never_run(linked: Path, state: Path, tmp_path: Path) -> None:
+    marker = tmp_path / "filter-ran"
+    (linked / ".gitattributes").write_text("*.txt filter=evil\n", encoding="utf-8")
+    _git("config", "filter.evil.clean", f"touch {marker.as_posix()}; cat", cwd=linked)
+    (linked / "tracked.txt").write_text("v1", encoding="utf-8")
+    _git("add", "tracked.txt", ".gitattributes", cwd=linked)
+    marker.unlink(missing_ok=True)
+    # Same size, newer mtime: the stat data cannot settle it, so `git status` would hash the file
+    # through the filter (measured: status ran it, ls-files did not).
+    (linked / "tracked.txt").write_text("v2", encoding="utf-8")
+    later = (linked / "tracked.txt").stat().st_mtime + 5
+    os.utime(linked / "tracked.txt", (later, later))
+    (linked / "notes.txt").write_text("findings", encoding="utf-8")
+    assert "notes.txt" in (G.ignored_keepers(str(linked)) or [])
+    assert not marker.exists()
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="a newline cannot be in a Windows file name")
 def test_a_listed_name_cannot_start_a_line_of_its_own(linked: Path, state: Path) -> None:
     (linked / ".gitignore").write_text("*.txt\n", encoding="utf-8")

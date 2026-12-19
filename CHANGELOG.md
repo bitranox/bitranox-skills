@@ -39,9 +39,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   no commit holds them. The refusal lists the files; the same removal then passes. `.venv*`,
   `*.egg-info`, `uv.lock`, `__pycache__`, `target`, `build`, `dist`, `node_modules`, the pytest,
   ruff, mypy, hypothesis and import-linter caches and `coverage.xml` count as cache. A process
-  still working inside the worktree is refused first, every time, as before. It runs `git status`
-  with `core.fsmonitor` off, so a worktree's own config cannot make it start a program, and escapes
-  non-printable characters in the file names it lists.
+  still working inside the worktree is refused first, every time, as before. It lists the files
+  with `git ls-files` and `core.fsmonitor` off, never `git status`, so a worktree's own config
+  (an fsmonitor program, a clean filter) cannot make it start a program, and escapes non-printable
+  characters in the file names it lists.
 - New PreToolUse guard `subagent-isolation-cross-repo-gate.py`: an Agent dispatch with
   `isolation: "worktree"` whose brief asks, on a line naming the path, for git work (commit, push,
   branch, rebase, merge, cherry-pick, `git add`, `git worktree add`) in a repository other than the

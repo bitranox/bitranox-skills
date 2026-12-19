@@ -41,7 +41,7 @@ Gitignored files that are not build or cache output (user decision 2026-12-17, "
 once (Recommended)"): `git worktree remove` deletes them without asking and no commit holds them, so
 a subagent's notes.txt or a review's findings log written there is gone for good. When no process
 holds the worktree, the first removal of it in a session is refused with the list of such files
-(from `git status --ignored`, a directory collapsed to one entry); the same removal then passes.
+(from `git ls-files --others --ignored --directory`, a directory collapsed to one entry); the same removal then passes.
 Measured before building: 1 of 28 live worktrees held any (a `.bitranox/` notes directory).
 
 - Cache is named in CACHE_NAMES, plus any `.venv*` directory and any `*.egg-info`; an entry counts
@@ -49,8 +49,10 @@ Measured before building: 1 of 28 live worktrees held any (a `.bitranox/` notes 
 - The refusal is recorded per session AND worktree path before it is shown; a session with no id,
   a state dir that cannot be written, or a git that cannot list the worktree lets the removal
   through, because a refusal that cannot be recorded would refuse the retry forever.
-- `git status` runs with `core.fsmonitor` off, since the worktree's own config could name a
-  program for it to run; each listed name has its non-printable characters escaped.
+- The listing uses `git ls-files`, never `git status`: the worktree's own config can name programs
+  (`core.fsmonitor`, a clean filter, submodule commands) that status would run, and ls-files reads
+  no file content; fsmonitor is switched off as well. Each listed name has its non-printable
+  characters escaped.
 - A holder (above) is refused every time and is checked first: it is the larger harm.
 
 NOT GUARDED, deliberately: an IDLE subagent that will be resumed into the worktree. Between its
@@ -252,9 +254,10 @@ def ignored_keepers(worktree: str) -> list[str] | None:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
         done = subprocess.run(
-            # The worktree's own config may name an fsmonitor program; status would run it.
+            # ls-files reads no file content, so the worktree's own config cannot make it run a
+            # clean filter or a submodule command, as `git status` would; fsmonitor is off too.
             ["git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", worktree,
-             "status", "--ignored", "--porcelain", "-z"],
+             "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"],
             capture_output=True, env=env, timeout=_GIT_TIMEOUT_S, check=False,
         )
     except (OSError, subprocess.SubprocessError):
@@ -262,7 +265,7 @@ def ignored_keepers(worktree: str) -> list[str] | None:
     if done.returncode != 0:
         return None
     entries = done.stdout.decode("utf-8", "replace").split("\0")
-    return [e[3:] for e in entries if e.startswith("!! ") and not is_cache(e[3:])]
+    return [e for e in entries if e and not is_cache(e)]
 
 
 def _first_refusal(session: object, worktree: str) -> bool:
