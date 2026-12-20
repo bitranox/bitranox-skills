@@ -29,6 +29,22 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.3.0]
+
+### Changed
+
+- `pushcheck` reads a private-name list without `--denylist-file`: the repo's untracked
+  `.security-denylist.local`, else `~/.config/bitranox/security-denylist.txt`, the first that
+  exists and never both. Its report now has a `denylist` line (and a `data.denylist` field under
+  `--json`) naming the list it read, or saying that none was read and private names went
+  unchecked, so a clean result with no list can no longer pass for a checked one.
+- The `repo-gate` secret scan checks denylisted terms only in the lines a change ADDS since its
+  fork point with origin/master (the staged lines on a commit, the pushed commits on a push, and
+  on a push also their commit messages), and names the file and line. A name already published
+  on origin no longer blocks every later commit, while a line that is rewritten still has to drop
+  it. Credentials, private keys and sensitive file names are still searched in the whole tracked
+  tree, and a repo with no origin/master is still scanned whole.
+
 ## [13.2.0]
 
 ### Added

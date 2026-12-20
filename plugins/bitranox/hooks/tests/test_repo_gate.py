@@ -936,6 +936,80 @@ def test_secrets_denylist_local_only(tmp_path):
     assert any("denylisted" in f and "acmeinternal-host" in f for f in RG.check_secrets(tmp_path))
 
 
+def _denylisted(root, **kw):
+    return [f for f in RG.check_secrets(root, **kw) if "denylisted" in f]
+
+
+def _published_with_term(tmp_path, monkeypatch):
+    """A repo whose origin/master already holds the term: published, so nothing can take it back."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))  # the real ~/.config list stays out
+    root = tmp_path / "repo"
+    root.mkdir()
+    git_repo_with_origin(root, {"old.md": "measured on acmeinternal-host last week\n"})
+    (root / ".security-denylist.local").write_text("acmeinternal-host\n", encoding="utf-8")
+    return root
+
+
+def test_a_term_already_on_origin_does_not_block_an_unrelated_change(tmp_path, monkeypatch):
+    root = _published_with_term(tmp_path, monkeypatch)
+    write(root / "new.md", "nothing private here\n")
+    subprocess.run(["git", "add", "new.md"], cwd=root, check=True)
+    assert _denylisted(root) == []
+
+
+def test_a_term_the_staged_change_adds_is_refused_with_its_place(tmp_path, monkeypatch):
+    root = _published_with_term(tmp_path, monkeypatch)
+    write(root / "new.md", "line one\ndeploy to ACMEINTERNAL-HOST tonight\n")
+    subprocess.run(["git", "add", "new.md"], cwd=root, check=True)
+    found = _denylisted(root)
+    assert found == ["  new.md:2: denylisted infra term 'acmeinternal-host'"]
+
+
+def test_a_term_only_in_the_worktree_is_not_judged_on_a_commit(tmp_path, monkeypatch):
+    root = _published_with_term(tmp_path, monkeypatch)
+    write(root / "new.md", "deploy to acmeinternal-host tonight\n")  # never staged
+    assert _denylisted(root) == []
+
+
+def test_a_rewritten_line_that_keeps_the_term_is_refused(tmp_path, monkeypatch):
+    root = _published_with_term(tmp_path, monkeypatch)
+    write(root / "old.md", "measured on acmeinternal-host last month\n")
+    subprocess.run(["git", "add", "old.md"], cwd=root, check=True)
+    assert _denylisted(root) == ["  old.md:1: denylisted infra term 'acmeinternal-host'"]
+
+
+def _commit(root, message):
+    subprocess.run(["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q",
+                    "--no-verify", "-m", message], cwd=root, check=True)
+
+
+def test_a_push_judges_the_committed_range_and_its_messages(tmp_path, monkeypatch):
+    root = _published_with_term(tmp_path, monkeypatch)
+    write(root / "new.md", "clean\n")
+    subprocess.run(["git", "add", "new.md"], cwd=root, check=True)
+    _commit(root, "fix the acmeinternal-host deploy")
+    write(root / "later.md", "via acmeinternal-host\n")
+    subprocess.run(["git", "add", "later.md"], cwd=root, check=True)
+    _commit(root, "later")
+    found = _denylisted(root, stage=RG.STAGE_HEAD)
+    assert "  later.md:1: denylisted infra term 'acmeinternal-host'" in found
+    assert any(f.startswith("  commit message ") and "acmeinternal-host" in f for f in found)
+    assert len(found) == 2
+
+
+def test_without_origin_the_whole_tree_is_judged(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    git_repo(tmp_path, {"a.md": "deploy to acmeinternal-host now\n"})
+    (tmp_path / ".security-denylist.local").write_text("acmeinternal-host\n", encoding="utf-8")
+    assert _denylisted(tmp_path) == ["  a.md: denylisted infra term 'acmeinternal-host'"]
+
+
+def test_credentials_already_on_origin_are_still_found(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    git_repo_with_origin(tmp_path, {"a.py": 'TOKEN = "ghp_' + "a" * 36 + '"\n'})
+    assert any("GitHub token" in f for f in RG.check_secrets(tmp_path))
+
+
 # --------------------------------------------------------------------------
 # skill review artifact + CSO description lint (skill-usage enforcement)
 # --------------------------------------------------------------------------

@@ -198,9 +198,12 @@ def _repo(tmp_path: Path, remote: str = "git@github.com:owner/repo.git") -> Path
     return repo
 
 
-def run_cli(args, cwd):
+def run_cli(args, cwd, home=None):
+    # A scratch home, so the machine's own denylist (read by default) never reaches a test.
+    home = Path(home) if home is not None else Path(cwd) / "home"
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
     return subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True,
-                          encoding="utf-8", check=False, cwd=str(cwd))
+                          encoding="utf-8", check=False, cwd=str(cwd), env=env)
 
 
 def test_cli_refuses_a_public_repo_whose_range_carries_a_home_path(tmp_path):
@@ -493,6 +496,61 @@ def test_a_denylist_without_a_bom_still_works(tmp_path):
                  "--denylist-file", str(deny)], tmp_path)
     assert r.returncode == 1, r.stdout + r.stderr
     assert "denylist" in r.stdout
+
+
+def _acme_repo(tmp_path: Path) -> Path:
+    repo = _repo(tmp_path)
+    _commit_file(repo, "deploy.md", "deploy to acme-db01 tonight\n", "deploy")
+    return repo
+
+
+def _home_list(tmp_path: Path, text: str) -> Path:
+    deny = tmp_path / "home" / ".config" / "bitranox" / "security-denylist.txt"
+    deny.parent.mkdir(parents=True)
+    deny.write_text(text, encoding="utf-8")
+    return deny
+
+
+def test_the_home_denylist_is_read_without_the_flag_and_named(tmp_path):
+    repo = _acme_repo(tmp_path)
+    deny = _home_list(tmp_path, "# private names\nacme-db01\n")
+    r = run_cli(["--repo", str(repo), "--range", "HEAD~1..HEAD", "--visibility", "public"], tmp_path)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert f"denylist    {deny} (1 term)" in r.stdout.splitlines()
+
+
+def test_the_repo_local_denylist_comes_before_the_home_one(tmp_path):
+    repo = _acme_repo(tmp_path)
+    _home_list(tmp_path, "other-name\n")
+    local = repo / ".security-denylist.local"
+    local.write_text("acme-db01\n", encoding="utf-8")
+    r = run_cli(["--repo", str(repo), "--range", "HEAD~1..HEAD", "--visibility", "public",
+                 "--json"], tmp_path)
+    assert r.returncode == 1, r.stdout + r.stderr
+    data = json.loads(r.stdout)["data"]
+    assert data["denylist"] == str(local)
+    assert [f["kind"] for f in data["findings"]] == ["denylist"]
+
+
+def test_an_explicit_denylist_file_beats_the_default(tmp_path):
+    repo = _acme_repo(tmp_path)
+    _home_list(tmp_path, "acme-db01\n")
+    other = tmp_path / "other.txt"
+    other.write_text("not-in-the-range\n", encoding="utf-8")
+    r = run_cli(["--repo", str(repo), "--range", "HEAD~1..HEAD", "--visibility", "public",
+                 "--denylist-file", str(other)], tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"denylist    {other} (1 term)" in r.stdout.splitlines()
+
+
+def test_with_no_denylist_anywhere_the_report_says_so(tmp_path):
+    repo = _acme_repo(tmp_path)
+    r = run_cli(["--repo", str(repo), "--range", "HEAD~1..HEAD", "--visibility", "public",
+                 "--json"], tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(r.stdout)["data"]["denylist"] is None
+    r = run_cli(["--repo", str(repo), "--range", "HEAD~1..HEAD", "--visibility", "public"], tmp_path)
+    assert any(line.startswith("denylist    none") for line in r.stdout.splitlines())
 
 
 def test_a_non_utf8_denylist_is_a_typed_refusal_not_a_traceback(tmp_path):

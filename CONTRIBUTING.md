@@ -141,8 +141,11 @@ of the gate (`hooks/repo-gate.py`) and runs on every commit and in CI:
   (`.env`, `id_rsa`, `*.pem`, `credentials.*`). These never belong in a shipped skill.
 - **Maintainer infra denylist (local, optional):** put your own private hostnames, domains, and
   IPs (one per line) in a gitignored `.security-denylist.local` at the repo root (or
-  `~/.config/bitranox/security-denylist.txt`). The gate then blocks any commit that reintroduces
-  them. The file is gitignored, so the terms are never published.
+  `~/.config/bitranox/security-denylist.txt`). The commit and push gate then refuses a change
+  that ADDS one, and on a push also a pushed commit message holding one; a name already on origin
+  does not block an unrelated commit, but its line is refused once rewritten. `pushcheck` reads
+  the same two files. Write plain terms: pushcheck also reads `term==>replacement`, the gate
+  takes it as a literal. The file is gitignored, so the terms are never published.
 - **Judgment review (you or an agent, before pushing):** the gate cannot tell a generic example
   IP/domain from a real one. Review the diff for leaked infrastructure, internal IPs/hostnames,
   and personal data. Use documentation-safe placeholders in examples: `example.com` /

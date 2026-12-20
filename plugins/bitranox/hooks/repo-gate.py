@@ -911,15 +911,85 @@ def _read_capped(path: StrPath, cap: int) -> bytes | None:
     return None if len(raw) > cap else raw
 
 
-def check_secrets(root: Path) -> list[str]:
+_HUNK_START_RX = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def _parse_added(diff: str) -> list[tuple[str, int, str]]:
+    """(path, line number, text) for every line a `git diff -U0` adds. PURE."""
+    added: list[tuple[str, int, str]] = []
+    path: str | None = None
+    lineno = 0
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else None
+        elif line.startswith("@@"):
+            m = _HUNK_START_RX.match(line)
+            lineno = int(m.group(1)) if m else 0
+        elif line.startswith("+") and path is not None:
+            added.append((path, lineno, line[1:]))
+            lineno += 1
+    return added
+
+
+def _added_since(root: Path, stage: Stage, base: str) -> list[tuple[str, int, str]] | None:
+    """The lines ``stage`` adds since ``base`` (the index on a commit, HEAD on a push), or None
+    when git cannot say. An unstaged edit is no part of a commit, so it is not read."""
+    flags = ("-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-renames", "--no-ext-diff")
+
+    def run(env: Env = None) -> list[tuple[str, int, str]] | None:
+        args = (*flags, "--cached", base) if _is_commit(stage) else (*flags, base, "HEAD")
+        rc, out, _ = _git(root, *args, env=env)
+        return None if rc else _parse_added(out)
+
+    if isinstance(stage, CommitSelection):
+        with _selection_index(root, stage) as env:
+            if env is not None:
+                return run(env)
+        stage = STAGE_INDEX
+    return run()
+
+
+def _denylist_findings(root: Path, deny: list[tuple[str, str]], stage: Stage) -> list[str] | None:
+    """Denylisted terms in what this change ADDS, or None when there is no origin to diff from.
+
+    Only added lines and, on a push, the messages of the pushed commits: a name already on origin
+    is published for good, and judging the whole tree would block every commit over a line no
+    change can take back (append-only skill ledgers hold some). A line that is rewritten still
+    counts, so a published name goes when its line is next touched."""
+    base = _merge_base(root)
+    if base is None:
+        return None
+    added = _added_since(root, stage, base)
+    if added is None:
+        return None
+    findings = [f"  {rel}:{n}: denylisted infra term '{orig}'"
+                for rel, n, text in added for orig, term in deny if term in text.lower()]
+    if not _is_commit(stage):
+        rc, out, _ = _git(root, "log", "--format=%h%x00%B%x01", f"{base}..HEAD")
+        for record in out.split("\x01") if rc == 0 else []:
+            sha, _, message = record.strip("\n").partition("\x00")
+            findings += [f"  commit message {sha}: denylisted infra term '{orig}'"
+                         for orig, term in deny if term in message.lower()]
+    return findings
+
+
+def check_secrets(root: Path, stage: Stage | None = None) -> list[str]:
     """Block credentials, private keys, sensitive files, and (locally) denylisted infra terms.
     Runs on every commit and PR, so the credential class of leak can never land. The judgment
-    class (generic vs real IPs/domains) is left to the documented human/agent security review."""
+    class (generic vs real IPs/domains) is left to the documented human/agent security review.
+
+    Credentials are looked for in the whole tracked tree; denylisted terms only in what ``stage``
+    adds since the fork point with origin/master (the whole tree when there is no origin)."""
     rc, paths = _git_paths(root, "ls-files")
     if rc != 0:
         return []
     deny = [(t, t.lower()) for t in _denylist_terms(root)]
-    findings: list[str] = []
+    added_findings = _denylist_findings(root, deny, STAGE_INDEX if stage is None else stage) if deny else []
+    if added_findings is not None:
+        whole_tree_deny: list[tuple[str, str]] = []
+    else:
+        whole_tree_deny, added_findings = deny, []
+    findings: list[str] = list(added_findings)
     for rel in paths:
         if _SENSITIVE_NAME_RX.search(rel):
             findings.append(f"  {rel}: sensitive filename")
@@ -934,7 +1004,7 @@ def check_secrets(root: Path) -> list[str]:
         if next(secret_patterns.real_private_key_blocks(text), None):
             findings.append(f"  {rel}: embedded private key")
         low = text.lower()
-        for orig, term in deny:
+        for orig, term in whole_tree_deny:
             if term in low:
                 findings.append(f"  {rel}: denylisted infra term '{orig}'")
     if findings:
@@ -4288,7 +4358,7 @@ def run_checks(root: Path, ci: bool, full_pytest: bool | None = None, run_pytest
     failures += check_cso(root, stage=mirror_at)
     failures += check_frontmatter(root, stage=mirror_at)
     failures += check_toolbox_rule_coverage(root)
-    failures += check_secrets(root)
+    failures += check_secrets(root, stage=mirror_at)
     # Runs in BOTH modes, unlike version-bump below. It compares nothing across refs, so CI can
     # answer it on a push - which is the case the maintainer-only placement cannot cover, and the
     # one that lets a version ship undocumented from a clone with no hooks enabled.

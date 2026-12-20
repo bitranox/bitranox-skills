@@ -43,7 +43,10 @@ real finding gets waved through.
 
 The pattern list is a FLOOR, never a proof. It cannot know your infrastructure's names, so pass
 them with --denylist-file; the file is yours and is never shipped, which is what lets this tool be
-public while the terms stay private. It is read as a redaction list, the format `redaction_scan`
+public while the terms stay private. Without the flag the repo's untracked
+`.security-denylist.local` is read, else `~/.config/bitranox/security-denylist.txt` (the files
+the bitranox commit gate reads), and the report names the list it used, or says none was. It is
+read as a redaction list, the format `redaction_scan`
 reads, through the same parser (`parse_rules`): one rule per line, blank lines and lines whose
 first non-blank character is `#` are comments, and a rule is `term` or `term==>replacement`, the
 term being the text before the first `==>`, stripped. A term matches case-insensitively by
@@ -633,6 +636,13 @@ def gh_visibility(host: str, owner: str, repo: str, gh: str = "gh") -> str | Non
     return str(value).lower() if value else None
 
 
+def _denylist_line(source: Path | None, terms: int) -> str:
+    if source is None:
+        return (f"denylist    none (pass --denylist-file, or create {HOME_DENYLIST}): "
+                "private names are not checked")
+    return f"denylist    {source} ({terms} term{'' if terms == 1 else 's'})"
+
+
 def _render(verdict: Verdict) -> str:
     head = ("SAFE TO PUSH" if verdict.ok else "REFUSED") + f": {verdict.reason}"
     lines = [head, f"visibility  {verdict.visibility or '(unresolved)'}",
@@ -648,7 +658,10 @@ def _render(verdict: Verdict) -> str:
     return "\n".join(lines)
 
 
-def _emit(as_json: bool, verdict: Verdict) -> None:
+def _emit(as_json: bool, verdict: Verdict, *, checked: bool = False, source: Path | None = None,
+          terms: int = 0) -> None:
+    """Print the verdict. `checked` says a range was scanned, so the denylist line is true; the
+    error path scanned nothing and names no list."""
     if as_json:
         # `ok` is the envelope's "ran without error"; the verdict travels as data.safe, so a leak
         # found (exit 1) is not mistaken for a run that failed.
@@ -656,13 +669,17 @@ def _emit(as_json: bool, verdict: Verdict) -> None:
              {"safe": verdict.ok, "visibility": verdict.visibility,
               "examined_lines": verdict.examined_lines,
               "examined_message_lines": verdict.examined_message_lines,
+              "denylist": None if source is None else str(source),
               "reason": verdict.reason,
               "unused_exclusions": verdict.unused_exclusions,
               "findings": [f.as_dict() for f in verdict.findings]},
              skipped=[f"{name}: binary content is not scanned" for name in verdict.unscanned_binary],
              error=verdict.reason if verdict.exit_code == EXIT_ERROR else None)
     else:
-        print(_render(verdict))
+        lines = _render(verdict).split("\n")
+        if checked:
+            lines.insert(3, _denylist_line(source, terms))
+        print("\n".join(lines))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -685,6 +702,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gh", default="gh", help="path to the gh CLI")
     p.add_argument("--json", action="store_true", dest="as_json", help="emit a JSON envelope")
     return p
+
+
+#: where the list is looked for when --denylist-file is not given, in order: the repo's own
+#: untracked file, then the user's. The bitranox commit and push gate reads the same two, so one
+#: list serves both.
+LOCAL_DENYLIST = ".security-denylist.local"
+HOME_DENYLIST = "~/.config/bitranox/security-denylist.txt"
+
+
+def default_denylist(repo: Path) -> Path | None:
+    """The first default denylist file that exists, or None."""
+    for candidate in (repo / LOCAL_DENYLIST, Path(HOME_DENYLIST).expanduser()):
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _denylist(path: str | None) -> list[str]:
@@ -739,7 +771,9 @@ def main(argv: list[str] | None = None) -> int:
         rev_range = args.rev_range or default_range(repo)
         diff = range_diff(repo, rev_range)
         messages = range_messages(repo, rev_range)
-        denylist = _denylist(args.denylist_file)
+        source = (Path(args.denylist_file).expanduser() if args.denylist_file
+                  else default_denylist(repo))
+        denylist = _denylist(None if source is None else str(source))
         findings = scan_diff(diff, denylist) + scan_messages(messages, denylist)
         findings, unused = exclude_findings(findings, list(args.exclude))
         binary = binary_files(diff)
@@ -754,7 +788,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.as_json:
             print(f"error: {exc}", file=sys.stderr)
         return 2
-    _emit(args.as_json, verdict)
+    _emit(args.as_json, verdict, checked=True, source=source, terms=len(denylist))
     return verdict.exit_code
 
 
