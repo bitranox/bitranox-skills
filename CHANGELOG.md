@@ -47,6 +47,11 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   cannot hide a line from it: textconv and external diffs are off, and a text file that a
   `binary` or `-diff` attribute shows as binary is read whole from the stage.
 
+### Fixed
+
+- `pushcheck` no longer reports a dotfile name such as `.security-denylist.local` as an internal
+  host: a host name never starts with a dot. A `*.` wildcard still counts as naming the domain.
+
 ## [13.2.0]
 
 ### Added

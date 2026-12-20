@@ -206,6 +206,10 @@ def _hostname_hits(line: str) -> list[str]:
             continue
         if line[m.end():m.end() + 1] == "(":          # a method call, not a host
             continue
+        # A host never starts with a dot: a match right after one is a dotfile name
+        # (`.security-denylist.local`). A `*.` wildcard still names the domain, so it counts.
+        if line[m.start() - 1:m.start()] == "." and line[m.start() - 2:m.start() - 1] != "*":
+            continue
         labels = low.split(".")
         if labels[-1] in _INTERNAL_TLDS and _looks_like_a_host(labels):
             out.append(host)

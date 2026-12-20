@@ -113,6 +113,29 @@ def test_a_host_shaped_internal_name_is_still_found():
         == ["box.eu-west.corp"]
 
 
+@pytest.mark.parametrize("text", [
+    "put it in `.security-denylist.local` at the repo root",
+    "cp .env.local /opt/app/",
+    "ls ~/.cache-dir.lan",
+    'path = ".build-01.internal"',
+])
+def test_a_dotfile_name_is_not_mistaken_for_an_internal_hostname(text):
+    """A host name never starts with a dot, so a match right after a dot that no label
+    precedes is a dotfile name. This tool's own docs name `.security-denylist.local`."""
+    assert PC.scan_text(text, "f.md") == []
+
+
+@pytest.mark.parametrize(("text", "host"), [
+    ("cert for *.build-01.internal", "build-01.internal"),
+    ("see .x vm-build-07.internal", "vm-build-07.internal"),
+    ("node.vm-build-07.internal", "node.vm-build-07.internal"),
+])
+def test_a_host_after_a_dot_is_still_found_where_it_is_not_a_dotfile(text, host):
+    """The control: a wildcard names the internal domain, and a dot elsewhere in the line or
+    inside a longer host changes nothing."""
+    assert [h.text_excerpt for h in PC.scan_text(text, "f")] == [host]
+
+
 def test_a_configured_secret_term_is_found_case_insensitively():
     """The denylist carries the operator's own hostnames and usernames. It is supplied at call
     time and never shipped, so this tool can be public while the terms stay private."""
