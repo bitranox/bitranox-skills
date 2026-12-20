@@ -486,7 +486,12 @@ a uv below the packed minimum then ends the run with exit code 127.
 The first `--` ends these switches on both runners: put it in front of words you forward but did
 not write (a user's command, a value from a file), so a forwarded `-PwshPyUv` or `-PwshPyClean`
 reaches the script instead of steering the run; a literal `--` for the script is written `-- --`,
-and the elevated relaunch keeps the same split. From PowerShell quote every `--`
+and the elevated relaunch keeps the same split. The script finds its runner's own path in the
+environment variable `PWSHPY_PACK_RUNNER` (absolute, as the runner was started; the elevated
+relaunch sets it to the same file), not in `sys.argv[0]`, which is its copy in the cache: read it
+(`os.environ.get("PWSHPY_PACK_RUNNER")`) to start the runner again, for example elevated. The
+variable is absent when the runner cannot name its file, for example a script piped in or read
+from stdin. From PowerShell quote every `--`
 (`& .\tool.ps1 '--' @words`, `.\tool.ps1 '--' '--'` for a literal one), with or without `&`:
 PowerShell drops the first bare `--` of a script call. A `--` inside `@words` passes unchanged. Run
 elevated

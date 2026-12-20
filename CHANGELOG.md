@@ -29,6 +29,13 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.3.1]
+
+### Changed
+
+- coding-python-pwshpy: a packed script finds its runner's own path in `PWSHPY_PACK_RUNNER` (pwshpy
+  1.22.0), not in `sys.argv[0]`, which is its copy in the cache.
+
 ## [13.3.0]
 
 ### Changed
