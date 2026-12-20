@@ -29,6 +29,23 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.3.2]
+
+### Fixed
+
+- `reformat-md-tables`: after a Bash, PowerShell or Monitor call the hook no longer walks the
+  whole working directory. Inside a git checkout it asks `git ls-files` for the markdown files,
+  so everything a `.gitignore`, `.git/info/exclude` or the global excludes file ignores is never
+  looked at. Cache, dependency and temp trees (`__pycache__`, `.tox`, `node_modules`,
+  `site-packages`, `*.egg-info`, `.cache`, `tmp` and similar) are skipped even when nothing
+  ignores them. Outside a checkout the walk also skips any directory holding a `CACHEDIR.TAG`
+  (Cargo's `target/`) and stops after 1 second. With the working directory at a home directory
+  full of build trees, one call used to run for minutes; it now takes about one second at most.
+  The listing runs with `core.fsmonitor` off, so a program a checkout's own config names there
+  is never started by the hook.
+- `reformat-md-tables`: the `bitranox.reformatMdTables=false` opt-out is read before the scan
+  instead of after it, so an opted-out checkout, or a global `false`, costs no scan at all.
+
 ## [13.3.1]
 
 ### Changed

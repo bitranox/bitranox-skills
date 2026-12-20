@@ -37,6 +37,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 from hook_event import PostToolUseEvent, parse_post_tool_use
@@ -47,26 +48,61 @@ _MD_SUFFIXES = (".md", ".markdown", ".mdown", ".mkd")
 
 # Bash writes markdown without declaring a path, so the fallback looks at what
 # changed. Bounded so a big tree cannot make the hook slow: only files touched
-# inside the window, only this many of them, and never inside a vendored tree.
+# inside the window, only this many of them, never inside a vendored, cache or
+# temp tree, and, outside a git checkout, only for this long.
 _BASH_WINDOW_SECONDS = 120
 _BASH_FILE_CAP = 40
-_SKIP_DIRS = frozenset({".git", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
+# The walk outside a git checkout runs after EVERY shell command. With the cwd at a home directory
+# holding dozens of build trees it read gigabytes of directory metadata for minutes per call, so it
+# stops when this runs out and keeps what it found: a missed file costs one unaligned table, a hung
+# hook costs every later command.
+_BASH_SCAN_BUDGET_SECONDS = 1.0
+# How long `git ls-files` may take. On a timeout nothing is reformatted: a checkout git cannot list
+# in time is one a Python walk would cover more slowly still.
+_GIT_LIST_TIMEOUT_SECONDS = 5
+# Directories never scanned, gitignored or not: version control, tool caches, dependency trees and
+# temp dirs hold no markdown anybody authored in this session.
+_SKIP_DIRS = frozenset({
+    ".git", ".hg", ".svn",
+    "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".pytype", ".pyre", ".hypothesis",
+    ".tox", ".nox", ".eggs", "__pypackages__", "site-packages", "dist-packages",
+    "node_modules", "bower_components", ".next", ".nuxt", ".svelte-kit", ".parcel-cache", ".turbo",
+    ".cache", "tmp", "temp", ".tmp", ".gradle", ".terraform",
+})
+_SKIP_SUFFIXES = (".egg-info",)
 # A virtualenv is matched by its name PREFIX (.venv-3.12, .venv-win, .venv-bmk) and by the
-# pyvenv.cfg every venv holds, never by the exact name ".venv": the walk runs after every shell
-# command, and each venv it enters costs its whole site-packages on every call.
+# pyvenv.cfg every venv holds, never by the exact name ".venv": each venv the scan enters costs its
+# whole site-packages on every call.
 _VENV_PREFIX = ".venv"
+# The Cache Directory Tagging spec file: Cargo's target/, ~/.cache and many build tools write one,
+# so it marks a generated tree whatever the directory is called. build/, dist/ and target/ are not
+# skipped by NAME because a project can keep authored docs under any of them.
+_CACHEDIR_TAG = "CACHEDIR.TAG"
+# The same skip set as ignore patterns for git, so its untracked traversal never enters them either.
+_GIT_EXCLUDES = (
+    *(f"--exclude={name}/" for name in sorted(_SKIP_DIRS)),
+    f"--exclude={_VENV_PREFIX}*/",
+    *(f"--exclude=*{suffix}/" for suffix in _SKIP_SUFFIXES),
+)
+_GIT_MD_PATHSPECS = tuple(f":(icase)*{suffix}" for suffix in _MD_SUFFIXES)
+
+
+def _skipped_name(name: str) -> bool:
+    """True when a directory called `name` is never scanned, whatever holds it."""
+    return name in _SKIP_DIRS or name.startswith(_VENV_PREFIX) or name.endswith(_SKIP_SUFFIXES)
 
 
 def _prune(here: Path, name: str) -> bool:
-    """True when the walk must not descend into `here / name`: a vendored or tool-cache tree, a
-    virtualenv, a nested repository (see `_markdown_paths_from_a_command`), or a junction."""
-    if name in _SKIP_DIRS or name.startswith(_VENV_PREFIX):
+    """True when the walk must not descend into `here / name`: a vendored, cache or temp tree, a
+    virtualenv, a tagged cache directory, a nested repository (see
+    `_markdown_paths_from_a_command`), or a junction."""
+    if _skipped_name(name):
         return True
     sub = here / name
     # A junction is a directory to os.walk on Windows: never enter one (one pointing at an
     # ancestor repeats the tree).
     return (os.path.isjunction(sub) or (sub / ".git").exists()
-            or (sub / "pyvenv.cfg").is_file())
+            or (sub / "pyvenv.cfg").is_file() or (sub / _CACHEDIR_TAG).is_file())
 
 # git subcommands that rewrite tracked files wholesale. Every markdown they touch
 # gets a fresh mtime and so looks just-written to the scan below, but none of it
@@ -179,7 +215,7 @@ def _reformat_file_fn():
 
 
 def _markdown_paths_from_a_command(event: PostToolUseEvent) -> list[str]:
-    """Return markdown files a shell command just wrote, newest-first.
+    """Return markdown files a shell command just wrote.
 
     Write and Edit announce their target in ``file_path``; a command does not. A
     heredoc, a ``python3 -`` script or a ``sed -i`` writes markdown with no
@@ -191,15 +227,20 @@ def _markdown_paths_from_a_command(event: PostToolUseEvent) -> list[str]:
     falls inside the window this command ran in. Reformatting is idempotent, so
     catching a neighbouring file costs nothing.
 
-    A NESTED REPOSITORY is the exception, and it is not a cosmetic one. mtime says
+    Which files are candidates: inside a git checkout, the ones git lists (tracked,
+    plus untracked that no .gitignore, info/exclude or global excludes file
+    ignores), read from the index in milliseconds instead of a directory walk.
+    Outside a checkout, a walk bounded by `_BASH_SCAN_BUDGET_SECONDS`. Both skip
+    the cache, dependency and temp trees in `_SKIP_DIRS` even where nothing ignores
+    them, and the walk also skips a directory holding a CACHEDIR.TAG.
+
+    A NESTED REPOSITORY is never scanned, and it is not a cosmetic rule. mtime says
     a file was written, never by whom: a `git checkout`, `merge` or `clone` inside
     a checkout vendored under the working directory restamps every file it touches,
-    and the fallback then reads someone else's source as ours and restyles it.
-    Measured 2026-08-07: seven docs in a vendored microsoft/openvmm mirror carried
-    alignment-only churn nobody made, unnoticed until `git merge --ff-only` refused
-    to run. Committing that churn would be permanent divergence from upstream for a
-    style they never adopted, so any directory below the working directory that
-    holds its own `.git` is pruned. The working directory's own repo stays in scope.
+    and the scan would then read someone else's source as ours and restyle it,
+    which is permanent divergence from upstream for a style it never adopted. git
+    does not list a nested repository's files, and the walk prunes any directory
+    holding its own `.git`. The working directory's own repo stays in scope.
     """
     raw_cwd = event.get("cwd") or "."
     if _rewrites_the_tree((event.get("tool_input") or {}).get("command") or "", event.get("tool_name")):
@@ -208,37 +249,88 @@ def _markdown_paths_from_a_command(event: PostToolUseEvent) -> list[str]:
     cwd = Path(raw_cwd)
     if not cwd.is_dir():
         return []
+    # Asked before any scan: an opted-out checkout, or a global `false`, must cost no scan at all.
+    if opted_out(cwd):
+        return []
     cutoff = time.time() - _BASH_WINDOW_SECONDS
     # Files git itself restamped (tracked by cwd, above) are excluded even when their mtime is
     # inside the window: a file genuinely written by THIS command always has a newer mtime than
     # an earlier git write, so this never drops a real target.
     git_rewrite = _last_git_rewrite(raw_cwd)
+    listed = _git_listed_markdown(cwd)
+    candidates = listed if listed is not None else _walked_markdown(cwd)
     found: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(cwd):
+    for path in candidates:
         if len(found) >= _BASH_FILE_CAP:
             break
+        if _just_written(path, cutoff=cutoff, git_rewrite=git_rewrite):
+            found.append(str(path))
+    return found
+
+
+def _just_written(path: Path, *, cutoff: float, git_rewrite: float | None) -> bool:
+    """True when `path` was written inside the window and after the last recorded git rewrite."""
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return False
+    if mtime < cutoff:
+        return False
+    return git_rewrite is None or mtime > git_rewrite
+
+
+def _git_listed_markdown(cwd: Path) -> list[Path] | None:
+    """Markdown under `cwd` that git lists: tracked, plus untracked and not ignored.
+
+    None when `cwd` is not inside a git checkout (git exits 128, or there is no git), which sends
+    the caller to the bounded walk. Any other failure, a timeout included, is [] rather than None:
+    a checkout git cannot list is not one to walk by hand after every command.
+
+    `--cached` is there for a file written and staged by the same command, which `--others` no
+    longer lists. A tracked file inside a skipped directory is dropped here, because `--exclude`
+    only shapes the untracked listing.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
+    # core.fsmonitor may name a program in the checkout's own config, and listing untracked files
+    # would run it after every shell command in whatever checkout the session sits in.
+    command = ["git", "-c", "core.fsmonitor=false", "-C", str(cwd), "ls-files", "-z", "--cached",
+               "--others", "--exclude-standard", *_GIT_EXCLUDES, "--", *_GIT_MD_PATHSPECS]
+    try:
+        done = subprocess.run(command, capture_output=True, timeout=_GIT_LIST_TIMEOUT_SECONDS,
+                              env=env, check=False)
+    except FileNotFoundError:
+        return None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return []
+    if done.returncode == 128:
+        return None
+    if done.returncode != 0:
+        return []
+    listed: list[Path] = []
+    for raw in done.stdout.split(b"\0"):
+        if not raw:
+            continue
+        relative = Path(os.fsdecode(raw))
+        if any(_skipped_name(part) for part in relative.parts[:-1]):
+            continue
+        listed.append(cwd / relative)
+    return listed
+
+
+def _walked_markdown(cwd: Path, *, budget: float = _BASH_SCAN_BUDGET_SECONDS) -> Iterator[Path]:
+    """Markdown files under `cwd`, by a walk that stops after `budget` seconds.
+
+    A generator, so the caller's file cap also stops the walk from descending further.
+    """
+    deadline = time.monotonic() + budget
+    for dirpath, dirnames, filenames in os.walk(cwd):
+        if time.monotonic() >= deadline:
+            return
         here = Path(dirpath)
         dirnames[:] = [d for d in dirnames if not _prune(here, d)]
         for name in filenames:
-            if len(found) >= _BASH_FILE_CAP:
-                break
-            if not name.lower().endswith(_MD_SUFFIXES):
-                continue
-            path = here / name
-            try:
-                mtime = path.stat().st_mtime
-            except OSError:
-                continue
-            if mtime < cutoff:
-                continue
-            if git_rewrite is not None and mtime <= git_rewrite:
-                continue
-            found.append(str(path))
-    # Asked only when there is something to restyle: this runs after EVERY shell command, and a
-    # git process per call is a cost the common case (nothing written) should not pay.
-    if found and opted_out(cwd):
-        return []
-    return found
+            if name.lower().endswith(_MD_SUFFIXES):
+                yield here / name
 
 
 def main():

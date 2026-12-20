@@ -496,3 +496,159 @@ def test_the_knob_reads_every_spelling_git_calls_a_boolean(tmp_path, value, opte
 def test_a_directory_outside_any_checkout_is_not_opted_out(tmp_path):
     """No repo, no knob: the formatter keeps working on loose files."""
     assert H.opted_out(tmp_path) is False
+
+
+# --- which trees the Bash scan enters --------------------------------------------------------------
+#
+# The scan runs after EVERY shell command. Walking a cwd that held dozens of build trees read
+# gigabytes of directory metadata for minutes per call, so inside a checkout git lists the
+# candidates (honouring every ignore file) and outside one the walk skips cache, dependency and
+# temp trees and stops at a time budget.
+
+_SKIPPED_TREES = [".tox", "tmp", "node_modules", "pkg.egg-info", ".cache", "site-packages"]
+
+
+def _fresh(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("x\n", encoding="utf-8")
+    return path
+
+
+def test_a_gitignored_directory_is_not_scanned(tmp_path):
+    _git("init", "-q", str(tmp_path))
+    (tmp_path / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+    _fresh(tmp_path / "ignored" / "x.md")
+    ours = _fresh(tmp_path / "ours.md")
+
+    assert _scan(tmp_path) == [str(ours)]
+
+
+@pytest.mark.parametrize("in_a_checkout", [True, False])
+@pytest.mark.parametrize("tree", _SKIPPED_TREES)
+def test_a_cache_or_temp_tree_is_skipped_even_when_nothing_ignores_it(tmp_path, tree, in_a_checkout):
+    if in_a_checkout:
+        _git("init", "-q", str(tmp_path))
+    _fresh(tmp_path / "sub" / tree / "deep" / "README.md")
+    ours = _fresh(tmp_path / "sub" / "ours.md")
+
+    assert _scan(tmp_path) == [str(ours)]
+
+
+def test_a_tracked_doc_inside_a_skipped_tree_is_not_listed(tmp_path):
+    """`--exclude` shapes only git's untracked listing; a TRACKED file under a skipped dir is
+    dropped by the scan itself."""
+    _git("init", "-q", str(tmp_path))
+    vendored = _fresh(tmp_path / "node_modules" / "pkg" / "README.md")
+    _git("-C", str(tmp_path), "add", "-f", str(vendored))
+    ours = _fresh(tmp_path / "ours.md")
+
+    assert _scan(tmp_path) == [str(ours)]
+
+
+def test_a_directory_tagged_as_a_cache_is_not_walked(tmp_path):
+    """CACHEDIR.TAG marks Cargo's target/ and most build caches, whatever the directory is called."""
+    _fresh(tmp_path / "wt-x-target" / "CACHEDIR.TAG")
+    _fresh(tmp_path / "wt-x-target" / "debug" / "build" / "notes.md")
+    ours = _fresh(tmp_path / "ours.md")
+
+    assert _scan(tmp_path) == [str(ours)]
+
+
+def test_a_tracked_doc_and_a_staged_new_doc_are_both_found(tmp_path):
+    """--cached is what finds a doc written AND staged by the same command: --others no longer
+    lists it."""
+    _git("init", "-q", str(tmp_path))
+    tracked = _fresh(tmp_path / "docs" / "tracked.md")
+    staged = _fresh(tmp_path / "docs" / "staged.md")
+    _git("-C", str(tmp_path), "add", str(tracked), str(staged))
+
+    assert sorted(_scan(tmp_path)) == sorted([str(staged), str(tracked)])
+
+
+def test_an_untracked_nested_repository_under_a_checkout_is_not_listed(tmp_path):
+    _git("init", "-q", str(tmp_path))
+    vendored = tmp_path / "vendor" / "upstream"
+    _git("init", "-q", str(vendored))
+    _fresh(vendored / "doc.md")
+    ours = _fresh(tmp_path / "ours.md")
+
+    assert _scan(tmp_path) == [str(ours)]
+
+
+def test_the_scan_of_a_subdirectory_of_a_checkout_stays_in_that_subdirectory(tmp_path):
+    _git("init", "-q", str(tmp_path))
+    _fresh(tmp_path / "other.md")
+    ours = _fresh(tmp_path / "sub" / "ours.md")
+
+    assert _scan(tmp_path / "sub") == [str(ours)]
+
+
+def test_a_global_opt_out_switches_the_scan_off_outside_any_checkout(tmp_path, monkeypatch):
+    config = tmp_path / "gitconfig"
+    config.write_text("[bitranox]\n\treformatMdTables = false\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    work = tmp_path / "loose"
+    _fresh(work / "doc.md")
+
+    assert _scan(work) == []
+
+
+def test_the_walk_stops_when_its_budget_runs_out(tmp_path):
+    import time
+
+    _fresh(tmp_path / "a" / "doc.md")
+
+    started = time.monotonic()
+    assert list(H._walked_markdown(tmp_path, budget=0)) == []
+    assert time.monotonic() - started < 0.5
+    assert list(H._walked_markdown(tmp_path, budget=5)) == [tmp_path / "a" / "doc.md"]
+
+
+def _fake_git(tmp_path, monkeypatch, body):
+    """Put a `git` that runs `body` first on PATH (POSIX only: a shebang script)."""
+    import os
+
+    if os.name == "nt":
+        pytest.skip("a shebang stand-in for git needs a POSIX shell")
+    bindir = tmp_path / "fakebin"
+    bindir.mkdir()
+    fake = bindir / "git"
+    fake.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir))
+
+
+def test_a_git_failure_inside_a_checkout_restyles_nothing_and_does_not_walk(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    _fresh(work / "doc.md")
+    _fake_git(tmp_path, monkeypatch, "exit 1")
+
+    assert _scan(work) == []
+
+
+def test_without_git_the_walk_still_finds_the_doc(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    doc = _fresh(work / "doc.md")
+    monkeypatch.setenv("PATH", str(tmp_path / "no-such-bin"))
+
+    assert _scan(work) == [str(doc)]
+
+
+def test_a_checkout_s_fsmonitor_program_is_never_run_by_the_scan(tmp_path):
+    """core.fsmonitor in a checkout's own config names a program; the scan lists files after every
+    shell command, so it must not start whatever that config names."""
+    import os
+
+    if os.name == "nt":
+        pytest.skip("a shebang stand-in for the fsmonitor program needs a POSIX shell")
+    repo = tmp_path / "repo"
+    _git("init", "-q", str(repo))
+    marker = tmp_path / "fsmonitor-ran"
+    program = tmp_path / "fsmonitor.sh"
+    program.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
+    program.chmod(0o755)
+    _git("-C", str(repo), "config", "core.fsmonitor", str(program))
+    ours = _fresh(repo / "ours.md")
+
+    assert _scan(repo) == [str(ours)]
+    assert not marker.exists()
