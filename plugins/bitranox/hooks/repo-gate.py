@@ -914,32 +914,89 @@ def _read_capped(path: StrPath, cap: int) -> bytes | None:
 _HUNK_START_RX = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
-def _parse_added(diff: str) -> list[tuple[str, int, str]]:
-    """(path, line number, text) for every line a `git diff -U0` adds. PURE."""
-    added: list[tuple[str, int, str]] = []
-    path: str | None = None
-    lineno = 0
-    for line in diff.splitlines():
-        if line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
-        elif line.startswith("@@"):
-            m = _HUNK_START_RX.match(line)
-            lineno = int(m.group(1)) if m else 0
-        elif line.startswith("+") and path is not None:
-            added.append((path, lineno, line[1:]))
+@dataclass(frozen=True)
+class _DiffSection:
+    """One file's part of a `git diff -U0`: its added lines, and whether git printed it as
+    binary (no hunks, a `Binary files ... differ` line)."""
+
+    added: tuple[tuple[int, str], ...]
+    binary: bool
+
+
+def _parse_sections(diff: str) -> list[_DiffSection]:
+    """Split a `git diff -U0` into its file sections, in order. PURE.
+
+    The path is NOT read from the `+++` header: an added line that itself begins `++ ` shows as
+    `+++ ...`, and git quotes a path holding a quote or a control character, so a header-keyed
+    parser moves lines to another file or drops them. A header line counts only between a `diff `
+    line and the first `@@` of its section; inside a hunk a line starting `diff ` or `@@` cannot
+    be content (content starts with `+`, `-`, a space or a backslash), so those two are the only
+    way out of one. The caller pairs sections with paths from `--name-only -z`, which lists them
+    in the same order."""
+    sections: list[_DiffSection] = []
+    added: list[tuple[int, str]] = []
+    binary, in_header, lineno, started = False, True, 0, False
+    for line in diff.split("\n"):
+        if line.startswith("diff "):
+            if started:
+                sections.append(_DiffSection(tuple(added), binary))
+            added, binary, in_header, lineno, started = [], False, True, 0, True
+            continue
+        hunk = _HUNK_START_RX.match(line)
+        if hunk:
+            in_header, lineno = False, int(hunk.group(1))
+        elif in_header:
+            binary = binary or line.startswith("Binary files ")
+        elif line.startswith("+"):
+            added.append((lineno, line[1:]))
             lineno += 1
-    return added
+    if started:
+        sections.append(_DiffSection(tuple(added), binary))
+    return sections
+
+
+def _text_blob_lines(root: Path, spec: str, env: Env) -> list[tuple[int, str]]:
+    """Every line of the blob ``spec`` (`:path` or `HEAD:path`), or [] when it is missing, binary
+    (a NUL in its first 4096 bytes, as the whole-tree scan judges) or over the scan cap."""
+    try:
+        out = subprocess.run(["git", "cat-file", "blob", spec], cwd=str(root), capture_output=True,
+                             env=env, check=False)
+    except OSError:
+        return []
+    raw = out.stdout
+    if out.returncode or len(raw) > _SECRET_SCAN_CAP or b"\x00" in raw[:4096]:
+        return []
+    return list(enumerate(raw.decode("utf-8", "replace").split("\n"), start=1))
 
 
 def _added_since(root: Path, stage: Stage, base: str) -> list[tuple[str, int, str]] | None:
     """The lines ``stage`` adds since ``base`` (the index on a commit, HEAD on a push), or None
-    when git cannot say. An unstaged edit is no part of a commit, so it is not read."""
-    flags = ("-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-renames", "--no-ext-diff")
+    when git cannot say. An unstaged edit is no part of a commit, so it is not read.
+
+    `--no-textconv` and `--no-ext-diff` keep a repo's diff drivers from rewriting what is shown.
+    A file a `binary` or `-diff` attribute prints as binary is read whole from the stage when its
+    content is text, so an attribute cannot hide a line. None (which makes the caller scan the
+    whole tree) when the sections and the path list disagree."""
+    opts = ("--no-color", "--no-renames", "--no-ext-diff", "--no-textconv")
+    which = ("--cached", base) if _is_commit(stage) else (base, "HEAD")
+    # `:0:` names stage 0 explicitly: a bare `:` before a path like `1:x` reads it as stage 1.
+    prefix = ":0:" if _is_commit(stage) else "HEAD:"
 
     def run(env: Env = None) -> list[tuple[str, int, str]] | None:
-        args = (*flags, "--cached", base) if _is_commit(stage) else (*flags, base, "HEAD")
-        rc, out, _ = _git(root, *args, env=env)
-        return None if rc else _parse_added(out)
+        rc, out, _ = _git(root, "diff", *opts, "-U0", *which, env=env)
+        rc_n, paths = _git_paths(root, "diff", *opts, "--name-only", *which, env=env)
+        if rc or rc_n:
+            return None
+        sections = _parse_sections(out)
+        if len(sections) != len(paths):
+            return None
+        added: list[tuple[str, int, str]] = []
+        for rel, section in zip(paths, sections, strict=True):
+            lines = section.added
+            if section.binary and not lines:
+                lines = tuple(_text_blob_lines(root, prefix + rel, env))
+            added += [(rel, n, text) for n, text in lines]
+        return added
 
     if isinstance(stage, CommitSelection):
         with _selection_index(root, stage) as env:

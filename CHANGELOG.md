@@ -43,7 +43,9 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   on a push also their commit messages), and names the file and line. A name already published
   on origin no longer blocks every later commit, while a line that is rewritten still has to drop
   it. Credentials, private keys and sensitive file names are still searched in the whole tracked
-  tree, and a repo with no origin/master is still scanned whole.
+  tree, and a repo with no origin/master is still scanned whole. A repo's own diff drivers
+  cannot hide a line from it: textconv and external diffs are off, and a text file that a
+  `binary` or `-diff` attribute shows as binary is read whole from the stage.
 
 ## [13.2.0]
 

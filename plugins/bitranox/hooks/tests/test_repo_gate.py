@@ -997,6 +997,47 @@ def test_a_push_judges_the_committed_range_and_its_messages(tmp_path, monkeypatc
     assert len(found) == 2
 
 
+def _stage_text(root, rel, text):
+    write(root / rel, text)
+    subprocess.run(["git", "add", "--", rel], cwd=root, check=True)
+
+
+def test_an_added_line_that_looks_like_a_file_header_is_still_judged(tmp_path, monkeypatch):
+    # The line "++ b/other.md" shows in the diff as "+++ b/other.md"; read as a header it would
+    # move every later line to another file or drop it.
+    root = _published_with_term(tmp_path, monkeypatch)
+    _stage_text(root, "new.md", "++ b/other.md\nvia acmeinternal-host\n")
+    assert _denylisted(root) == ["  new.md:2: denylisted infra term 'acmeinternal-host'"]
+
+
+def test_a_path_git_quotes_is_still_judged(tmp_path, monkeypatch):
+    root = _published_with_term(tmp_path, monkeypatch)
+    _stage_text(root, 'say "hi".md', "via acmeinternal-host\n")
+    assert _denylisted(root) == ["  say \"hi\".md:1: denylisted infra term 'acmeinternal-host'"]
+
+
+def test_a_text_file_marked_binary_is_still_judged(tmp_path, monkeypatch):
+    root = _published_with_term(tmp_path, monkeypatch)
+    _stage_text(root, ".gitattributes", "*.txt -diff\n")
+    _stage_text(root, "notes.txt", "one\nvia acmeinternal-host\n")
+    assert _denylisted(root) == ["  notes.txt:2: denylisted infra term 'acmeinternal-host'"]
+
+
+def test_a_textconv_driver_cannot_hide_an_added_line(tmp_path, monkeypatch):
+    root = _published_with_term(tmp_path, monkeypatch)
+    subprocess.run(["git", "config", "diff.blank.textconv", "true"], cwd=root, check=True)
+    _stage_text(root, ".gitattributes", "*.txt diff=blank\n")
+    _stage_text(root, "notes.txt", "via acmeinternal-host\n")
+    assert _denylisted(root) == ["  notes.txt:1: denylisted infra term 'acmeinternal-host'"]
+
+
+def test_a_real_binary_file_is_not_read_as_text(tmp_path, monkeypatch):
+    root = _published_with_term(tmp_path, monkeypatch)
+    (root / "blob.bin").write_bytes(b"\x00\x01acmeinternal-host\x00")
+    subprocess.run(["git", "add", "blob.bin"], cwd=root, check=True)
+    assert _denylisted(root) == []
+
+
 def test_without_origin_the_whole_tree_is_judged(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     git_repo(tmp_path, {"a.md": "deploy to acmeinternal-host now\n"})
