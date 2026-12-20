@@ -197,6 +197,15 @@ def _looks_like_a_host(labels: list[str]) -> bool:
     return any(c.isdigit() or c == "-" for c in first)
 
 
+_SEGMENT_OPENERS = frozenset(" \t\"'`/\\~([=")
+
+
+def _starts_a_segment(line: str, i: int) -> bool:
+    """Whether position ``i`` begins a path or word segment: line start, or after one of
+    _SEGMENT_OPENERS."""
+    return i == 0 or line[i - 1] in _SEGMENT_OPENERS
+
+
 def _hostname_hits(line: str) -> list[str]:
     out = []
     for m in _HOST_RX.finditer(line):
@@ -206,9 +215,11 @@ def _hostname_hits(line: str) -> list[str]:
             continue
         if line[m.end():m.end() + 1] == "(":          # a method call, not a host
             continue
-        # A host never starts with a dot: a match right after one is a dotfile name
-        # (`.security-denylist.local`). A `*.` wildcard still names the domain, so it counts.
-        if line[m.start() - 1:m.start()] == "." and line[m.start() - 2:m.start() - 1] != "*":
+        # A host never starts with a dot: a match right after a dot that begins a path
+        # segment is a dotfile name (`.security-denylist.local`). Any other character before
+        # the dot (`*` of a wildcard, `_`, a second dot, a non-ASCII letter) means the host
+        # stands on its own, so it still counts.
+        if line[m.start() - 1:m.start()] == "." and _starts_a_segment(line, m.start() - 1):
             continue
         labels = low.split(".")
         if labels[-1] in _INTERNAL_TLDS and _looks_like_a_host(labels):

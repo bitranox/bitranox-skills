@@ -129,6 +129,9 @@ def test_a_dotfile_name_is_not_mistaken_for_an_internal_hostname(text):
     ("cert for *.build-01.internal", "build-01.internal"),
     ("see .x vm-build-07.internal", "vm-build-07.internal"),
     ("node.vm-build-07.internal", "node.vm-build-07.internal"),
+    ("srv_.vm-build-07.internal", "vm-build-07.internal"),
+    ("a..vm-build-07.internal", "vm-build-07.internal"),
+    ("x\u00e9.vm-build-07.internal", "vm-build-07.internal"),
 ])
 def test_a_host_after_a_dot_is_still_found_where_it_is_not_a_dotfile(text, host):
     """The control: a wildcard names the internal domain, and a dot elsewhere in the line or
