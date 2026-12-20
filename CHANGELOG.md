@@ -29,6 +29,11 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.3.3]
+
+- coding-python-gitignore: igittigitt folds case on Windows as on macOS; the skill states the new default and what fold_case=False does there.
+- coding-python-gitignore: the archive pipeline archives only the files git does not ignore; the skill says which directory -f is read from, that .git/info/exclude and core.excludesFile are never read, how to name a config.d drop-in, and that the [performance] settings apply to the CLI only.
+
 ## [13.3.2]
 
 ### Fixed
