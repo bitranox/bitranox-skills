@@ -1135,6 +1135,44 @@ def why_not_queued(proj: _StrPath | None, what: str, target: str | None) -> str:
     return labels.get(closed.get((what, target or "")), "already queued")
 
 
+# A plain skill directory name: a plugin-prefixed target (skill:bitranox:x) names a skill that
+# ships from a marketplace, and anything with a path separator or dot-dot is not a name at all.
+_LOCAL_SKILL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+def local_skill_note(proj: _StrPath | None, target: str | None) -> str | None:
+    """The note for a contribution aimed at a skill that lives in `proj`'s own repository.
+
+    A project skill (<repo>/.claude/skills/<name>/SKILL.md) can be edited in the session that
+    found the gap, through bitranox:meta-skill-writer; queued instead, it waits for a dream that
+    may run days later, and the session that knew the lesson is gone by then. So `add` still
+    queues it (the note does not refuse), and says to make the edit now and close the entry.
+
+    None when `target` is not `skill:<plain name>`, `proj` is a queue key or in no git work tree,
+    or that repository holds no such SKILL.md. The work tree is asked with inherited GIT_*
+    variables removed, so a session started from a git hook still reads its own repository."""
+    if not proj or not target or not target.startswith("skill:"):
+        return None
+    if isinstance(proj, str) and proj.startswith(QUEUE_KEY_PREFIX):
+        return None
+    name = target[len("skill:"):]
+    if not _LOCAL_SKILL_NAME.fullmatch(name) or ".." in name:
+        return None
+    try:
+        asked = git_scoped(proj, "rev-parse", "--show-toplevel")
+    except ValueError:                    # a NUL in the path: subprocess refuses it
+        return None
+    if asked is None or asked[0] != 0 or not asked[1]:
+        return None
+    skill_file = Path(asked[1]) / ".claude" / "skills" / name / "SKILL.md"
+    if not skill_file.is_file():
+        return None
+    return ("note: %s is a skill of this repository (%s). Make the change now, in this session, "
+            "with bitranox:meta-skill-writer (receipt, RED/GREEN probes, checklist), then close "
+            "this entry with `contrib_queue.py ship --match <its text> --note <commit>`; a queued "
+            "entry waits for the next dream." % (target, skill_file))
+
+
 def _tombstone(rec: Mapping[str, object], outcome: Outcome, note: str = "") -> JsonRecord:
     """The closed-record form of queue entry `rec` under `outcome`."""
     tomb = dict(rec)

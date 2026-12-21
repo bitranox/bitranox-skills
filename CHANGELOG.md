@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.4.0]
+
+### Added
+
+- meta-self-improve: `contrib_queue.py add` (and the MCP `contrib_add`, as a `note` field) now
+  says when a `skill:<name>` target is a project skill of the queue's own repository
+  (`.claude/skills/<name>/SKILL.md`): make that edit in the current session through
+  meta-skill-writer and close the entry, rather than leave it for a dream. The entry is still
+  queued and the exit code is unchanged.
+
 ## [13.3.5]
 
 ### Fixed

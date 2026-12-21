@@ -48,6 +48,15 @@ reported. `queues` prints a one-line pointer here while any such file exists.
 `--target` names where it goes, e.g. `skill:meta-dream-tree` or `hook:reconcile`. Entries dedup on
 (what, target), so re-noticing the same gap is not a second TODO.
 
+Decisions:
+- A `skill:<name>` target whose SKILL.md sits at `.claude/skills/<name>/` in the queue's own git
+  work tree gets a note on stderr (the MCP `contrib_add` returns it as `note`): make the edit now
+  through bitranox:meta-skill-writer and close the entry. The add still queues and still exits 0.
+  Why: such a skill can be fixed in the session that found the gap, and a queued entry waits for a
+  dream, by which time that session and its context are gone. A refusal was rejected because the
+  note is the whole remedy (the session decides) and a refused add would lose the lesson when the
+  edit cannot be made now.
+
 An intent leaves the queue by one of two OUTCOMES, and they are not interchangeable: `ship` for
 what was delivered, `drop` for what turned out wrong or stale. Both block a re-queue; only the
 outcome recorded differs, and recording a delivered contribution as rejected misleads every later
@@ -413,12 +422,15 @@ def main(argv=None):
             print("! failed: could not queue %r (%s) - nothing was recorded; fix the store and "
                   "re-run" % (args.what, exc), file=sys.stderr)
             return 2
+        note = sig.local_skill_note(proj, args.target)
         if not queued:
             # already queued, or CLOSED earlier - either way not a new TODO. Name the outcome that
             # closed it: "rejected" for work that was already DONE would send the reader to redo it.
             print("not queued (%s): %s" % (sig.why_not_queued(proj, args.what, args.target), args.what))
-            return 0
-        print("queued: %s%s" % (args.what, " -> %s" % args.target if args.target else ""))
+        else:
+            print("queued: %s%s" % (args.what, " -> %s" % args.target if args.target else ""))
+        if note:
+            print(note, file=sys.stderr)
         return 0
 
     if args.cmd == "queues":

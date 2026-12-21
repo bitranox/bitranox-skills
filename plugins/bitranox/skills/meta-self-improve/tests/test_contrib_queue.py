@@ -1000,3 +1000,52 @@ def test_add_refuses_a_missing_or_non_utf8_file(tmp_path, capsys, flag, kind):
     err = capsys.readouterr().err
     assert flag in err and "nothing was recorded" in err
     assert S.read_contributions("/p/f6") == []
+
+
+def _repo_with_project_skill(root, name="foo"):
+    """A git work tree holding a project skill at .claude/skills/<name>/SKILL.md."""
+    subprocess.run(["git", "init", "-q", str(root)], check=True,
+                   env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+    skill = root / ".claude" / "skills" / name
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: %s\ndescription: d\n---\n" % name, encoding="utf-8")
+    return root
+
+
+def test_add_for_a_skill_of_the_sessions_own_repo_says_to_edit_it_now(tmp_path, capsys):
+    repo = _repo_with_project_skill(tmp_path / "repo")
+    sub = repo / "src"
+    sub.mkdir()
+    assert Q.main(["add", "--what", "w", "--target", "skill:foo", str(sub)]) == 0
+    out = capsys.readouterr()
+    assert "queued" in out.out                                  # still queued: a note, not a refusal
+    assert "bitranox:meta-skill-writer" in out.err
+    assert str(repo / ".claude" / "skills" / "foo" / "SKILL.md") in out.err
+    assert len(S.read_contributions(str(sub))) == 1
+
+
+@pytest.mark.parametrize("target", ["skill:bar", "hook", "skill:bitranox:foo", "skill:", ""])
+def test_add_for_any_other_target_prints_no_note(tmp_path, capsys, target):
+    repo = _repo_with_project_skill(tmp_path / "repo")
+    args = ["add", "--what", "w", str(repo)]
+    if target:
+        args[3:3] = ["--target", target]
+    assert Q.main(args) == 0
+    assert "meta-skill-writer" not in capsys.readouterr().err
+
+
+def test_add_outside_a_git_work_tree_prints_no_note(tmp_path, capsys):
+    plain = tmp_path / "plain"
+    (plain / ".claude" / "skills" / "foo").mkdir(parents=True)
+    (plain / ".claude" / "skills" / "foo" / "SKILL.md").write_text("x", encoding="utf-8")
+    assert Q.main(["add", "--what", "w", "--target", "skill:foo", str(plain)]) == 0
+    assert "meta-skill-writer" not in capsys.readouterr().err
+
+
+def test_a_duplicate_add_for_a_local_skill_still_gets_the_note(tmp_path, capsys):
+    repo = _repo_with_project_skill(tmp_path / "repo")
+    Q.main(["add", "--what", "w", "--target", "skill:foo", str(repo)])
+    capsys.readouterr()
+    assert Q.main(["add", "--what", "w", "--target", "skill:foo", str(repo)]) == 0
+    out = capsys.readouterr()
+    assert "not queued" in out.out and "bitranox:meta-skill-writer" in out.err

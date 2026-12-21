@@ -2716,3 +2716,41 @@ def test_a_live_queue_place_taken_earlier_is_served_first(tmp_path):
             pass
     assert not (tmp_path / "m7.lock").exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == [earlier.name]   # its own place is gone
+
+
+def _git_repo_with_skill(root, name):
+    subprocess.run(["git", "init", "-q", str(root)], check=True,
+                   env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+    d = root / ".claude" / "skills" / name
+    d.mkdir(parents=True)
+    (d / "SKILL.md").write_text("x", encoding="utf-8")
+    return root
+
+
+def test_local_skill_note_names_the_skill_file_of_the_repo(tmp_path):
+    repo = _git_repo_with_skill(tmp_path / "r", "foo")
+    note = S.local_skill_note(str(repo), "skill:foo")
+    assert note is not None and "bitranox:meta-skill-writer" in note
+    assert str(repo / ".claude" / "skills" / "foo" / "SKILL.md") in note
+
+
+@pytest.mark.parametrize("target", [None, "", "hook", "skill:", "skill:bar", "skill:bitranox:foo",
+                                    "skill:../foo", "skill:foo/../foo"])
+def test_local_skill_note_is_none_for_other_targets(tmp_path, target):
+    repo = _git_repo_with_skill(tmp_path / "r", "foo")
+    assert S.local_skill_note(str(repo), target) is None
+
+
+def test_local_skill_note_is_none_for_a_queue_key_or_no_project(tmp_path):
+    assert S.local_skill_note(S.QUEUE_KEY_PREFIX + "abc", "skill:foo") is None
+    assert S.local_skill_note(None, "skill:foo") is None
+    assert S.local_skill_note(str(tmp_path / "missing"), "skill:foo") is None
+
+
+def test_local_skill_note_ignores_an_inherited_git_dir(tmp_path, monkeypatch):
+    repo = _git_repo_with_skill(tmp_path / "r", "foo")
+    other = tmp_path / "other"
+    subprocess.run(["git", "init", "-q", str(other)], check=True,
+                   env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    assert S.local_skill_note(str(repo), "skill:foo") is not None

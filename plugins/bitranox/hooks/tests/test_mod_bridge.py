@@ -457,3 +457,17 @@ def test_the_bridge_refuses_everything_the_cli_add_refuses():
     # an Internal error.
     cli = set(ME.ADD_REFUSALS) | {ME.ExcludedLevel, sig.MemoryWritesOff}
     assert cli - set(MB.REFUSALS) == set()
+
+
+def test_contrib_add_for_a_skill_of_the_callers_repo_carries_a_note(repo, env):
+    skill = repo / ".claude" / "skills" / "foo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("x", encoding="utf-8")
+    rc, out = call(repo, env, "contrib_add", {"what": "w", "target": "skill:foo", "why": "y"})
+    assert rc == 0 and out["data"]["queued"] is True
+    assert "bitranox:meta-skill-writer" in out["data"]["note"]
+
+
+def test_contrib_add_for_a_hook_carries_no_note(repo, env):
+    rc, out = call(repo, env, "contrib_add", {"what": "w", "target": "hook", "why": "y"})
+    assert (rc, out["data"]) == (0, {"queued": True})

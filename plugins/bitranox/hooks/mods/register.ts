@@ -68,7 +68,7 @@ const TOOLS = [
   {
     name: "contrib_add",
     description:
-      "Queue one bitranox hook or skill contribution (contrib_queue add) instead of fixing the tool in place during unrelated work. A duplicate or an already closed intent is not re-queued; the result says why.",
+      "Queue one bitranox hook or skill contribution (contrib_queue add) instead of fixing the tool in place during unrelated work. A duplicate or an already closed intent is not re-queued; the result says why. For a skill:<name> that lives in this repository's .claude/skills, the result carries a note: make that edit now with bitranox:meta-skill-writer instead.",
     inputSchema: {
       type: "object",
       required: ["what", "target", "why"],

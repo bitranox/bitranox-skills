@@ -81,15 +81,19 @@ class MemoryAdded:
 
 @dataclass(frozen=True)
 class ContribQueued:
-    """What contrib_add reports; `reason` says why nothing was queued and is absent when it was."""
+    """What contrib_add reports; `reason` says why nothing was queued and is absent when it was;
+    `note` is present only for a skill of the caller's own repository (`local_skill_note`)."""
 
     queued: bool
     reason: str | None = None
+    note: str | None = None
 
     def to_data(self):
-        if self.queued:
-            return {"queued": True}
-        return {"queued": False, "reason": self.reason}
+        data: dict[str, object] = {"queued": True} if self.queued else {
+            "queued": False, "reason": self.reason}
+        if self.note:
+            data["note"] = self.note
+        return data
 
 
 def _repo(inp, cwd):
@@ -236,9 +240,11 @@ def _contrib_add(inp, caller):
     proj = str(caller.cwd)
     queued = sig.add_contribution(proj, {"what": what, "target": target, "why": why,
                                          "source": "mod:contrib_add"}, strict=True)
+    note = sig.local_skill_note(proj, target)
     if queued:
-        return ContribQueued(queued=True).to_data()
-    return ContribQueued(queued=False, reason=sig.why_not_queued(proj, what, target)).to_data()
+        return ContribQueued(queued=True, note=note).to_data()
+    return ContribQueued(queued=False, reason=sig.why_not_queued(proj, what, target),
+                         note=note).to_data()
 
 
 TOOLS = {"backlog_list": _backlog_list, "backlog_add": _backlog_add,
