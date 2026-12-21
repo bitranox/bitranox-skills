@@ -416,7 +416,8 @@ at the record's owner: import those types at run time, set
 so ruff stops moving them back, and test that an adapter builds for every exported dataclass.
 Measured: 6 of 8 records of a record library failed, after a plan had been built on a record
 whose annotations happened to be runtime types. `typing.get_type_hints` fails the same way
-(`NameError`) on such a name, also from code that only READS another module's hints; the fix on
+(`NameError`) on such a name, also from code that only READS another module's hints, and so does
+`inspect.signature` on 3.14 once a module drops `from __future__ import annotations`; the fix on
 the reading side is in `references/annotations-at-runtime-and-contextmanager.md`.
 
 That test must USE the adapter (`adapter.json_schema()` or a `validate_python` call): a

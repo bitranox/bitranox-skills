@@ -29,6 +29,12 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.4.1]
+
+### Changed
+
+- coding-python-data-architecture: the annotations reference now covers reading a signature or an annotation without resolving it on Python 3.14 (`inspect.signature(..., annotation_format=Format.FORWARDREF)`, `annotationlib.get_annotations(..., format=Format.STRING)`) and what to check before removing `from __future__ import annotations`; SKILL.md routes an `inspect.signature` `NameError` to that page.
+
 ## [13.4.0]
 
 ### Added
