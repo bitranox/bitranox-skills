@@ -29,6 +29,25 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.5.0]
+
+### Added
+
+- coding-python-pwshpy: seven reference pages (errors and exit codes, scheduled tasks, Windows
+  details, CIM methods, `.ps1` traps, the packed runner, names), each named in the skill with when
+  to read it. The page on the packed runner describes pwshpy 1.23.0: an elevated Windows run keeps
+  its files, uv and uv's Python in one folder only administrators can change, and never runs
+  `uv self update`.
+- coding-python-pwshpy: the description also names a Python script for a machine without Python,
+  and a script that must relaunch itself as administrator or root.
+
+### Fixed
+
+- coding-python-pwshpy: statements that did not match pwshpy: `ps.cmdlet` does not raise on a
+  cmdlet's error stream, `Get-Content` is `get_content_lines`, only two listings log what they
+  skip, `test_connection` is a TCP connect, and which commands exit 78.
+- coding-python-pwshpy: the body is short enough that a compaction keeps all of it.
+
 ## [13.4.1]
 
 ### Changed
