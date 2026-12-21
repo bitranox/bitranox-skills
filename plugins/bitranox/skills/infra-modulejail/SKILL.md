@@ -393,9 +393,11 @@ list is empty while the feature works.
 **Not every refusal is a module to keep.** Before whitelisting, match each refusal's timestamp to
 the unit that started that second (`journalctl -b -o short-precise` around it) and to
 `/var/log/apt/history.log`: a package upgrade can auto-install services the host has no use for,
-and their refusals ask for modules the host does not need. The fix then is disabling that
-service, not widening the jail (measured 2026-11-26: pve-manager 9.2.41 pulled in multipath-tools
-and nvme-cli, whose multipathd and nvmf-autoconnect were refused on a host with no SAN or NVMe).
+and their refusals ask for modules the host does not need. The fix then is masking that
+service, not widening the jail: `systemctl mask` the service AND any `.socket` of the same name,
+since a disabled service is still started by its enabled socket (multipathd.socket is its own unit,
+`WantedBy=sysinit.target`). Measured 2026-11-26: pve-manager 9.2.41 pulled in multipath-tools
+and nvme-cli, whose multipathd and nvmf-autoconnect were refused on a host with no SAN or NVMe.
 
 Worked example - a zram swap device configured for `zstd`:
 

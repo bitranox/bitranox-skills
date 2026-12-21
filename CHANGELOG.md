@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.3.5]
+
+### Fixed
+
+- infra-modulejail: a refusal from a service a package upgrade installed and the host does not need
+  is fixed by masking the service and any `.socket` of the same name; disabling only the service
+  left its enabled socket able to start it again.
+
 ## [13.3.4]
 
 - coding-python-gitignore: on Windows a rule's folder matches in either case, as in git for Windows; the skill says fold_case=False compares case only in the rule's pattern there.
