@@ -229,13 +229,15 @@ def _iter_separators(text: str, tool_name: str | None = None) -> Iterator[tuple[
     opens a substitution; under PowerShell a BACKTICK escapes and `\\` is a PATH SEPARATOR. Reading
     `\\` as an escape under PowerShell eats the separator behind a Windows path, so
     `cd C:\\; git commit` stops being seen at all - the same tool-versus-host confusion that
-    `split_for_tool` exists to prevent, one function further down.
+    `split_for_tool` exists to prevent.
     """
     # An UNKNOWN tool escapes NOTHING. The two readings are not symmetric: the Bash one enables
     # backslash escaping, which is the reading that can swallow a separator and hide a command, so
     # defaulting an unrecognised tool to it puts the silent miss in the fallback. Escaping nothing
-    # errs toward MORE separators - a false block, which is visible and recoverable. Same rule as
-    # `split_for_tool` one function down: an unknown tool takes the stricter reading.
+    # errs toward MORE separators - a false block, which is visible and recoverable.
+    # `split_for_tool` defaults the OTHER way, to the Bash reading, on purpose: each reader takes
+    # the reading that fails visibly for its own question (module docstring, "A `tool_name` of
+    # None"), so do not make the two defaults match.
     escape, substitutes = {
         "Bash": ("\\", True),
         "PowerShell": ("`", False),

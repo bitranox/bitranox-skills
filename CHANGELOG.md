@@ -29,6 +29,12 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.5.1]
+
+### Fixed
+
+- `hooks/shell_text.py`: the comment in `_iter_separators` said `split_for_tool` defaults an unknown tool the same way; it defaults the other way on purpose, and the comment now says so and points to the per-reader rule in the module docstring.
+
 ## [13.5.0]
 
 ### Added
