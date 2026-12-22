@@ -890,3 +890,69 @@ def test_a_sparse_partial_clone_still_gets_its_new_table_realigned(tmp_path):
     _run_as_a_process(clone)
 
     assert new.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_every_git_call_of_the_hook_carries_both_guards(tmp_path, monkeypatch):
+    """The config read too: no call is exempt because of what it is thought to read today."""
+    import os
+    import shutil
+
+    if os.name == "nt":
+        pytest.skip("a shebang stand-in for git needs a POSIX shell")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", str(repo))
+    (repo / "doc.md").write_bytes(MISALIGNED.encode())
+    real, calls = shutil.which("git"), tmp_path / "calls"
+    bindir = tmp_path / "loggit"
+    bindir.mkdir()
+    fake = bindir / "git"
+    fake.write_text(f"#!/bin/sh\necho \"${{GIT_NO_LAZY_FETCH-unset}},${{GIT_ALLOW_PROTOCOL-unset}} $*\" >> '{calls}'\n"
+                    f"exec '{real}' \"$@\"\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir), prepend=":")
+
+    _run_as_a_process(repo)
+
+    logged = calls.read_text(encoding="utf-8").splitlines()
+    for verb in ("config", "ls-files", "ls-tree", "symbolic-ref", "show-ref"):
+        assert any(f" {verb} " in line for line in logged), (verb, logged)
+    assert [line for line in logged if not line.startswith("1, ")] == []
+
+
+@pytest.mark.parametrize("damage", ["tree object gone", "branch file unreadable"])
+def test_a_damaged_commit_is_unknown_and_nothing_is_restyled(tmp_path, damage):
+    """Git exits 128 for these and for a checkout without a commit alike; only the last is empty."""
+    repo, doc = _committed(tmp_path)
+    if damage == "tree object gone":
+        tree = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "HEAD^{tree}"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        gone = repo / ".git" / "objects" / tree[:2] / tree[2:]
+        gone.chmod(0o644)
+        gone.unlink()
+    else:
+        branch = subprocess.run(["git", "-C", str(repo), "symbolic-ref", "HEAD"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+        (repo / ".git" / branch).write_text("not an object id\n", encoding="utf-8")
+
+    _run_as_a_process(repo)
+
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_a_git_that_cannot_say_whether_the_branch_exists_restyles_nothing(tmp_path, monkeypatch):
+    """A git without `show-ref --exists` exits 129 for the unknown option: not told, so not empty."""
+    import shutil
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", str(repo))
+    doc = repo / "doc.md"
+    doc.write_bytes(MISALIGNED.encode())
+    real = shutil.which("git")
+    _fake_git(tmp_path, monkeypatch,
+              f"case \"$*\" in *'show-ref --exists'*) exit 129;; esac\nexec '{real}' \"$@\"")
+
+    _run_as_a_process(repo)
+
+    assert doc.read_bytes() == MISALIGNED.encode()

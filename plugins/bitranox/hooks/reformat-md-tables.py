@@ -44,19 +44,24 @@ Decisions:
 - Rejected: asking `git diff` or `git status` which files changed. Both run the clean filters the
   checkout's config names, and `status` may write the index, after every shell command. No test can
   pin an alternative that is absent.
-- Listing files never fetches a missing object. Why: in a partial clone git gets one on demand, and
+- No git call here fetches a missing object. Why: in a partial clone git gets one on demand, and
   that starts the transport program the checkout's own config names (core.sshCommand, a remote
   helper), here after every shell command. Evidence: with git 2.53 a marker program ran for
   `ls-tree` on a missing tree and for `ls-files` on a missing .gitignore of a directory outside a
   sparse checkout; GIT_NO_LAZY_FETCH=1 alone and an empty GIT_ALLOW_PROTOCOL alone each stopped
-  both. The second is for a git that does not know the first. Pinned by
+  both. The second is for a git that does not know the first. The config read opens no object and
+  carries both all the same, so no later call has to be judged. Pinned by
+  `test_every_git_call_of_the_hook_carries_both_guards`,
   `test_a_commit_with_missing_trees_is_not_fetched_and_nothing_is_restyled` and
   `test_a_missing_gitignore_is_not_fetched_by_the_file_listing`.
-- A commit git cannot list is unknown, so nothing is realigned; only a checkout without a commit
-  counts as "nothing is committed". Why: the second answer realigns every file just written,
-  committed ones included. Consequence: in a clone that lacks its trees a new table stays as
-  written. Reopen if: git can say which paths a missing tree holds. Pinned by
-  `test_a_commit_with_missing_trees_is_not_fetched_and_nothing_is_restyled` and
+- A commit git cannot list is unknown, so nothing is realigned; only a branch that git says does not
+  exist yet counts as "nothing is committed". Why: the second answer realigns every file just
+  written, committed ones included, and ls-tree exits 128 for both. Consequence: in a clone that
+  lacks its trees a new table stays as written, and so does one written before the first commit
+  under a git without `show-ref --exists`. Reopen if: git can say which paths a missing tree holds.
+  Pinned by `test_a_commit_with_missing_trees_is_not_fetched_and_nothing_is_restyled`,
+  `test_a_damaged_commit_is_unknown_and_nothing_is_restyled`,
+  `test_a_git_that_cannot_say_whether_the_branch_exists_restyles_nothing` and
   `test_before_the_first_commit_every_file_is_new`.
 """
 import hashlib
@@ -150,8 +155,8 @@ OPT_OUT_KEY = "bitranox.reformatMdTables"
 _GIT_SCOPE_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
 
 
-def _listing_env() -> dict[str, str]:
-    """The environment for a git call that may read objects: this checkout only, never a fetch.
+def _git_env() -> dict[str, str]:
+    """The environment of every git call here: the checkout `-C` names, and never a fetch.
 
     A partial clone fetches a missing object on demand, through whatever transport program its own
     config names. The empty protocol list refuses every transport for a git too old to know
@@ -167,12 +172,11 @@ def opted_out(directory) -> bool:
     an include and a global setting all count the way git counts them. Any failure - no git, not a
     checkout, a timeout - answers False: the formatter stays on unless the owner said otherwise.
     """
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
     try:
         done = subprocess.run(
             ["git", "-C", str(directory), "config", "--bool", "--get", OPT_OUT_KEY],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=5, env=env, check=False,
+            timeout=5, env=_git_env(), check=False,
         )
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
@@ -373,9 +377,7 @@ class _Committed:
         if done is None:
             return None
         if done.returncode != 0:
-            head = _git_answer(self._cwd, "rev-parse", "--quiet", "--verify", "HEAD")
-            # 1 is git's answer for a HEAD that names no commit yet; an error is 128.
-            return {} if head is not None and head.returncode == 1 else None
+            return {} if _has_no_commit_yet(self._cwd) else None
         blobs: dict[str, str] = {}
         for entry in done.stdout.split(b"\0"):
             head, _, raw = entry.partition(b"\t")
@@ -389,9 +391,22 @@ def _git_answer(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[bytes
     """What git says about the checkout at `cwd`, or None when it did not answer in time."""
     try:
         return subprocess.run(["git", "-C", str(cwd), *arguments], capture_output=True,
-                              timeout=_GIT_LIST_TIMEOUT_SECONDS, env=_listing_env(), check=False)
+                              timeout=_GIT_LIST_TIMEOUT_SECONDS, env=_git_env(), check=False)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
+
+
+def _has_no_commit_yet(cwd: Path) -> bool:
+    """True only when git says HEAD is on a branch that does not exist yet.
+
+    `ls-tree` exits 128 for that and for every failure alike, and `rev-parse --verify` exits 1 for a
+    damaged branch too. `show-ref --exists` keeps them apart: 2 is missing, 1 is a failed lookup. A
+    git without that option exits 129, which counts as "cannot tell"."""
+    head = _git_answer(cwd, "symbolic-ref", "--quiet", "HEAD")
+    if head is None or head.returncode != 0:
+        return False
+    branch = _git_answer(cwd, "show-ref", "--exists", os.fsdecode(head.stdout.rstrip(b"\r\n")))
+    return branch is not None and branch.returncode == 2
 
 
 def _blob_id(data: bytes, like: str) -> str:
@@ -417,7 +432,7 @@ def _git_listed_markdown(cwd: Path) -> list[Path] | None:
                "--others", "--exclude-standard", *_GIT_EXCLUDES, "--", *_GIT_MD_PATHSPECS]
     try:
         done = subprocess.run(command, capture_output=True, timeout=_GIT_LIST_TIMEOUT_SECONDS,
-                              env=_listing_env(), check=False)
+                              env=_git_env(), check=False)
     except FileNotFoundError:
         return None
     except (OSError, subprocess.SubprocessError, ValueError):
