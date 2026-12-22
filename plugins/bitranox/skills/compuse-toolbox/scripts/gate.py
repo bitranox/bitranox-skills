@@ -90,6 +90,11 @@ still gets both streams live, each on its own. On a terminal the follow-up keeps
 the log holds only the command and its code. A process the follow-up leaves running does not hold
 the runner, and must redirect its own output: the pipe it inherited closes when the runner exits.
 
+A log that does not exist yet is created readable by its owner only; an existing one keeps its
+mode. The log holds the command lines and their output as they are, so keep secrets off the
+command line. Rejected: masking tokens and URLs in it. A pattern list misses some secrets while the
+reader takes the log for clean, and it changes the output the log exists to keep.
+
 A gate can REWRITE the tree it checks (bmk's `make test` runs `ruff format` and `ruff --fix`, and
 re-locks), so a green run certifies the rewritten tree, not the commit about to be pushed.
 Measured: ALL GATES PASSED, the push went out without the two files the gate had fixed, and CI
@@ -108,8 +113,8 @@ lines say which it was.
 Run (plain python3, NOT uv run: this jig declares no dependencies, and uv run puts its own
 ephemeral interpreter on the environment the CHILD gates inherit - measured, a gate shelling
 out to `python3 -m pytest` then died with `No module named pytest` and reported a false RED):
-  python3 scripts/gate.py --log /tmp/g.log -- pytest -q
-  python3 scripts/gate.py --log /tmp/g.log --summary "passed" \\
+  python3 scripts/gate.py --log ~/logs/gate.log -- pytest -q
+  python3 scripts/gate.py --log ~/logs/gate.log --summary "passed" \\
       --gate "pytest -q" --name "unit tests" \\
       --gate "ruff check src" \\
       --then "git push origin HEAD"
@@ -137,6 +142,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TextIO
 
 from _cli_envelope import run_guarded
 
@@ -169,6 +175,16 @@ def default_log_path() -> str:
     fd, path = tempfile.mkstemp(prefix=f"gate-{os.getpid()}-", suffix=".log")
     os.close(fd)                                    # only the NAME is wanted; run_gates reopens it
     return path
+
+
+def _open_log(path) -> TextIO:
+    """Open the log for appending; a log that does not exist yet is created readable by its owner.
+
+    It holds whatever the gates and the follow-up print. The mode goes to the call that creates the
+    file, so it is never readable by others even for a moment. An existing file keeps its mode.
+    """
+    return open(path, "a", encoding="utf-8",
+                opener=lambda name, flags: os.open(name, flags, 0o600))
 
 
 # What a test runner says it RAN. Kept as module constants so the shapes are readable together
@@ -853,7 +869,7 @@ def run_gates(gates, log_path, summary: str = "", run_cwd: str | None = None) ->
     # ended in a newline, so it sits two lines past the newlines already there.
     start_line = _header_line(log_path) if appended else 2
 
-    with log_path.open("a", encoding="utf-8") as log:
+    with _open_log(log_path) as log:
         log.write(f"\n{RUN_MARKER} {datetime.now(timezone.utc).isoformat(timespec='seconds')} #####\n")
         where = str(Path(run_cwd or os.getcwd()).resolve())
         log.write(f"cwd: {where}\nrepo: {git_toplevel(where)}\n")
@@ -935,7 +951,7 @@ def append_verdict(log_path, text: str) -> None:
     the authoritative copy, so a failed write here is a warning, never a changed verdict.
     """
     try:
-        with Path(log_path).open("a", encoding="utf-8") as log:
+        with _open_log(log_path) as log:
             log.write(f"\n{text}\n")
     except OSError as exc:
         print(f"gate: warning: could not append the verdict to {log_path}: {exc}", file=sys.stderr)
@@ -958,7 +974,7 @@ class _FollowUpLog:
             if not self._usable or not text:
                 return
             try:
-                with Path(self._path).open("a", encoding="utf-8") as log:
+                with _open_log(self._path) as log:
                     log.write(text)
             except OSError as exc:
                 self._usable = False
@@ -1267,7 +1283,9 @@ def _main(argv=None) -> int:
                    help="append all gate output here [default: a FRESH per-invocation file "
                         f"under {tempfile.gettempdir()}; the old fixed default was one shared "
                         "path, so two concurrent runs appended into a single file and a reader "
-                        "could not tell whose output was whose]")
+                        "could not tell whose output was whose]. A new log is readable by its "
+                        "owner only. It holds the command lines and their output as they are, so "
+                        "keep secrets off the command line")
     p.add_argument("--summary", default="", help="regex; matching output lines are shown per gate")
     p.add_argument("--then", default="", help="a shell command run ONLY if every gate passed. Its output is shown live and "
                         "appended to the log, followed by its exit code; on a terminal it keeps "

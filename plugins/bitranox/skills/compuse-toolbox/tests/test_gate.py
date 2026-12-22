@@ -1583,3 +1583,63 @@ class TestTheFollowUpIsLogged:
         assert rc == 3
         text = log.read_text(encoding="utf-8")
         assert "went to the terminal" in text and text.rstrip().endswith("=== then: rc=3 ===")
+
+
+# --- who may read the log -----------------------------------------------------------------------
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
+
+
+@pytest.fixture
+def usual_umask():
+    """The umask most accounts have, under which a plainly created file is readable by everyone."""
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+class TestWhoMayReadTheLog:
+    def test_a_new_pinned_log_is_readable_by_its_owner_only(self, tmp_path, usual_umask):
+        log = tmp_path / "new" / "g.log"
+        assert gate.main(["--log", str(log), "--gate", OK, "--then", _python("print('OUT')")]) == 0
+        assert _mode(log) == 0o600
+        assert "OUT" in log.read_text(encoding="utf-8")
+
+    def test_a_log_the_gate_deleted_comes_back_owner_only(self, tmp_path, usual_umask):
+        """A gate that cleans its output dir removes the log; the verdict then creates it anew."""
+        log = tmp_path / "g.log"
+        remove = _python(f"import os; os.unlink({str(log)!r})")
+        assert gate.main(["--log", str(log), "--gate", remove]) == 0
+        assert _mode(log) == 0o600
+
+    def test_an_existing_log_keeps_its_mode_and_its_content(self, tmp_path, usual_umask):
+        log = tmp_path / "g.log"
+        log.write_text("earlier\n", encoding="utf-8")
+        log.chmod(0o644)
+        assert gate.main(["--log", str(log), "--gate", OK]) == 0
+        assert _mode(log) == 0o644
+        assert log.read_text(encoding="utf-8").startswith("earlier\n")
+
+    def test_dev_null_is_still_a_log(self):
+        assert gate.main(["--log", "/dev/null", "--gate", OK, "--then", _python("")]) == 0
+
+    def test_a_fifo_is_still_a_log(self, tmp_path):
+        fifo = tmp_path / "log.fifo"
+        os.mkfifo(fifo)
+        # Held open for reading, so no open of the writer blocks; the output fits the pipe buffer.
+        reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            done = subprocess.run([sys.executable, gate.__file__, "--log", str(fifo), "--gate", OK],
+                                  capture_output=True, text=True, timeout=60, check=False)
+            assert done.returncode == 0, done.stderr
+            assert "ALL GATES PASSED" in os.read(reader, 65536).decode("utf-8")
+        finally:
+            os.close(reader)
+
+
+def test_the_help_says_the_log_is_not_masked(capsys):
+    with pytest.raises(SystemExit):
+        gate.main(["--help"])
+    assert "keep secrets off the command line" in " ".join(capsys.readouterr().out.split())
