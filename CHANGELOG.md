@@ -29,6 +29,62 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.9.0]
+
+### Added
+
+- `compuse-toolbox`: `conflict_resolve` has the rule `theirs-minus-ours-deletions`, the mirror of
+  `ours-minus-theirs-deletions`: it keeps theirs and removes only the base lines ours deleted.
+- `meta-dream-tree`: `dream_state.py due` names a dream of the same tree that started within the
+  last 7 days, with its backup dir and age, on stderr. The word on stdout and the exit code stay.
+- `coding-python-layered-config`: `read_file_layers` for a setting only an administrator may decide.
+- `devops-bmk`: `build-exe` exits 78 in a project with no table and no target; the launcher name that
+  breaks a standalone Nuitka build; a stopped gate leaves its Windows stage running; checks a stage
+  after the release needs before it; releasing once without the project's own `rel` stages; what an
+  advisory with no fixed release stops, and what to test before asking about it.
+- `coding-python-uv`: what `UV_PYTHON_INSTALL_DIR` does not isolate, installing a tool offline from a
+  folder, how a script learns of a newer uv, and `uv self update` with a space in `TEMP`.
+- `coding-python-pwshpy`: `pack --elevate`, the argument limit under Windows PowerShell 5.1, the key
+  prompt an elevated run does not show, and what exit code 77 leaves out.
+- `process-agents-subagent-driven-development`: a message can wait until a background agent's turn
+  ends, main's backstop for a background controller, a findings file for the lens review, and the
+  full gate before the final review.
+- `process-plan-writing-plans`: the version of an update test's build, a marker that keeps ruff out of
+  a plan, replacing an existing system, quoting a wrapper's `except` clauses, twin edits in one
+  step, and the gate's own edits in a replayed plan.
+- `coding-bash-reference`: a script's own folder with `cd -P`, and what zsh does to `$0` in a
+  function.
+- `process-test-design`: a process-tree kill test proves the grandchild ran, and recorded timing tests
+  are fixed together.
+- `infra-proxmox`: the characters a snapshot name may hold.
+
+### Changed
+
+- `meta-dream-tree`: `factedit.py apply` refuses a new body that lost the stored body's first
+  paragraph, also when it is as long as the stored one. `--replace` writes a deliberate rewrite.
+- `repo-gate`: when a green pre-push run records no verdict because something changed while it ran,
+  the line names what changed (the commit, origin/master, the packages, a mirror twin, the working
+  tree) instead of listing everything it could have been.
+
+### Fixed
+
+- `compuse-toolbox`: `conflict_resolve` warns when `both` or `both-theirs-first` brings back a line
+  one side had deleted, and names the rule that keeps the deletion. Before, the line came back with
+  exit 0 and no word. It needs a diff3 hunk: without a base section the deletion cannot be seen.
+- `compuse-toolbox`: `gate --log` also holds the `--then` follow-up: its command, its output and
+  its exit code, after the verdict. The output is still shown live, stdout and stderr apart.
+  A `--log` file that does not exist yet is created readable by its owner only.
+- `compuse-toolbox`: `winpytest` deletes the shipped `src.tar` from the project root on the Windows
+  host once it is unpacked, before pytest starts.
+- `reformat-md-tables`: after a shell command, a Markdown file whose content equals the last commit
+  is left alone. A `touch` or a copy used to get its tables re-padded in documents nobody edited.
+- `reformat-md-tables`: in a partial clone the hook no longer fetches missing objects while it lists
+  files, so it never starts the transport program a checkout's own config names. When git cannot
+  list the last commit, no table is realigned.
+- `coding-bash-clean-architecture`: the script-mode template keeps its cleanup variable at script
+  level. An `EXIT` trap that reads a `local` of `main` ends a successful run with exit code 1 under
+  `set -u` and never cleans up.
+
 ## [13.8.0]
 
 ### Fixed

@@ -20,6 +20,8 @@ Rules (`--hunk N=RULE`, 1-based; `--match REGEX=RULE`; `--all RULE` for every hu
                                ours, with every base line theirs DELETED removed from it (diff3
                                hunks only): the hunk where one side deleted or moved away a line
                                next to a line the other side added
+    theirs-minus-ours-deletions
+                               the mirror: theirs, with every base line ours DELETED removed
     file:<path>                the hunk becomes that file's text, in the hunk's line ending
     auto                       the one result ours, base and theirs prove; refuses the whole run,
                                naming every hunk it cannot place, when a hunk has none
@@ -50,6 +52,7 @@ ours does not keep a deleted line verbatim, and when ours holds more copies of a
 base does (which copy to drop is then a guess). Measured: an upstream cleanup that deleted a
 `#![cfg]` line beside two lines a topic added left a hunk where `ours` restored the deleted line,
 `theirs` dropped the added ones and `both` duplicated the shared context.
+`theirs-minus-ours-deletions` is the same rule with the sides swapped, and refuses the same way.
 
 In a Markdown file (`.md`, `.markdown`, `.mdx`) the two joined sides of `both` /
 `both-theirs-first` are separated by one blank line when the line where they meet is an ATX heading
@@ -96,6 +99,11 @@ that heading twice, where keep-a-changelog wants one heading over both sides' bu
 is right depends on every other heading in the two sides, so nothing is rewritten: the report
 warns on stderr naming the hunk and the heading (`data.warnings` under --json), and a `file:` rule
 built from `--show N` writes the merged section.
+
+Joining the sides also brings back a base line that one side deleted and the other kept. On a diff3
+hunk that is reported the same way, in any file type, naming the minus rule that keeps the deletion,
+or a `file:` rule where neither applies. It stays a warning because keeping both can be meant; a
+line the side only moved, and a blank line, are not reported.
 
 Run:
   `uv run scripts/conflict_resolve.py FILE --list`
@@ -151,6 +159,7 @@ __all__ = [
     "parse_hunks",
     "parse_rule",
     "resolve_text",
+    "revived_lines",
     "split_match_spec",
 ]
 
@@ -204,6 +213,7 @@ class RuleKind(str, Enum):
     BOTH = "both"
     BOTH_THEIRS_FIRST = "both-theirs-first"
     OURS_MINUS_THEIRS_DELETIONS = "ours-minus-theirs-deletions"
+    THEIRS_MINUS_OURS_DELETIONS = "theirs-minus-ours-deletions"
     AUTO = "auto"
     AUTO_THEIRS_FIRST = "auto-theirs-first"
     FILE = "file"
@@ -211,7 +221,10 @@ class RuleKind(str, Enum):
 
 _AUTO = frozenset({RuleKind.AUTO, RuleKind.AUTO_THEIRS_FIRST})
 _SIDE_KINDS = tuple(k.value for k in RuleKind if k is not RuleKind.FILE)
-_NEEDS_BASE = _AUTO | {RuleKind.BASE, RuleKind.OURS_MINUS_THEIRS_DELETIONS}
+# Per minus rule: the side it keeps, then the side whose deletions it applies to that one.
+_MINUS_SIDES = {RuleKind.OURS_MINUS_THEIRS_DELETIONS: ("ours", "theirs"),
+                RuleKind.THEIRS_MINUS_OURS_DELETIONS: ("theirs", "ours")}
+_NEEDS_BASE = _AUTO | {RuleKind.BASE, *_MINUS_SIDES}
 
 
 @dataclass(frozen=True)
@@ -506,46 +519,61 @@ def _where(hunk: Hunk) -> str:
     return "hunk %d (lines %d-%d)" % (hunk.n, hunk.start, hunk.end)
 
 
-def _deleted_base_lines(hunk: Hunk, base: list[str]) -> list[int]:
-    """Indexes into `base` of the lines theirs deleted. Refuses when theirs did anything else."""
+def _side(hunk: Hunk, name: str) -> list[str]:
+    return hunk.ours if name == "ours" else hunk.theirs
+
+
+def _aligned(base: list[str], side: list[str]) -> dict[int, int]:
+    """{index in base: index in side} for the base lines `side` keeps in place."""
+    kept: dict[int, int] = {}
+    matcher = difflib.SequenceMatcher(None, base, side, autojunk=False)
+    for tag, b0, b1, s0, _s1 in matcher.get_opcodes():
+        if tag == "equal":
+            kept.update((b0 + k, s0 + k) for k in range(b1 - b0))
+    return kept
+
+
+def _deleted_base_lines(hunk: Hunk, base: list[str], deleter: str) -> list[int]:
+    """Indexes into `base` of the lines `deleter` deleted. Refuses when it did anything else."""
+    side = _side(hunk, deleter)
     deleted: list[int] = []
-    matcher = difflib.SequenceMatcher(None, base, hunk.theirs, autojunk=False)
-    for tag, b0, b1, t0, _t1 in matcher.get_opcodes():
+    matcher = difflib.SequenceMatcher(None, base, side, autojunk=False)
+    for tag, b0, b1, s0, _s1 in matcher.get_opcodes():
         if tag == "delete":
             deleted.extend(range(b0, b1))
         elif tag != "equal":
-            raise Refusal("%s: theirs adds or rewrites lines relative to base (first: %r), so "
+            raise Refusal("%s: %s adds or rewrites lines relative to base (first: %r), so "
                           "it is not a pure deletion; resolve it with another rule"
-                          % (_where(hunk), _body(hunk.theirs[t0])))
+                          % (_where(hunk), deleter, _body(side[s0])))
     return deleted
 
 
-def _ours_minus_theirs_deletions(hunk: Hunk) -> list[str]:
-    """Ours with the base lines theirs deleted removed: base -> theirs replayed onto ours.
+def _minus_deletions(hunk: Hunk, kind: RuleKind) -> list[str]:
+    """The kept side without the base lines the other side deleted: that deletion replayed onto it.
 
-    Each deleted base line is located in ours through the base -> ours alignment, never by text
-    alone, so a line ours added that happens to read the same is not the one removed.
+    Each deleted base line is located in the kept side through the alignment with base, never by
+    text alone, so a line that side added that happens to read the same is not the one removed.
     """
+    keeper, deleter = _MINUS_SIDES[kind]
     base = hunk.base
     if base is None:
         raise Refusal("%s has no ||||||| base section, so `%s` cannot apply"
-                      % (_where(hunk), RuleKind.OURS_MINUS_THEIRS_DELETIONS.value))
-    deleted = _deleted_base_lines(hunk, base)
-    in_ours: dict[int, int] = {}
-    matcher = difflib.SequenceMatcher(None, base, hunk.ours, autojunk=False)
-    for tag, b0, b1, o0, _o1 in matcher.get_opcodes():
-        if tag == "equal":
-            in_ours.update((b0 + k, o0 + k) for k in range(b1 - b0))
+                      % (_where(hunk), kind.value))
+    deleted = _deleted_base_lines(hunk, base, deleter)
+    side = _side(hunk, keeper)
+    kept = _aligned(base, side)
     for index in deleted:
         line = base[index]
-        if index not in in_ours:
-            raise Refusal("%s: ours does not keep the line theirs deleted (%r) verbatim, so "
-                          "there is nothing exact to remove" % (_where(hunk), _body(line)))
-        if hunk.ours.count(line) > base.count(line):
-            raise Refusal("%s: ours holds more copies of the line theirs deleted (%r) than base "
-                          "does, so which one to remove is a guess" % (_where(hunk), _body(line)))
-    drop = {in_ours[index] for index in deleted}
-    return [line for i, line in enumerate(hunk.ours) if i not in drop]
+        if index not in kept:
+            raise Refusal("%s: %s does not keep the line %s deleted (%r) verbatim, so "
+                          "there is nothing exact to remove"
+                          % (_where(hunk), keeper, deleter, _body(line)))
+        if side.count(line) > base.count(line):
+            raise Refusal("%s: %s holds more copies of the line %s deleted (%r) than base "
+                          "does, so which one to remove is a guess"
+                          % (_where(hunk), keeper, deleter, _body(line)))
+    drop = {kept[index] for index in deleted}
+    return [line for i, line in enumerate(side) if i not in drop]
 
 
 def _replacement(hunk: Hunk, rule: Rule, read_file, markdown: bool = False) -> list[str]:
@@ -563,8 +591,8 @@ def _replacement(hunk: Hunk, rule: Rule, read_file, markdown: bool = False) -> l
                           "apply (only a diff3-style hunk has one)"
                           % (hunk.n, hunk.start, hunk.end))
         return list(hunk.base)
-    if rule.kind is RuleKind.OURS_MINUS_THEIRS_DELETIONS:
-        return _ours_minus_theirs_deletions(hunk)
+    if rule.kind in _MINUS_SIDES:
+        return _minus_deletions(hunk, rule.kind)
     return list(hunk.ours if rule.kind is RuleKind.OURS else hunk.theirs)
 
 
@@ -676,7 +704,8 @@ def _build_parser() -> EnvelopeArgumentParser:
     ap.add_argument("file", help="the conflicted file")
     ap.add_argument("--hunk", action="append", default=[], metavar="N=RULE",
                     help="rule for hunk N (1-based): ours|theirs|base|both|both-theirs-first|"
-                         "ours-minus-theirs-deletions|auto|auto-theirs-first|file:<path>")
+                         "ours-minus-theirs-deletions|theirs-minus-ours-deletions|"
+                         "auto|auto-theirs-first|file:<path>")
     ap.add_argument("--match", action="append", default=[], metavar="REGEX=RULE",
                     help="rule for the one hunk whose ours or theirs text matches REGEX")
     ap.add_argument("--all", metavar="RULE", help="rule for every hunk no other rule names; `auto` resolves "
@@ -822,7 +851,8 @@ def _resolve(path: Path, args, outcome: _Outcome) -> int:
     outcome.parse = _checked(resolved, suffix, lambda: [
         resolve_text(text, [Rule(kind)] * len(hunks)) for kind in (RuleKind.OURS, RuleKind.THEIRS)
     ], skip=args.no_parse_check)
-    outcome.warnings = duplicated_headings(hunks, rules) if markdown else []
+    outcome.warnings = [*revived_lines(hunks, rules),
+                        *(duplicated_headings(hunks, rules) if markdown else [])]
     outcome.hunks = [_hunk_record(h, r, verdicts[h.n].shape if h.n in verdicts else None)
                      for h, r in zip(hunks, rules)]
     _atomic_write(target, _encode(resolved))
@@ -852,6 +882,38 @@ def duplicated_headings(hunks: list[Hunk], rules: list[Rule]) -> list[str]:
                             "it twice - merge them under one heading with a file: rule (see "
                             "--show %d)" % (hunk.n, hunk.start, hunk.end, head, hunk.n))
     return warnings
+
+
+def _revival(hunk: Hunk, base: list[str], rule: Rule, minus: RuleKind) -> str | None:
+    """The warning for the base lines `rule` brings back although one side dropped them, or None."""
+    keeper, deleter = _MINUS_SIDES[minus]
+    # By text, not by alignment: a line the side only moved is still in it.
+    held = set(_side(hunk, deleter))
+    back = [_body(base[i]) for i in _aligned(base, _side(hunk, keeper))
+            if base[i] not in held and _body(base[i]).strip()]
+    if not back:
+        return None
+    try:
+        _minus_deletions(hunk, minus)
+        did, remedy = "deleted", "`%s` keeps the deletion" % minus.value
+    except Refusal:
+        did, remedy = "deleted or rewrote", ("if that is not meant, write the merged lines with a "
+                                             "file: rule (see --show %d)" % hunk.n)
+    return ("%s: `%s` brings back %d base line(s) that %s %s (first: %r) - %s"
+            % (_where(hunk), rule, len(back), deleter, did, back[0], remedy))
+
+
+def revived_lines(hunks: list[Hunk], rules: list[Rule]) -> list[str]:
+    """A warning per side whose deletion a `both` / `both-theirs-first` hunk undoes.
+
+    Measured: ours had deleted a paragraph, theirs kept it and appended an entry, and `both` put
+    the paragraph back with exit 0 and no word. Only a diff3 hunk shows it: without a base section
+    a line one side deleted looks like a line the other added.
+    """
+    return [warning for hunk, rule in zip(hunks, rules)
+            if hunk.base is not None and rule.kind in (RuleKind.BOTH, RuleKind.BOTH_THEIRS_FIRST)
+            for minus in (RuleKind.THEIRS_MINUS_OURS_DELETIONS, RuleKind.OURS_MINUS_THEIRS_DELETIONS)
+            if (warning := _revival(hunk, hunk.base, rule, minus))]
 
 
 def _report(path: Path, code: int, outcome: _Outcome) -> None:
