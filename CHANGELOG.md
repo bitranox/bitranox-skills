@@ -33,6 +33,8 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ### Fixed
 
+- `compuse-toolbox`: `gate --log` also holds the `--then` follow-up: its command, its output and
+  its exit code, after the verdict. The output is still shown live, stdout and stderr apart.
 - `compuse-toolbox`: `winpytest` deletes the shipped `src.tar` from the project root on the Windows
   host once it is unpacked, before pytest starts.
 

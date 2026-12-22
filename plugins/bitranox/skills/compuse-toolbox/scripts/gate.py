@@ -84,6 +84,12 @@ matches the run headers and nothing the gate itself wrote (a gated command that 
 text can still add a match of its own). When the earlier log cannot be read (a write-only file),
 the line number is left out and the report says the run starts at its own header.
 
+A `--then` follow-up is logged after that report: `=== then: <cmd> ===`, its stdout and stderr as
+they arrive, then `=== then: rc=N ===`, so a push that failed can be read afterwards. The caller
+still gets both streams live, each on its own. On a terminal the follow-up keeps the terminal and
+the log holds only the command and its code. A process the follow-up leaves running does not hold
+the runner, and must redirect its own output: the pipe it inherited closes when the runner exits.
+
 A gate can REWRITE the tree it checks (bmk's `make test` runs `ruff format` and `ruff --fix`, and
 re-locks), so a green run certifies the rewritten tree, not the commit about to be pushed.
 Measured: ALL GATES PASSED, the push went out without the two files the gate had fixed, and CI
@@ -116,7 +122,9 @@ out to `python3 -m pytest` then died with `No module named pytest` and reported 
 LAUNCH_WITH = "python3"
 
 import argparse
+import codecs
 import hashlib
+import io
 import os
 import re
 import shlex
@@ -124,6 +132,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -931,6 +941,124 @@ def append_verdict(log_path, text: str) -> None:
         print(f"gate: warning: could not append the verdict to {log_path}: {exc}", file=sys.stderr)
 
 
+class _FollowUpLog:
+    """The log while the follow-up runs. A write that fails warns once and never raises.
+
+    By then the follow-up may already have pushed, so the log filling up must not turn its result
+    into a failure of this runner; the caller's own streams still carry the whole output.
+    """
+
+    def __init__(self, path) -> None:
+        self._path = path
+        self._lock = threading.Lock()
+        self._usable = True
+
+    def write(self, text: str) -> None:
+        with self._lock:
+            if not self._usable or not text:
+                return
+            try:
+                with Path(self._path).open("a", encoding="utf-8") as log:
+                    log.write(text)
+            except OSError as exc:
+                self._usable = False
+                print(f"gate: warning: could not append the follow-up's output to {self._path}: "
+                      f"{exc}", file=sys.stderr)
+
+
+class _Relay(threading.Thread):
+    """Copies one of the follow-up's streams to the caller's own stream and to the log, live.
+
+    The caller gets the bytes unchanged; the log gets them decoded, with an undecodable byte
+    replaced, so it stays readable as UTF-8 beside the gates' output.
+    """
+
+    def __init__(self, source, target, log: _FollowUpLog) -> None:
+        super().__init__(daemon=True)
+        self._source, self._target, self._log = source, target, log
+        self._decoder = io.IncrementalNewlineDecoder(
+            codecs.getincrementaldecoder("utf-8")(errors="replace"), translate=True)
+        self.pieces = 0
+        self.waiting = False
+        """True while it waits for the follow-up to write, and not on a slow reader."""
+
+    def run(self) -> None:
+        while piece := self._next_piece():
+            self.pieces += 1
+            # The log first: whatever a reader has seen, the log already holds.
+            self._log.write(self._decoder.decode(piece))
+            self._show(piece)
+        self._log.write(self._decoder.decode(b"", final=True))
+
+    def _next_piece(self) -> bytes:
+        self.waiting = True
+        try:
+            return self._source.read1(_READ_PIECE)
+        finally:
+            self.waiting = False
+
+    def _show(self, piece: bytes) -> None:
+        if self._target is None:
+            return
+        try:
+            self._target.write(piece)
+            self._target.flush()
+        except (OSError, ValueError):
+            # The caller stopped reading. The follow-up runs on and the log still gets the rest.
+            self._target = None
+
+
+#: How long an output pipe may stay silent after the follow-up itself has exited. Only a process it
+#: left running still holds the pipe then, and waiting for that one would hang the runner.
+_LEFTOVER_SECONDS = 1.0
+
+
+def _finish_relays(relays: list[_Relay]) -> None:
+    """Wait until the relays copied everything the follow-up wrote, but not on a leftover process."""
+    for relay in relays:
+        seen, since = relay.pieces, time.monotonic()
+        while relay.is_alive():
+            relay.join(0.05)
+            if not relay.waiting or relay.pieces != seen:
+                seen, since = relay.pieces, time.monotonic()
+            elif time.monotonic() - since > _LEFTOVER_SECONDS:
+                break
+
+
+def run_follow_up(command: str, log_path, settings: GateSettings) -> int:
+    """Run `command` through a shell, its output shown live AND appended to the log; its own code.
+
+    On a terminal the follow-up keeps it (an editor, a password prompt and a progress bar need
+    one), so the log then holds the command and its exit code and says where the output went.
+    """
+    log = _FollowUpLog(log_path)
+    log.write(f"\n=== then: {command} ===\n")
+    if sys.stdout.isatty() or sys.stderr.isatty():
+        log.write("(its output went to the terminal)\n")
+        returncode = subprocess.run(command, shell=True, check=False, cwd=settings.cwd,
+                                    env=settings.child_env()).returncode
+    else:
+        returncode = _run_relayed(command, log, settings)
+    log.write(f"\n=== then: rc={returncode} ===\n")
+    return returncode
+
+
+def _run_relayed(command: str, log: _FollowUpLog, settings: GateSettings) -> int:
+    proc = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            cwd=settings.cwd, env=settings.child_env())
+    relays = [_Relay(proc.stdout, getattr(sys.stdout, "buffer", None), log),
+              _Relay(proc.stderr, getattr(sys.stderr, "buffer", None), log)]
+    for relay in relays:
+        relay.start()
+    try:
+        returncode = proc.wait()
+    except BaseException:
+        proc.kill()
+        raise
+    _finish_relays(relays)
+    return returncode
+
+
 def red_status(report: GateReport) -> int:
     """The exit code for a red report: the failing gate's OWN code where that is unambiguous.
 
@@ -1141,7 +1269,10 @@ def _main(argv=None) -> int:
                         "path, so two concurrent runs appended into a single file and a reader "
                         "could not tell whose output was whose]")
     p.add_argument("--summary", default="", help="regex; matching output lines are shown per gate")
-    p.add_argument("--then", default="", help="run ONLY if every gate passed")
+    p.add_argument("--then", default="", help="a shell command run ONLY if every gate passed. Its output is shown live and "
+                        "appended to the log, followed by its exit code; on a terminal it keeps "
+                        "the terminal and the log holds the command and the code only. A process "
+                        "it leaves running must redirect its own output")
     p.add_argument("--cwd", default=None,
                    help="run every gate (and --then) in this directory; gates have no shell, so "
                         "this is how to say `cd DIR && ...`")
@@ -1257,11 +1388,10 @@ def _main(argv=None) -> int:
         # tool's guarantee is that a GATE's status is never masked by a pipe - it was never
         # that the follow-up avoids a shell. By here every gate has already passed.
         print(f"\ngates green -> running: {args.then}")
-        # The child writes straight to the shared descriptor while print() sits in Python's
-        # buffer, which is block-sized on a pipe - unflushed, the follow-up's output came FIRST.
+        # The follow-up's output goes out below Python's text buffer, which is block-sized on a
+        # pipe - unflushed, that output came FIRST.
         sys.stdout.flush()
-        return subprocess.run(args.then, shell=True, check=False, cwd=shared.cwd,
-                              env=shared.child_env()).returncode
+        return run_follow_up(args.then, log_path, shared)
     return 0
 
 
