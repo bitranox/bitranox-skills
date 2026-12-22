@@ -44,9 +44,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   ends, main's backstop for a background controller, a findings file for the lens review, and the
   full gate before the final review.
 - process-plan-writing-plans: the version of an update test's build, a marker that keeps ruff out of
-  a plan, replacing an existing system, quoting a wrapper's `except` clauses, twin edits in one step,
-  and the gate's own edits in a replayed plan.
-- coding-bash-reference: a script's own folder with `cd -P`, and what zsh does to `$0` in a function.
+  a plan, replacing an existing system, quoting a wrapper's `except` clauses, twin edits in one
+  step, and the gate's own edits in a replayed plan.
+- coding-bash-reference: a script's own folder with `cd -P`, and what zsh does to `$0` in a
+  function.
 - process-test-design: a process-tree kill test proves the grandchild ran, and recorded timing tests
   are fixed together.
 - infra-proxmox: the characters a snapshot name may hold.

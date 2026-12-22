@@ -282,6 +282,12 @@ PIPAPI_PYTHON_LOCATION="$PWD/.venv/bin/python" "$(uv tool dir)/bmk/bin/pip-audit
 equals the `id` or one of the `aliases` of some `dependencies[].vulns[]` item in that report;
 delete the rest.
 
+**An advisory with no fixed release fails the gate although your code is fine.** `pip_audit` runs
+beside the Linux tests and linters, which still finish, but no later stage starts, so the Windows
+tests never run. Whether to ignore the advisory is the user's decision. Before you ask, add the id
+to `ignore-vulns` without committing it and run `make test`, so the question comes with the state
+of the whole gate; then take it out again. Do not run `make push` meanwhile: it commits the entry.
+
 **`No module named pip` from pip-audit means the audited venv has no pip.** pip-audit runs
 `<interpreter> -m pip`, and a uv-built venv ships no pip, so before every audit the `pip_audit`
 stage runs `uv pip install --python <audited interpreter> --upgrade pip`. That step is
