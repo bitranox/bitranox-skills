@@ -29,7 +29,9 @@ compared (no marketplace checkout) passes and says so through additionalContext.
 Checks:
   1. tests-exist  - every skill/hook package that ships non-demo .py has a tests/ dir
                     with at least one test_*.py (demos/ and examples/ are exempt).
-  2. pytest       - the test suite passes (hook mode: the fast hooks/tests; CI: all).
+  2. pytest       - the test suite passes. --ci and --pre-push run all of it; a push seen by the
+                    hook runs hooks/tests, unless a green --pre-push verdict of the same commit is
+                    recorded; a commit runs the tests its changed files reach (`commit_suite`).
   3. json-valid   - plugin.json, marketplace.json, hooks.json, dispatch.json all parse.
   4. lf-endings   - no tracked *.py/*.sh/*.json/*.jsonl contains a CRLF.
   5. version-bump - HOOK MODE ONLY (maintainer pre-commit): if anything under plugins/
@@ -79,6 +81,10 @@ is under `VERDICT_MAX_AGE` old prints so and exits 0 without running the checks.
 `bash githooks/pre-push < /dev/null`, the same mode and dependency set, so the push after it reuses
 its verdict instead of running the ~12-minute suite a second time on one state.
 
+Hook mode has a deadline: Claude Code gives a hook 600 s, and a hook past it does not stop the
+command it was checking. `HOOK_DEADLINE_SECONDS` after the gate started, a suite still running is
+ended with everything it started, and the commit or push is refused as not checked.
+
 Decisions:
   - The key is HEAD, origin/master, `sys.version` with every installed distribution, `claude
     --version`, the denylist digest and each mirror twin's HEAD and published commit
@@ -113,6 +119,28 @@ Decisions:
     first misses origin/master and the dependencies, the second credits a state no commit holds.
   - Rejected: recording a `--no-pytest` run: it did not run the suite. Pinned by
     test_a_run_without_pytest_records_no_verdict.
+  - A suite that runs past the hook deadline refuses the command, naming the time and the by-hand
+    gate; it never passes as "could not tell" (user decision 2026-12-14). hook_server.py refuses
+    too, later, for a gate that hangs anywhere else. Pinned by
+    test_a_suite_past_the_deadline_is_ended_and_refuses_the_commit.
+  - A commit runs only the tests its changes reach, a push the whole suite (user decision
+    2026-12-14; measured: hooks/tests alone takes 538 s of the 600 s a hook gets, while the median
+    commit of a month reaches 77 s of it).
+    Pinned by test_a_commit_runs_only_the_tests_its_change_reaches and
+    test_a_push_in_hook_mode_runs_every_hook_test.
+  - A push seen by the hook skips pytest when a `--pre-push` verdict for the same HEAD and
+    origin/master is green, fresh and the tree clean, whatever interpreter wrote it: the git hook
+    that follows still judges the full key, and without this a machine too slow for the deadline
+    could never push from Claude Code. Every other check still runs. A push git runs no pre-push
+    hook for (`--no-verify`, no core.hooksPath) gets no such credit. Pinned by
+    test_a_push_in_hook_mode_accepts_the_green_pre_push_verdict,
+    test_a_push_without_the_git_hook_runs_every_hook_test and
+    test_a_verdict_of_another_commit_does_not_spare_a_push_the_suite.
+  - Hook mode splits the suite over up to `HOOK_SHARDS` pytest processes: in one process all hook
+    tests take 538 s, so a change that selects them all could never be committed within 540 s.
+    Pinned by test_a_large_suite_is_split_over_several_processes.
+  - Rejected: `onFailure: "block"` on the hooks.json entry. It would refuse every matched tool call
+    in every repo whenever the server fails, not only an unchecked commit.
   - A walk over a skill dir never enters a Windows junction (`hc.rglob_skipping_junctions`):
     Path.rglob enters one, and one pointing at an ancestor repeats the tree or never ends.
 
@@ -137,6 +165,7 @@ import traceback
 import xml.etree.ElementTree as ET
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -146,8 +175,10 @@ _HOOKS_DIR = Path(__file__).resolve().parent
 if str(_HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOKS_DIR))
 
+import commit_suite  # noqa: E402
 import harness_checks as hc  # noqa: E402
 import mirrored_skills  # noqa: E402
+import process_tree  # noqa: E402
 import shell_text  # noqa: E402
 import secret_patterns  # noqa: E402
 import skill_decisions  # noqa: E402
@@ -1104,6 +1135,14 @@ def module_installed(module: str) -> bool:
 #: `shell_text.refuse`, which also tells the model that nothing in the refused call ran.
 COULD_NOT_RUN = 2
 
+#: Seconds after its start at which a hook-mode gate stops the suite and refuses the command. Below
+#: hook_server.CHILD_TIMEOUT_SECONDS, so this refusal, which can name the suite, comes first.
+HOOK_DEADLINE_SECONDS = 540.0
+
+#: Pytest processes a hook-mode gate runs at once, and the fewest test files worth one more.
+HOOK_SHARDS = 3
+_SHARD_FILES = 8
+
 
 class _CouldNotRun(str):
     """A failure line that means the check could not run, not that it found something.
@@ -1421,41 +1460,62 @@ def failure_report(report: StrPath, text: str = "") -> list[str]:
     return lines
 
 
+def _not_finished(root: Path, seconds: float) -> list[str]:
+    return could_not_run([
+        "pytest did not finish within %.0f s, so nothing was checked and the command is refused." % seconds,
+        "  (Claude Code stops a hook at 600 s and would then run the command unchecked.)",
+        "  Run the gate by hand, which has no time limit, in %s:" % root,
+        "      bash githooks/pre-push < /dev/null",
+        "  (more than ten minutes: run it in the background). A push within the hour reuses its green",
+        "  verdict, if origin/master has not moved and the tree holds no uncommitted or untracked file.",
+        "  A commit reads no verdict: retry it when the machine is less busy, with fewer files, or ask the",
+        "  user to run it in a terminal, where this gate does not run. Send a commit and a push that are",
+        "  one command as two."])
+
+
 def check_pytest(root: Path, paths: Iterable[Path], baseline: int = 0,
-                 launcher: SuiteLauncher | None = None) -> list[str]:
+                 launcher: SuiteLauncher | None = None, timeout: float | None = None) -> list[str]:
+    """Run the suite over ``paths``; ``timeout`` seconds later end it and report it as not run."""
     target = [p for p in paths if p.exists()]
     if not target:
         return []  # hook mode pointed at a tests dir that is absent: the one legitimate empty case
-    with tempfile.TemporaryDirectory() as tmp:
+    # On Windows a process that outlived the run can hold output.txt open; an error in this cleanup
+    # would leave main as an exception, which passes the commit.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         report = Path(tmp) / "junit.xml"
-        return _check_pytest_run(root, target, report, baseline, launcher)
+        return _check_pytest_run(root, target, report, baseline, launcher, timeout)
 
 
 def _check_pytest_run(root: Path, target: Sequence[Path], report: Path, baseline: int,
-                      launcher: SuiteLauncher | None = None) -> list[str]:
+                      launcher: SuiteLauncher | None = None, timeout: float | None = None) -> list[str]:
+    # Relative to the cwd below: a commit can name over 200 files, and Windows caps a command line.
+    target = [p.relative_to(root) if p != root and p.is_relative_to(root) else p for p in target]
     # xunit1 adds each test's `file`, which `failure_report` needs to rebuild the node id.
     cmd = pytest_argv(root, target, launcher) + ["--junitxml=" + str(report),
                                                  "-o", "junit_family=xunit1"]
+    output = report.with_name("output.txt")
     try:
-        # encoding is explicit because text=True alone decodes with the machine locale codec,
-        # which is cp1252 on a German Windows and corrupts any non-ASCII test output.
-        out = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", env=launcher.env if launcher else None)
+        code = process_tree.run_bounded(cmd, cwd=str(root), env=launcher.env if launcher else None,
+                                        output=output, timeout=timeout)
+        # Decoded explicitly: the machine locale codec (cp1252 on a German Windows) corrupts any
+        # non-ASCII test output.
+        text = output.read_text(encoding="utf-8", errors="replace")
     except Exception as exc:  # noqa: BLE001
         return could_not_run([f"Could not run pytest: {exc}"])
-    text = out.stdout or out.stderr or ""
-    if out.returncode == 5:
+    if code is None:
+        return _not_finished(root, timeout or 0.0)
+    if code == 5:
         return could_not_run([
             "pytest collected no tests - the suite did not run.",
             "  An empty run is a defect, not a pass: check the target paths and conftest imports."])
-    if out.returncode != 0:
+    if code != 0:
         tail = [f"  {ln}" for ln in text.strip().splitlines()[-15:]]
-        if out.returncode == 1:
+        if code == 1:
             # tests ran and some failed: a finding. Named from the junit report, every one of them.
             return failure_report(report, text) or ["pytest failed:"] + tail
         # 2 interrupted (a module that cannot be imported lands here), 3 internal error, 4 usage
         # error, negative a signal: pytest produced no test result to judge.
-        return could_not_run(["pytest did not complete (exit %d):" % out.returncode] + tail)
+        return could_not_run(["pytest did not complete (exit %d):" % code] + tail)
     problems = floor_problems(report, baseline)
     if problems:
         return problems
@@ -4293,12 +4353,10 @@ def _key_digest(key: VerdictKey) -> str:
     return _digest(json.dumps(key, sort_keys=True).encode("utf-8"))
 
 
-def read_verdict(root: StrPath, key: VerdictKey, now: float) -> float | None:
-    """When the green verdict for exactly ``key`` was written, or None when there is none to reuse.
+def _fresh_verdict(root: StrPath, now: float) -> Mapping[str, Any] | None:
+    """The recorded pre-push verdict, whatever its key, while it is under `VERDICT_MAX_AGE` old.
 
-    A missing, unreadable or malformed file, another key, and an age outside 0 to `VERDICT_MAX_AGE`
-    all read as none: the worst a bad file can do is cost one gate run. The lower bound keeps a
-    clock set back after the write from stretching a verdict's life."""
+    The lower bound keeps a clock set back after the write from stretching a verdict's life."""
     path = _verdict_path(root)
     try:
         record = json.loads(path.read_text(encoding="utf-8")) if path else None
@@ -4307,9 +4365,33 @@ def read_verdict(root: StrPath, key: VerdictKey, now: float) -> float | None:
     if not _is_json_object(record) or record.get("mode") != "pre-push":
         return None
     written = record.get("written")
-    if record.get("digest") != _key_digest(key) or not isinstance(written, (int, float)):
+    if not isinstance(written, (int, float)):
         return None
-    return float(written) if 0 <= now - written <= VERDICT_MAX_AGE else None
+    return record if 0 <= now - written <= VERDICT_MAX_AGE else None
+
+
+def suite_passed_for_head(root: Path, now: float) -> bool:
+    """Did a `--pre-push` run pass for exactly this commit, against this origin/master?
+
+    Leaves the environment part of the key to the git pre-push hook (see the Decisions)."""
+    if os.environ.get(VERDICT_NO_REUSE_ENV):
+        return False
+    record = _fresh_verdict(root, now)
+    commits = verdict_key(root, lambda _root: [])
+    recorded = record.get("key") if record else None
+    return bool(commits and isinstance(recorded, list) and recorded[:len(commits)] == commits
+                and tree_is_clean(root))
+
+
+def read_verdict(root: StrPath, key: VerdictKey, now: float) -> float | None:
+    """When the green verdict for exactly ``key`` was written, or None when there is none to reuse.
+
+    A missing, unreadable or malformed file, another key, and an age outside 0 to `VERDICT_MAX_AGE`
+    all read as none: the worst a bad file can do is cost one gate run."""
+    record = _fresh_verdict(root, now)
+    if record is None or record.get("digest") != _key_digest(key):
+        return None
+    return float(record["written"])
 
 
 def record_verdict(root: StrPath, key: VerdictKey, now: float) -> None:
@@ -4359,6 +4441,83 @@ def _settle_verdict(root: Path, start: VerdictKey | None, why_not: str, failures
           % (start[0][1][:12], VERDICT_MAX_AGE // 60))
 
 
+@dataclass(frozen=True)
+class HookSuite:
+    """What a hook-mode gate runs of pytest: the targets, and when it must be over."""
+
+    paths: tuple[Path, ...]
+    ends_at: float
+    """`time.monotonic` instant past which the suite is ended and the command refused."""
+
+
+def _shards(paths: Sequence[Path]) -> list[list[Path]]:
+    """``paths`` dealt into up to `HOOK_SHARDS` lists of test files, a directory as its files."""
+    files = sorted({file for path in paths for file in (path.glob("test_*.py") if path.is_dir() else [path])
+                    if file.is_file()},
+                   key=lambda file: (-file.stat().st_size, file))
+    count = max(1, min(HOOK_SHARDS, (os.cpu_count() or 1) // 2, len(files) // _SHARD_FILES))
+    return [shard for shard in (files[start::count] for start in range(count)) if shard]
+
+
+def run_shards(root: Path, suite: HookSuite, check: Callable[..., list[str]],
+               launcher: SuiteLauncher | None) -> list[str]:
+    """Run ``suite`` in several pytest processes at once; every distinct failure of any of them."""
+    def run(shard: list[Path]) -> list[str]:
+        # At least a second, so a gate already past its end still gets the refusal that says so.
+        return check(root, shard, launcher=launcher, timeout=max(1.0, suite.ends_at - time.monotonic()))
+
+    shards = _shards(suite.paths)
+    if not shards:
+        return []
+    with ThreadPoolExecutor(max_workers=len(shards)) as pool:
+        results = list(pool.map(run, shards))
+    failures: list[str] = []
+    for result in results:
+        failures += [line for line in result if line not in failures]
+    return failures
+
+
+def _head_text(root: Path, rel: str) -> str | None:
+    data = _checked_out_bytes(root, "HEAD", rel)
+    return None if data is None else data.decode("utf-8", "replace")
+
+
+def _pre_push_hook_runs(root: Path, command: str) -> bool:
+    """Will git run its pre-push hook for ``command``? `--no-verify` or an unset core.hooksPath skip it."""
+    if "--no-verify" in command or "hookspath" in command.lower():
+        return False
+    rc, path, _err = _git(root, "rev-parse", "--git-path", "hooks/pre-push")
+    hook = root / path.strip()
+    return rc == 0 and hook.is_file() and os.access(hook, os.X_OK)
+
+
+def hook_suite(root: Path, stage: Stage, publishes: bool, ends_at: float, credited: bool) -> HookSuite:
+    """The suite of a gated command: what a commit reaches, or every hook test for a push.
+
+    ``credited``: a green pre-push verdict covers the push. What is printed goes to stderr, since
+    stdout must hold nothing but the hook's JSON answer."""
+    whole = (root / "plugins" / "bitranox" / "hooks" / "tests",)
+    if not _is_commit(stage):
+        if credited:
+            print("  pytest: not run, a green pre-push verdict for this commit is recorded", file=sys.stderr)
+            return HookSuite((), ends_at)
+        return HookSuite(whole, ends_at)
+    if publishes:
+        return HookSuite(whole, ends_at)
+    rc, changed = _shipped_changes(root, stage, publishes=False)
+    if rc:
+        return HookSuite(whole, ends_at)
+    try:
+        chosen = commit_suite.select(root, changed, lambda rel: _head_text(root, rel))
+    except Exception as exc:  # noqa: BLE001 - a crash in hook mode passes the commit; run everything instead
+        chosen = commit_suite.Selection(whole, "the selection failed (%s)" % type(exc).__name__)
+    print("  pytest: %d changed file(s) select %d test path(s)%s" % (
+        len(changed), len(chosen.paths),
+        ", the whole hook suite among them: " + chosen.whole_because if chosen.whole_because else ""),
+        file=sys.stderr)
+    return HookSuite(chosen.paths, ends_at)
+
+
 class GateParts:
     """The collaborators the gate reaches beyond its arguments, as one bundle a caller can replace.
 
@@ -4389,7 +4548,7 @@ class GateParts:
 def run_checks(root: Path, ci: bool, full_pytest: bool | None = None, run_pytest: bool = True,
                baseline: int = 0, mirror_at: Stage = STAGE_INDEX, notices: list[str] | None = None,
                publishes: bool = False, is_installed: Callable[[str], bool] | None = None,
-               parts: GateParts | None = None) -> list[str]:
+               parts: GateParts | None = None, suite: HookSuite | None = None) -> list[str]:
     """`ci` picks the CHECK SET (CI omits the maintainer-only ones); `full_pytest` picks the pytest
     SCOPE and defaults to `ci`. They are separate axes because a pre-push is BOTH: the maintainer
     (so version-bump, skill-review and mirrors apply) and the last gate before CI (so it runs the
@@ -4400,7 +4559,8 @@ def run_checks(root: Path, ci: bool, full_pytest: bool | None = None, run_pytest
     model (`check_skill_mirrors`).
     `is_installed` answers whether THIS interpreter has a module (`pytest_interpreter`); a test
     passes one to stand in for a session interpreter that lacks the CI set. `parts` carries the
-    other collaborators (`GateParts`)."""
+    other collaborators (`GateParts`). `suite` replaces the pytest scope and bounds its time
+    (`hook_suite`); without it hooks/tests, or everything under `full_pytest`, runs unbounded."""
     parts = parts or GateParts()
     if full_pytest is None:
         full_pytest = ci
@@ -4455,6 +4615,8 @@ def run_checks(root: Path, ci: bool, full_pytest: bool | None = None, run_pytest
     launcher, missing_deps = pytest_interpreter(root, is_installed=is_installed, which=parts.which)
     failures += missing_deps
     if not missing_deps:
+        if suite is not None:
+            return failures + run_shards(root, suite, parts.pytest_check, launcher)
         pytest_paths = [root] if full_pytest else [root / "plugins" / "bitranox" / "hooks" / "tests"]
         failures += parts.pytest_check(root, pytest_paths, baseline=baseline if full_pytest else 0,
                                        launcher=launcher)
@@ -4689,6 +4851,7 @@ exit codes (CLI modes): 0 clean, 1 a finding, 2 could not run. Hook mode exits 2
 
 def main(parts: GateParts | None = None) -> int:
     """The gate's entry point for every mode; ``parts`` replaces its collaborators (`GateParts`)."""
+    started = time.monotonic()
     args = sys.argv[1:]
     if "--help" in args or "-h" in args:
         print(USAGE, end="")
@@ -4820,9 +4983,14 @@ def main(parts: GateParts | None = None) -> int:
             return 0
 
     notices: list[str] | None = [] if hook_mode else None
+    suite = None
+    if hook_mode:
+        credited = (not _is_commit(stage) and _pre_push_hook_runs(root, command)
+                    and suite_passed_for_head(root, parts.clock()))
+        suite = hook_suite(root, stage, publishes, started + HOOK_DEADLINE_SECONDS, credited)
     failures = run_checks(root, ci, full_pytest=ci or pre_push,
                           run_pytest=run_pytest, baseline=expected_collected(root), mirror_at=stage,
-                          notices=notices, publishes=publishes, parts=parts)
+                          notices=notices, publishes=publishes, parts=parts, suite=suite)
     if verdicts:
         _settle_verdict(root, start, why_not, failures, parts)
 

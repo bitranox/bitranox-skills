@@ -143,7 +143,8 @@ class Server:
         self._pending: dict = {}
         self._next = 1000
         threading.Thread(target=self._read_stdout, daemon=True).start()
-        threading.Thread(target=self._read_stderr, daemon=True).start()
+        self._stderr_reader = threading.Thread(target=self._read_stderr, daemon=True)
+        self._stderr_reader.start()
 
     def _read_stdout(self):
         for line in self.proc.stdout:
@@ -202,6 +203,8 @@ class Server:
         return reply["result"]
 
     def stderr_text(self):
+        if self.proc.poll() is not None:
+            self._stderr_reader.join(timeout=10)  # the last chunk may still be in the pipe
         return bytes(self.stderr).decode("utf-8", "replace")
 
     def close(self):
@@ -836,3 +839,74 @@ def test_the_key_scan_reports_a_script_reading_a_key_the_list_does_not_carry(tmp
     listing["PreToolUse"].append({"script": "zz-reads-prompt-id.py"})
     (hooks / "dispatch.json").write_text(json.dumps(listing), encoding="utf-8", newline="\n")
     assert _event_keys_read(hooks) - set(S.INPUT_FIELDS) == {"prompt_id"}
+
+
+# --- a child that runs out of time -------------------------------------------------------------
+
+
+def _slow_dispatcher(tmp_path, body, child_timeout):
+    """A dispatcher over the real hooks whose child process runs ``body`` instead of the dispatch."""
+    hooks = _hooks_copy(tmp_path)
+    (hooks / "hook_dispatch.py").write_text(body, encoding="utf-8", newline="\n")
+    neutral = tmp_path / "neutral"
+    neutral.mkdir()
+    return S.ResidentDispatcher(neutral=neutral, hooks_dir=hooks, child_timeout=child_timeout)
+
+
+def _hook_call(command, cwd, home):
+    return S.HookCallInput.from_arguments(_project(_event(command, cwd, home)))
+
+
+def test_a_gated_child_past_its_time_answers_deny(tmp_path, world):
+    cwd, home = world
+    dispatcher = _slow_dispatcher(tmp_path, "import time\ntime.sleep(120)\n", 2.0)
+    started = time.monotonic()
+    answer = dispatcher(_hook_call("git commit -F msg.txt", cwd, home)).answer
+    assert time.monotonic() - started < 60
+    said = json.loads(answer.stdout)["hookSpecificOutput"]
+    assert (said["hookEventName"], said["permissionDecision"]) == ("PreToolUse", "deny")
+    assert "did not finish within 2 s" in said["permissionDecisionReason"]
+    assert "bash githooks/pre-push < /dev/null" in said["permissionDecisionReason"]
+
+
+def test_an_ungated_child_past_its_time_still_answers_is_error(tmp_path, world):
+    """The lock is held, so an ordinary command lands in a child as well."""
+    cwd, home = world
+    dispatcher = _slow_dispatcher(tmp_path, "import time\ntime.sleep(120)\n", 2.0)
+    dispatcher._lock_wait = 0.1
+    dispatcher._gate = dispatcher._load_gate()
+    with dispatcher._lock, pytest.raises(S.ChildTimedOut):
+        dispatcher(_hook_call("ls", cwd, home))
+
+
+def test_a_gated_child_past_its_time_is_refused_while_the_lock_is_busy(tmp_path, world):
+    cwd, home = world
+    dispatcher = _slow_dispatcher(tmp_path, "import time\ntime.sleep(120)\n", 2.0)
+    dispatcher._lock_wait = 0.1
+    dispatcher._gate = dispatcher._load_gate()
+    with dispatcher._lock:
+        assert '"deny"' in dispatcher(_hook_call("git push", cwd, home)).answer.stdout
+
+
+def test_a_gated_child_that_crashes_still_answers_is_error(tmp_path, world):
+    cwd, home = world
+    dispatcher = _slow_dispatcher(tmp_path, "raise SystemExit(3)\n", 60.0)
+    with pytest.raises(S.ChildDispatchFailed, match="exit 3"):
+        dispatcher(_hook_call("git commit -F msg.txt", cwd, home))
+
+
+def test_a_restart_waits_as_long_as_a_gated_child_may_run():
+    """A server that exits earlier drops the gate's call, and its commit runs unchecked."""
+    assert S._RESTART_GRACE_SECONDS >= S.CHILD_TIMEOUT_SECONDS
+
+
+def test_only_one_worker_waits_for_a_restart(monkeypatch):
+    ended = []
+    monkeypatch.setattr(S.os, "_exit", ended.append)
+    server = object.__new__(S._Server)
+    server._active_lock, server._active, server._exiting = threading.Lock(), 1, True
+    server._exit_when_idle()
+    assert ended == []
+    server._exiting = False
+    server._exit_when_idle()
+    assert ended == [0]

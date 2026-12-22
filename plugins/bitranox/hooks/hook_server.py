@@ -49,6 +49,15 @@ Decisions:
   line "bitranox hook server: <ExceptionType> in <stage>", which Claude Code records as a
   non-blocking hook error: still fail-open, but visible. Pinned by
   ::test_a_raising_dispatch_answers_is_error_and_one_stderr_line_without_the_payload.
+- A child dispatch of a gated event (a git commit or push, a gh pr create) that runs past
+  CHILD_TIMEOUT_SECONDS answers a PreToolUse deny, not isError: isError lets the command run, and
+  a slow gate would then pass everything unchecked. Every other failure stays fail-open, a timed
+  out child of an ungated event and a gate child that crashed included. Pinned by
+  ::test_a_gated_child_past_its_time_answers_deny,
+  ::test_an_ungated_child_past_its_time_still_answers_is_error and
+  ::test_a_gated_child_that_crashes_still_answers_is_error. (User decision 2026-12-14.)
+  - Rejected: `onFailure: "block"` in hooks.json, which would refuse every matched tool call, in
+    every repo, whenever this server fails to start or answer.
 - Stderr carries the exception type and the stage only. Payload text, the scripts' collected
   stderr and tracebacks go there only under BITRANOX_HOOK_SERVER_DEBUG=1: Claude Code keeps an MCP
   server's stderr in its MCP log files even without --debug (measured). Pinned by
@@ -185,10 +194,13 @@ MAX_ANSWER_BYTES: Final = 8 * 1024 * 1024
 _READ_PIECE: Final = 1024 * 1024
 _ID_WINDOW: Final = 512
 LOCK_WAIT_SECONDS: Final = 5.0
-# Claude Code cancels an mcp_tool hook at 600 s; a child dispatch is killed just before that.
-CHILD_TIMEOUT_SECONDS: Final = 590.0
+# Claude Code cancels an mcp_tool hook at 600 s, and the command then runs. A child dispatch is
+# killed early enough to answer before that after up to two waits of LOCK_WAIT_SECONDS, and after
+# repo-gate's own refusal (HOOK_DEADLINE_SECONDS).
+CHILD_TIMEOUT_SECONDS: Final = 580.0
 MAX_IN_FLIGHT: Final = 32
-_RESTART_GRACE_SECONDS: Final = 10.0
+# Long enough for a gated child in flight: dropping its call would run its commit unchecked.
+_RESTART_GRACE_SECONDS: Final = CHILD_TIMEOUT_SECONDS + 2 * LOCK_WAIT_SECONDS
 HEARTBEAT_VERSION: Final = 1
 MAX_ANSWERED_IDS: Final = 1000
 _HOOKS_OFF_ENV: Final = "BITRANOX_HOOKS_OFF"
@@ -422,6 +434,23 @@ class ChildDispatchFailed(_StageError):
     stage = "child"
 
 
+class ChildTimedOut(ChildDispatchFailed):
+    """The child dispatcher ran out of time."""
+
+
+def _unchecked_deny(seconds: float) -> Answer:
+    """Refuse a commit or push whose checks did not finish."""
+    reason = (
+        f"[bitranox: hook_server.py] BLOCKED: the checks of this commit or push did not finish within "
+        f"{seconds:.0f} s, so it was not checked. Nothing in the command ran. Try again when the machine is "
+        "less busy. In the bitranox-skills checkout, run the gate by hand first: "
+        "bash githooks/pre-push < /dev/null. If it hangs every time, tell the user: starting Claude Code "
+        "with BITRANOX_HOOKS_OFF=1 switches this plugin's hooks off.")
+    return Answer(0, json.dumps({"hookSpecificOutput": {
+        "hookEventName": _SERVED_EVENT, "permissionDecision": "deny",
+        "permissionDecisionReason": reason}}), "")
+
+
 def neutral_dir() -> Path:
     """Where the server waits between events: the plugin data dir, else home."""
     data = os.environ.get("CLAUDE_PLUGIN_DATA", "")
@@ -443,7 +472,8 @@ def _existing_dir(cwd: str | None, fallback: Path) -> Path:
 class _Children:
     """The child dispatchers in flight, so the server can end them when it exits."""
 
-    def __init__(self, hooks_dir: Path, env: Mapping[str, str]) -> None:
+    def __init__(self, hooks_dir: Path, env: Mapping[str, str], timeout: float) -> None:
+        self._timeout = timeout
         self._script = hooks_dir / "hook_dispatch.py"
         self._env = dict(env)
         self._lock = threading.Lock()
@@ -453,7 +483,8 @@ class _Children:
         """`hook_dispatch.py --event=<event>` with the event on its stdin: today's command path.
 
         Raises:
-            ChildDispatchFailed: it exited non-zero or ran past CHILD_TIMEOUT_SECONDS.
+            ChildTimedOut: it ran past the timeout.
+            ChildDispatchFailed: it exited non-zero.
         """
         argv = [sys.executable, str(self._script), f"--event={call.hook_event_name or ''}"]
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -461,11 +492,11 @@ class _Children:
         with self._lock:
             self._live.add(proc)
         try:
-            out, err = proc.communicate(call.payload(), timeout=CHILD_TIMEOUT_SECONDS)
+            out, err = proc.communicate(call.payload(), timeout=self._timeout)
         except subprocess.TimeoutExpired:
             _kill(proc)
             proc.communicate()
-            raise ChildDispatchFailed("timed out") from None
+            raise ChildTimedOut("timed out") from None
         finally:
             with self._lock:
                 self._live.discard(proc)
@@ -493,13 +524,14 @@ class ResidentDispatcher:
     """Answer an event through the ResidentRunner under one lock, or as a child dispatcher process."""
 
     def __init__(self, *, neutral: Path, hooks_dir: Path = _HERE, lock_wait: float = LOCK_WAIT_SECONDS,
-                 keep: frozenset[str] = RESIDENT_KEEP) -> None:
+                 keep: frozenset[str] = RESIDENT_KEEP, child_timeout: float = CHILD_TIMEOUT_SECONDS) -> None:
         self._neutral = neutral
         self._hooks_dir = hooks_dir
         self._lock_wait = lock_wait
         self._lock = threading.Lock()
         self._runner = ResidentRunner(hooks_dir=hooks_dir, keep=keep)
-        self._children = _Children(hooks_dir, os.environ)
+        self._child_timeout = child_timeout
+        self._children = _Children(hooks_dir, os.environ, child_timeout)
         self._gate: ModuleType | None = None
         self._restart = False
 
@@ -519,7 +551,7 @@ class ResidentDispatcher:
     def __call__(self, call: HookCallInput) -> Dispatched:
         cwd = _existing_dir(call.cwd, self._neutral)
         if not self._lock.acquire(timeout=self._lock_wait):
-            return Dispatched(self._children.run(call, cwd), self._restart)
+            return self._in_child(call, cwd)
         try:
             refreshed = self._runner.refresh()
             if refreshed.changed:
@@ -534,7 +566,25 @@ class ResidentDispatcher:
                     os.chdir(self._neutral)
         finally:
             self._lock.release()
-        return Dispatched(self._children.run(call, cwd), self._restart)
+        return self._in_child(call, cwd)
+
+    def _in_child(self, call: HookCallInput, cwd: Path) -> Dispatched:
+        """Answer from a child process; a gated event whose child runs out of time is refused.
+
+        The predicate is asked here, not passed in: an event also lands here because the lock was
+        busy. It needs the lock only to load, and a lock still busy then leaves the failure open."""
+        try:
+            return Dispatched(self._children.run(call, cwd), self._restart)
+        except ChildTimedOut:
+            if self._gate is None and self._lock.acquire(timeout=self._lock_wait):
+                try:
+                    self._gate = self._load_gate()
+                finally:
+                    self._lock.release()
+            gate = self._gate
+            if gate is None or not gate.is_gated_event(call.payload().decode("utf-8", "replace")):
+                raise
+            return Dispatched(_unchecked_deny(self._child_timeout), self._restart)
 
     def _is_gated(self, payload: bytes) -> bool:
         """repo-gate-hook's own predicate: would the gate go on to check this event."""
@@ -703,6 +753,7 @@ class _Server:
     settings: _Settings
     _slots: threading.BoundedSemaphore = field(default_factory=lambda: threading.BoundedSemaphore(MAX_IN_FLIGHT))
     _active: int = 0
+    _exiting: bool = False
     _active_lock: threading.Lock = field(default_factory=threading.Lock)
 
     def serve(self, stream: BinaryIO) -> None:
@@ -802,7 +853,14 @@ class _Server:
             self.log.failure(type(exc).__name__, "heartbeat", str(exc))
 
     def _exit_when_idle(self) -> None:
-        """Exit after this answer, once the other calls in flight are answered (bounded)."""
+        """Exit after this answer, once the other calls in flight are answered (bounded).
+
+        One worker waits; a later one that also wants the restart leaves it to that one, so the wait
+        for a long gate does not fill every slot."""
+        with self._active_lock:
+            if self._exiting:
+                return
+            self._exiting = True
         deadline = time.monotonic() + _RESTART_GRACE_SECONDS
         while time.monotonic() < deadline:
             with self._active_lock:

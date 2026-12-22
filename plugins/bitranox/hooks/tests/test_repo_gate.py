@@ -19,6 +19,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -656,22 +657,26 @@ def test_missing_dependencies_are_marked_could_not_run(tmp_path):
     assert RG.check_test_dependencies(tmp_path, is_installed=lambda m: True) == []
 
 
+def _finished(rc, text):
+    """A `process_tree.run_bounded` stand-in: the command wrote ``text`` and exited ``rc``."""
+    def run(cmd, *, output, **_kw):
+        output.write_text(text, encoding="utf-8")
+        return rc
+    return run
+
+
 @pytest.mark.parametrize("rc, could_not_run", [(1, False), (2, True), (3, True), (4, True), (5, True),
                                                (-9, True)])
 def test_check_pytest_marks_every_rc_but_a_test_failure_as_could_not_run(tmp_path, monkeypatch, rc,
                                                                          could_not_run):
-    class Done:
-        returncode = rc
-        stdout = "x\n"
-        stderr = ""
-    monkeypatch.setattr(RG.subprocess, "run", lambda *a, **k: Done())
+    monkeypatch.setattr(RG.process_tree, "run_bounded", _finished(rc, "x\n"))
     lines = RG.check_pytest(tmp_path, [tmp_path])
     assert lines
     assert RG.is_could_not_run(lines) is could_not_run
 
 
 def test_check_pytest_that_cannot_start_is_could_not_run(tmp_path, monkeypatch):
-    monkeypatch.setattr(RG.subprocess, "run", _boom)
+    monkeypatch.setattr(RG.process_tree, "run_bounded", _boom)
     assert RG.is_could_not_run(RG.check_pytest(tmp_path, [tmp_path]))
 
 
@@ -6064,20 +6069,17 @@ def test_failure_report_gives_nothing_it_cannot_ground(tmp_path, shape):
 @pytest.mark.parametrize("shape", ["missing", "truncated", "no failures"])
 def test_a_failed_run_whose_report_cannot_ground_it_falls_back_to_the_output_tail(tmp_path, monkeypatch,
                                                                                  shape):
-    def fake_run(cmd, **_kw):
+    said = "FAILED tests/test_x.py::test_bad - AssertionError: nope\n1 failed in 0.1s\n"
+
+    def fake_run(cmd, **kw):
         report = Path(next(a for a in cmd if a.startswith("--junitxml=")).split("=", 1)[1])
         if shape == "truncated":
             write(report, "<testsuites><testsuite><testcase")
         elif shape == "no failures":
             _junit_cases(report, [_JUNIT_PASS])
+        return _finished(1, said)(cmd, **kw)
 
-        class Done:
-            returncode = 1
-            stdout = "FAILED tests/test_x.py::test_bad - AssertionError: nope\n1 failed in 0.1s\n"
-            stderr = ""
-        return Done()
-
-    monkeypatch.setattr(RG.subprocess, "run", fake_run)
+    monkeypatch.setattr(RG.process_tree, "run_bounded", fake_run)
     tests = tmp_path / "tests"
     tests.mkdir()
 
@@ -6604,3 +6606,206 @@ def test_help_prints_the_modes_before_reading_stdin(flag):
     assert rc == 0, "the gate waited on stdin instead of printing its modes"
     for mode in ("--ci", "--pre-push", "--mirrors", "--mirror-of", "--pytest-only"):
         assert mode in out
+
+
+# ---- hook mode: the deadline, and which tests a commit or a push runs ----------------------------
+
+
+class _Suite:
+    """A `pytest_check` stand-in that records the paths and the timeout it was given."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, root, paths, **kw):
+        self.calls.append(({Path(p).name for p in paths}, kw.get("timeout")))
+        return []
+
+
+def _two_module_repo(root, monkeypatch):
+    """A clean, pushed marketplace whose hook tests are two files, each about one module."""
+    _committed_marketplace(root, monkeypatch)
+    hooks = root / "plugins/bitranox/hooks"
+    for name in ("alpha", "beta"):
+        write(hooks / (name + ".py"), "x = 1\n")
+        write(hooks / "tests" / ("test_%s.py" % name), "import %s\n\n\ndef test_it():\n    pass\n" % name)
+    _g(root, "add", "-A")
+    _g(root, "commit", "-qm", "suite")
+    _g(root, "update-ref", "refs/remotes/origin/master", "HEAD")
+    return root
+
+
+def _pre_push_hook(root):
+    """Install a pre-push hook file git would run."""
+    _g(root, "config", "core.hooksPath", str(root / ".git/own-hooks"))
+    hook = root / ".git/own-hooks/pre-push"
+    write(hook, "#!/bin/sh\n")
+    hook.chmod(0o755)
+
+
+def _hook(monkeypatch, root, command, parts):
+    event = {"tool_name": "Bash", "cwd": str(root), "tool_input": {"command": command}}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
+    monkeypatch.setattr(sys, "argv", ["repo-gate.py"])
+    return RG.main(parts=parts)
+
+
+def test_a_commit_runs_only_the_tests_its_change_reaches(tmp_path, monkeypatch, capsys):
+    root = _two_module_repo(tmp_path, monkeypatch)
+    write(root / "plugins/bitranox/hooks/alpha.py", "x = 2\n")
+    _g(root, "add", "-A")
+    write(root / "plugins/bitranox/hooks/beta.py", "x = 2\n")  # not in the commit
+    suite = _Suite()
+    _hook(monkeypatch, root, "git commit -F msg.txt", _verdict_parts(suite))
+    (names, timeout), = suite.calls
+    assert "test_alpha.py" in names and "test_beta.py" not in names and "tests" not in names
+    assert 0 < timeout <= RG.HOOK_DEADLINE_SECONDS
+    said = capsys.readouterr()
+    assert "changed file(s) select" in said.err
+    assert "select" not in said.out  # stdout holds the hook's JSON answer and nothing else
+
+
+def test_a_crash_in_the_selection_runs_every_hook_test(tmp_path, monkeypatch):
+    """A crash that reached `entry` would pass the commit."""
+    root = _two_module_repo(tmp_path, monkeypatch)
+    write(root / "plugins/bitranox/hooks/alpha.py", "x = 2\n")
+    _g(root, "add", "-A")
+    monkeypatch.setattr(RG.commit_suite, "select", _boom)
+    suite = _Suite()
+    _hook(monkeypatch, root, "git commit -F msg.txt", _verdict_parts(suite))
+    assert {"test_alpha.py", "test_beta.py"} <= suite.calls[0][0]
+
+
+@pytest.mark.parametrize("command", ["git push", "git commit -F msg.txt && git push"])
+def test_a_push_in_hook_mode_runs_every_hook_test(tmp_path, monkeypatch, command):
+    root = _two_module_repo(tmp_path, monkeypatch)
+    write(root / "plugins/bitranox/hooks/alpha.py", "x = 2\n")
+    _g(root, "add", "-A")
+    suite = _Suite()
+    _hook(monkeypatch, root, command, _verdict_parts(suite))
+    (names, timeout), = suite.calls
+    assert {"test_alpha.py", "test_beta.py"} <= names
+    assert 0 < timeout <= RG.HOOK_DEADLINE_SECONDS
+
+
+def test_a_push_in_hook_mode_accepts_the_green_pre_push_verdict(tmp_path, monkeypatch):
+    """Written by another interpreter: the environment part of the key differs."""
+    root = _two_module_repo(tmp_path, monkeypatch)
+    _pre_push_hook(root)
+    suite = _Suite()
+    assert _push(monkeypatch, _verdict_parts(suite, env=(("python", "of uv"),))) == 0
+    assert _verdict_file(root).is_file()
+    assert _hook(monkeypatch, root, "git push", _verdict_parts(suite, now=T0 + 60)) == 0
+    assert [names for names, _ in suite.calls] == [{root.name}]
+
+
+@pytest.mark.parametrize("change", ["commit", "origin", "dirty", "old", "switch"])
+def test_a_verdict_of_another_commit_does_not_spare_a_push_the_suite(tmp_path, monkeypatch, change):
+    root = _two_module_repo(tmp_path, monkeypatch)
+    _pre_push_hook(root)
+    suite = _Suite()
+    _push(monkeypatch, _verdict_parts(suite))
+    assert _verdict_file(root).is_file()
+    if change in ("commit", "origin"):
+        _g(root, "commit", "-q", "--allow-empty", "-m", "next")
+    if change == "origin":
+        _g(root, "update-ref", "refs/remotes/origin/master", "HEAD")
+        _g(root, "reset", "-q", "--hard", "HEAD~1")
+    if change == "dirty":
+        write(root / "stray.txt", "x\n")
+    if change == "switch":
+        monkeypatch.setenv(RG.VERDICT_NO_REUSE_ENV, "1")
+    now = T0 + (RG.VERDICT_MAX_AGE + 1 if change == "old" else 60)
+    _hook(monkeypatch, root, "git push", _verdict_parts(suite, now=now))
+    assert len(suite.calls) == 2 and {"test_alpha.py", "test_beta.py"} <= suite.calls[-1][0]
+
+
+def test_a_suite_past_the_deadline_is_ended_and_refuses_the_commit(tmp_path, monkeypatch, capsys):
+    """The real pytest run, on a test that sleeps far past the deadline."""
+    root = _two_module_repo(tmp_path, monkeypatch)
+    write(root / "plugins/bitranox/hooks/tests/test_alpha.py",
+          "import time\n\n\ndef test_slow():\n    time.sleep(120)\n")
+    _g(root, "add", "-A")
+    monkeypatch.setattr(RG, "HOOK_DEADLINE_SECONDS", 0.0)
+    started = time.monotonic()
+    code = _hook(monkeypatch, root, "git commit -F msg.txt",
+                 _verdict_parts(RG.check_pytest))
+    assert time.monotonic() - started < 60
+    said = capsys.readouterr()
+    assert "did not finish within" in said.err + said.out
+    assert "bash githooks/pre-push < /dev/null" in said.err + said.out
+    assert code != 0
+
+
+def test_the_gate_refuses_before_the_server_gives_up_on_it():
+    import hook_server
+    assert RG.HOOK_DEADLINE_SECONDS + 30 <= hook_server.CHILD_TIMEOUT_SECONDS
+    assert hook_server.CHILD_TIMEOUT_SECONDS + 2 * hook_server.LOCK_WAIT_SECONDS < 600
+
+
+@pytest.mark.parametrize("command, installed", [
+    ("git push", False), ("git push --no-verify", True), ("git -c core.hooksPath=/none push", True)])
+def test_a_push_without_the_git_hook_runs_every_hook_test(tmp_path, monkeypatch, command, installed):
+    """The green verdict spares only a push git's own hook judges again."""
+    root = _two_module_repo(tmp_path, monkeypatch)
+    _g(root, "config", "core.hooksPath", str(root / ".git/no-hooks"))
+    if installed:
+        _pre_push_hook(root)
+    suite = _Suite()
+    assert _push(monkeypatch, _verdict_parts(suite)) == 0
+    _hook(monkeypatch, root, command, _verdict_parts(suite, now=T0 + 60))
+    assert len(suite.calls) == 2
+
+
+def _hook_suite(paths, seconds=60.0):
+    return RG.HookSuite(paths=tuple(paths), ends_at=time.monotonic() + seconds)
+
+
+def test_a_large_suite_is_split_over_several_processes(tmp_path, monkeypatch):
+    monkeypatch.setattr(RG.os, "cpu_count", lambda: 16)
+    for n in range(3 * RG._SHARD_FILES):
+        write(tmp_path / "tests" / ("test_%02d.py" % n), "x" * n)
+    barrier = threading.Barrier(RG.HOOK_SHARDS, timeout=20)
+    seen = []
+
+    def check(root, paths, **kw):
+        barrier.wait()  # passes only when the shards run at the same time
+        seen.extend(p.name for p in paths)
+        return ["same line", "from %s" % paths[0].name]
+
+    failures = RG.run_shards(tmp_path, _hook_suite([tmp_path / "tests", tmp_path / "gone"]), check, None)
+    assert sorted(seen) == ["test_%02d.py" % n for n in range(3 * RG._SHARD_FILES)]
+    assert failures.count("same line") == 1 and len(failures) == 1 + RG.HOOK_SHARDS
+
+
+def test_a_could_not_run_line_of_one_shard_stays_one(tmp_path):
+    write(tmp_path / "test_a.py", "")
+    failures = RG.run_shards(tmp_path, _hook_suite([tmp_path / "test_a.py"]),
+                             lambda *a, **k: RG.could_not_run(["stopped"]), None)
+    assert RG.is_could_not_run(failures)
+
+
+def test_an_output_file_still_held_open_does_not_raise(tmp_path, monkeypatch):
+    """Windows refuses to delete a file another process has open; an exception here passes the commit."""
+    write(tmp_path / "test_a.py", "")
+
+    def refuse(path, *args, **kwargs):
+        raise PermissionError(13, "in use", str(path))
+
+    def run(cmd, *, output, **kw):
+        output.write_text("", encoding="utf-8")
+        monkeypatch.setattr(os, "unlink", refuse)
+        return None
+
+    monkeypatch.setattr(RG.process_tree, "run_bounded", run)
+    failures = RG.check_pytest(tmp_path, [tmp_path / "test_a.py"], timeout=1.0)
+    monkeypatch.undo()
+    assert "did not finish" in failures[0]
+
+
+def test_no_tests_directory_of_this_checkout_has_tests_below_it():
+    """`_shards` lists a tests directory without its subdirectories, so tests there would never run."""
+    plugin = Path(RG.__file__).resolve().parent.parent
+    directories = [plugin / "hooks/tests", *plugin.glob("skills/*/tests"), *plugin.glob("skills/*/scripts/tests")]
+    assert len(directories) > 20
+    assert [str(p) for d in directories for p in d.glob("*/test_*.py")] == []

@@ -29,6 +29,26 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.8.0]
+
+### Fixed
+
+- A commit or push whose checks run out of time is refused instead of running unchecked. The gate
+  stops its test run after 540 s, ends everything it started, and names the by-hand command
+  (`bash githooks/pre-push < /dev/null`); the hook server refuses a commit or push whose checks hang
+  anywhere else after 580 s, in every repo. Other hook failures still let the command through.
+
+### Changed
+
+- The commit gate of this repo runs only the tests the committed files reach, picked from the
+  imports and file names in the tests (`hooks/commit_suite.py`), plus the tests that check the whole
+  tree. A change it cannot map runs them all. The push gate still runs the whole suite.
+- Both gates split the tests over up to three pytest processes: all hook tests take 289 s, against
+  538 s in one process.
+- A push from Claude Code no longer repeats the hook tests when `githooks/pre-push` already passed
+  for the same commit within the hour. With `--no-verify`, or where that hook is not enabled, it
+  does repeat them.
+
 ## [13.7.1]
 
 ### Fixed

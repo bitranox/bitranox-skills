@@ -201,7 +201,12 @@ produces failures that read exactly like real defects but are artifacts of the e
   `uv run --no-project --with <the CI set>` provides (with `VIRTUAL_ENV` removed), so a session
   started from another project's venv still runs the real suite. With neither, the gate exits 2
   (could not run) naming the missing packages and why uv could not help, never reporting the repo
-  itself as failing.
+  itself as failing;
+- the commit gate runs only the tests the committed files reach (`hooks/commit_suite.py` picks
+  them), a push from Claude Code runs all of `hooks/tests`, and `githooks/pre-push` runs the whole
+  suite. A gate that has not finished after 540 s refuses the commit or push. For a push, run
+  `bash githooks/pre-push < /dev/null` by hand: a push within the hour reuses its verdict. A commit
+  reads no verdict: retry it when the machine is less busy.
 
 ```bash
 env -u VIRTUAL_ENV uv run --with pytest --with PyYAML --with lxml --with defusedxml \
