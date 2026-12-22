@@ -33,6 +33,8 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ### Fixed
 
+- `reformat-md-tables`: after a shell command, a Markdown file whose content equals the last commit
+  is left alone. A `touch` or a copy used to get its tables re-padded in documents nobody edited.
 - `compuse-toolbox`: `gate --log` also holds the `--then` follow-up: its command, its output and
   its exit code, after the verdict. The output is still shown live, stdout and stderr apart.
 - `compuse-toolbox`: `winpytest` deletes the shipped `src.tar` from the project root on the Windows

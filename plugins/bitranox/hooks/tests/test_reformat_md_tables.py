@@ -7,6 +7,7 @@ All content is ASCII.
 
 import io
 import json
+import subprocess
 import sys
 
 import pytest
@@ -652,3 +653,130 @@ def test_a_checkout_s_fsmonitor_program_is_never_run_by_the_scan(tmp_path):
 
     assert _scan(repo) == [str(ours)]
     assert not marker.exists()
+
+
+# --- a command restyles only what differs from the last commit -----------------------------------
+
+ALIGNED = "# t\n\n| A      | Bee |\n|--------|-----|\n| x      | y   |\n| longer | z   |\n"
+
+
+def _committed(tmp_path, name="doc.md", content=MISALIGNED.encode(), config=()):
+    """A checkout holding one committed document whose table is not aligned, freshly stamped."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", str(repo))
+    for key, value in (("user.email", "t@example.invalid"), ("user.name", "t"), *config):
+        _git("-C", str(repo), "config", key, value)
+    doc = repo / name
+    doc.parent.mkdir(parents=True, exist_ok=True)
+    doc.write_bytes(content)
+    _git("-C", str(repo), "add", "-A")
+    _git("-C", str(repo), "commit", "-qm", "seed")
+    return repo, doc
+
+
+def test_a_committed_file_only_restamped_by_a_command_is_left_alone(tmp_path):
+    """Driven as Claude Code runs it: the script itself, the event on stdin."""
+    repo, doc = _committed(tmp_path)
+    event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(repo),
+             "tool_input": {"command": "touch doc.md"}, "tool_response": {}}
+    done = subprocess.run([sys.executable, H.__file__], input=json.dumps(event), text=True,
+                          capture_output=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_a_committed_file_a_command_changed_is_still_realigned(tmp_path, monkeypatch):
+    repo, doc = _committed(tmp_path, content=b"# before\n")
+    doc.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_a_new_file_beside_an_untouched_one_is_the_only_one_realigned(tmp_path, monkeypatch):
+    repo, doc = _committed(tmp_path)
+    new = repo / "new.md"
+    new.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo) == 0
+    assert new.read_text(encoding="utf-8") == ALIGNED
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_an_untouched_file_is_left_alone_from_a_subdirectory_too(tmp_path, monkeypatch):
+    repo, doc = _committed(tmp_path, name="docs/a b/dok\u00fcment.md")
+    changed = repo / "docs" / "new.md"
+    changed.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo / "docs") == 0
+    assert doc.read_bytes() == MISALIGNED.encode()
+    assert changed.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_a_checkout_that_converts_line_endings_counts_as_untouched(tmp_path, monkeypatch):
+    """Windows' core.autocrlf: the commit holds LF, the file on disk CRLF, and nobody edited it."""
+    crlf = MISALIGNED.replace("\n", "\r\n").encode()
+    repo, doc = _committed(tmp_path, content=crlf, config=(("core.autocrlf", "true"),))
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_bytes() == crlf
+
+
+def test_before_the_first_commit_every_file_is_new(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", str(repo))
+    doc = repo / "doc.md"
+    doc.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_untouched_files_do_not_use_up_the_file_cap(tmp_path, monkeypatch):
+    """A copy that restamps a whole docs tree used to fill the cap before the edited file's turn."""
+    repo, _ = _committed(tmp_path)
+    for n in range(H._BASH_FILE_CAP + 5):
+        (repo / f"a{n:03}.md").write_bytes(f"# {n}\n".encode() + MISALIGNED.encode())
+    edited = repo / "zz.md"
+    edited.write_bytes(b"# before\n")
+    _git("-C", str(repo), "add", "-A")
+    _git("-C", str(repo), "commit", "-qm", "more")
+    edited.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo) == 0
+    assert edited.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_a_link_to_an_untouched_file_does_not_restyle_its_target(tmp_path, monkeypatch):
+    repo, doc = _committed(tmp_path)
+    try:
+        (repo / "link.md").symlink_to("doc.md")
+    except OSError:
+        pytest.skip("this account may not create symlinks")
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_a_commit_git_cannot_list_in_time_restyles_nothing(tmp_path, monkeypatch):
+    """Unknown is not "changed": the same answer the scan gives when git cannot list the files."""
+    repo, doc = _committed(tmp_path)
+
+    def slow_ls_tree(command, **kwargs):
+        if "ls-tree" in command:
+            raise subprocess.TimeoutExpired(command, kwargs.get("timeout"))
+        return real_run(command, **kwargs)
+
+    real_run = subprocess.run
+    monkeypatch.setattr(H.subprocess, "run", slow_ls_tree)
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_comparing_a_mass_restamp_stops_when_its_time_runs_out(tmp_path):
+    repo, doc = _committed(tmp_path, content=b"# before\n")
+    doc.write_bytes(MISALIGNED.encode())
+    assert H._Committed(repo, budget=0).holds(doc) is True
+    assert H._Committed(repo, budget=5).holds(doc) is False
+
+
+def test_the_edit_tools_still_realign_a_file_equal_to_its_commit(tmp_path, monkeypatch):
+    """Write and Edit name the file, so somebody did touch it: only the scan has to guess."""
+    _, doc = _committed(tmp_path)
+    assert run(monkeypatch, doc) == 0
+    assert doc.read_text(encoding="utf-8") == ALIGNED

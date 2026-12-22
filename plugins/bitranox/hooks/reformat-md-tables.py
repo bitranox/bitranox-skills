@@ -30,7 +30,22 @@ Silent by design: it just fixes the file. `reformat_tables` is safe-by-design (i
 with inconsistent column counts and skips non-markdown fenced code blocks), so a normal edit is left
 alone. Pure standard library plus the shipped reformat script. Every failure path exits 0, so a
 broken hook never wedges a turn.
+
+Decisions:
+
+- After a command, a file whose content equals the last commit is not realigned. Why: mtime says a
+  file was written, never that it changed, so a `touch`, a copy or a formatter that rewrote a file
+  with the same bytes left a table diff in a document the session never edited. Evidence: reproduced
+  with one committed document and a `touch`. Consequence: a table written AND committed by the same
+  command is not realigned either. Write and Edit name their file, so they realign it as before.
+  Reopen if: misaligned tables reach commits by that route often enough to matter. Pinned by
+  `test_a_committed_file_only_restamped_by_a_command_is_left_alone` and
+  `test_the_edit_tools_still_realign_a_file_equal_to_its_commit`.
+- Rejected: asking `git diff` or `git status` which files changed. Both run the clean filters the
+  checkout's config names, and `status` may write the index, after every shell command. No test can
+  pin an alternative that is absent.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -224,8 +239,10 @@ def _markdown_paths_from_a_command(event: PostToolUseEvent) -> list[str]:
 
     Rather than parse the command, which cannot see a path built at runtime, look
     at what actually changed: markdown under the working directory whose mtime
-    falls inside the window this command ran in. Reformatting is idempotent, so
-    catching a neighbouring file costs nothing.
+    falls inside the window this command ran in. mtime says a file was written, not
+    that anything in it changed, so inside a checkout a file whose content equals the
+    last commit is dropped (`_Committed`): nobody edited it, and realigning it would
+    leave a diff the session did not make.
 
     Which files are candidates: inside a git checkout, the ones git lists (tracked,
     plus untracked that no .gitignore, info/exclude or global excludes file
@@ -259,11 +276,16 @@ def _markdown_paths_from_a_command(event: PostToolUseEvent) -> list[str]:
     git_rewrite = _last_git_rewrite(raw_cwd)
     listed = _git_listed_markdown(cwd)
     candidates = listed if listed is not None else _walked_markdown(cwd)
+    committed = _Committed(cwd) if listed is not None else None
     found: list[str] = []
     for path in candidates:
+        # Dropping untouched files BEFORE the cap counts, or a copy that restamps a whole docs tree
+        # uses the cap up and the one edited file is never reached.
         if len(found) >= _BASH_FILE_CAP:
             break
-        if _just_written(path, cutoff=cutoff, git_rewrite=git_rewrite):
+        if not _just_written(path, cutoff=cutoff, git_rewrite=git_rewrite):
+            continue
+        if committed is None or not committed.holds(path):
             found.append(str(path))
     return found
 
@@ -277,6 +299,74 @@ def _just_written(path: Path, *, cutoff: float, git_rewrite: float | None) -> bo
     if mtime < cutoff:
         return False
     return git_rewrite is None or mtime > git_rewrite
+
+
+class _Committed:
+    """What the last commit holds below a directory, asked of git once and only when needed.
+
+    Compared by blob id instead of `git diff` or `git status`: those run the clean filters a
+    checkout's own config names, and `status` may rewrite the index, after every shell command.
+    """
+
+    def __init__(self, cwd: Path, *, budget: float = _BASH_SCAN_BUDGET_SECONDS) -> None:
+        self._cwd = cwd
+        self._budget = budget
+        self._deadline: float | None = None
+        self._blobs: dict[str, str] | None = None
+
+    def holds(self, path: Path) -> bool:
+        """True when `path` needs no realigning: its content is the committed one, or that could
+        not be told (git did not answer, or a mass restamp used up the time for reading files).
+        A link is judged by the file it leads to, since that is the file a rewrite changes."""
+        if self._deadline is None:
+            self._blobs = self._read_blobs()
+            self._deadline = time.monotonic() + self._budget
+        if self._blobs is None or time.monotonic() >= self._deadline:
+            return True
+        blob = self._blobs.get(self._name(path))
+        if blob is None:
+            return False
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return False
+        # The second form is a checkout that converts line endings: LF in the commit, CRLF on disk.
+        return blob in (_blob_id(data, blob), _blob_id(data.replace(b"\r\n", b"\n"), blob))
+
+    def _name(self, path: Path) -> str:
+        """`path` as git names it below the directory; an unusable link is a name git lacks."""
+        try:
+            if path.is_symlink():
+                return path.resolve(strict=True).relative_to(self._cwd.resolve()).as_posix()
+            return path.relative_to(self._cwd).as_posix()
+        except (OSError, RuntimeError, ValueError):
+            return ""
+
+    def _read_blobs(self) -> dict[str, str] | None:
+        """Blob id by name for every markdown file in HEAD; {} before the first commit, None when
+        git did not answer."""
+        env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
+        try:
+            done = subprocess.run(["git", "-C", str(self._cwd), "ls-tree", "-r", "-z", "HEAD"],
+                                  capture_output=True, timeout=_GIT_LIST_TIMEOUT_SECONDS, env=env,
+                                  check=False)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+        if done.returncode != 0:
+            return {}
+        blobs: dict[str, str] = {}
+        for entry in done.stdout.split(b"\0"):
+            head, _, raw = entry.partition(b"\t")
+            name = os.fsdecode(raw)
+            if name.lower().endswith(_MD_SUFFIXES):
+                blobs[name] = head.split()[-1].decode("ascii")
+        return blobs
+
+
+def _blob_id(data: bytes, like: str) -> str:
+    """The id git gives `data` as a blob, in the hash the repository uses (seen from `like`)."""
+    digest = hashlib.sha256 if len(like) == 64 else hashlib.sha1
+    return digest(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
 
 
 def _git_listed_markdown(cwd: Path) -> list[Path] | None:
