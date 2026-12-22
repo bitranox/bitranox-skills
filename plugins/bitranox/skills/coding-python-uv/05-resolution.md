@@ -683,6 +683,16 @@ the host's cooldown. Measured on uv 0.13.0 with `UV_EXCLUDE_NEWER="60 days"`: th
 newest release. The standalone installer takes a version too:
 `https://astral.sh/uv/<version>/install.sh`.
 
+**Is a newer uv out?** The exit code of `uv self update --dry-run` cannot tell: it is 0 both with
+and without a newer release, and 2 for a uv the standalone installer did not install. Read its
+text (`Would update uv from`, else `You're already on version`), or read the version from
+`https://astral.sh/uv/install.ps1`, which holds one line `$app_version = 'X.Y.Z'`.
+
+**On Windows `uv self update` fails when `TEMP` holds a space** (a user name with one): it hands
+PowerShell the path of the downloaded installer, which lies there, unquoted. Set `TEMP` and `TMP` to
+a folder without a space for that one call. It also starts PowerShell without `-NoProfile`, so an
+elevated update runs the account's profile scripts.
+
 ## Source Distribution Formats
 
 [PEP 625](https://peps.python.org/pep-0625/) specifies that packages must distribute source distributions as gzip tarball (`.tar.gz`) archives. Prior to this specification, other archive formats, which need to be supported for backward compatibility, were also allowed. uv supports reading and extracting archives in the following formats:
