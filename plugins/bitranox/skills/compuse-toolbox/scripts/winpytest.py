@@ -15,7 +15,9 @@ Windows OpenSSH server is cmd.exe, not a POSIX shell:
 
 Steps: `git archive HEAD` to a local tar (uncommitted changes are NOT shipped, and a dirty tree is
 named on stderr), `rmdir` the destination in one ssh call, `mkdir` it in the next, scp the tar, then
-`cd /d DEST && tar -xf src.tar && [set "K=V" &&] uv run [--frozen] [--extra X] pytest ARGS`.
+`cd /d DEST && tar -xf src.tar && del src.tar && [set "K=V" &&] uv run [--frozen] [--extra X]
+pytest ARGS`. The tar is deleted before pytest starts, so a suite reading its own tree sees the
+commit's files only.
 `--frozen` is added when the repo tracks a uv.lock. Every ssh and scp call carries `-i KEY`,
 `BatchMode=yes` and `PreferredAuthentications=publickey`, so a refused key fails instead of
 prompting.
@@ -136,7 +138,9 @@ def _pytest_command(args: argparse.Namespace, dest: str, frozen: bool) -> str:
     for extra in args.extra:
         uv += ["--extra", extra]
     pytest_args = subprocess.list2cmdline(args.pytest_args)
-    return (f'cd /d "{dest}" && tar -xf src.tar && {env}{" ".join(uv)} pytest'
+    # The tar lands in the project root, so it goes before pytest starts: a suite that reads its own
+    # tree must see the commit's files only.
+    return (f'cd /d "{dest}" && tar -xf src.tar && del src.tar && {env}{" ".join(uv)} pytest'
             + (f" {pytest_args}" if pytest_args else ""))
 
 
@@ -181,7 +185,7 @@ def pytest_ran(out: str) -> bool:
 
 def _verdict(rc: int, ran: bool) -> int:
     # rc 1 is pytest's "tests failed" only when pytest's output shows it ran: the remote line is
-    # `cd /d X && tar -xf ... && uv run pytest`, and cmd gives errorlevel 1 when cd, tar or uv's
+    # `cd /d X && tar -xf ... && del ... && uv run pytest`, and cmd gives errorlevel 1 when cd, tar or uv's
     # resolve/sync fails, so a bare rc 1 does not prove pytest ever ran.
     if rc == 0:
         return EXIT_YES
@@ -191,7 +195,7 @@ def _verdict(rc: int, ran: bool) -> int:
 def _no_verdict_reason(rc: int, host: str, ran: bool) -> str:
     if rc == 1 and not ran:
         return (f"the remote command exited 1 on {host} with no pytest tally or short summary: "
-                "cd, tar or uv failed before pytest ran; no verdict")
+                "cd, tar, del or uv failed before pytest ran; no verdict")
     return f"pytest exited {rc} on {host}: no verdict"
 
 

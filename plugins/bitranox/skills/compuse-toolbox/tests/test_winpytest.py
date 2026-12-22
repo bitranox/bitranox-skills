@@ -77,7 +77,18 @@ def test_the_steps_keep_mkdir_out_of_the_rmdir_call_and_scp_to_a_backslash_path(
     assert remotes[1] == 'mkdir "C:\\work\\proj"'
     scp = next(c for c in fake.calls if c[0] == "scp")
     assert scp[-1] == "tester@winbox:C:\\work\\proj\\src.tar"
-    assert remotes[2].startswith('cd /d "C:\\work\\proj" && tar -xf src.tar && uv run ')
+    assert remotes[2].startswith('cd /d "C:\\work\\proj" && tar -xf src.tar && del src.tar && uv run ')
+
+
+def test_the_shipped_tar_is_gone_from_the_project_root_before_pytest_starts(repo):
+    # A suite that reads its own tree (a file scan, a build, a "no stray files" test) must see the
+    # commit, not the archive it came in. Deleted only after the unpack succeeded, and before the
+    # environment and uv, so neither --env nor --extra can move it behind pytest.
+    fake = FakeRemote({"pytest": (0, "==== 1 passed in 0.01s ====\n", "")})
+    assert W.execute(_args(repo, "--env", "A=1", "--extra", "dev"), runner=fake) == 0
+    steps = [c[-1] for c in fake.calls if c[0] == "ssh"][-1].split(" && ")
+    assert steps[1:4] == ["tar -xf src.tar", "del src.tar", 'set "A=1"']
+    assert "pytest" in steps[-1]
     for call in fake.calls:
         assert "BatchMode=yes" in call and "/keys/k" in call
 
