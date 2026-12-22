@@ -488,6 +488,23 @@ function defined at the top of the snippet is not in their shell (nor in the nex
 that starts a fresh shell per command). Before publishing, run every documented line verbatim
 once; reading it does not catch this.
 
+### A script's own folder: `cd -P`, not `cd`
+
+```bash
+# BAD: with a symlinked folder before `..`, names another folder, or fails (dash, busybox, --posix)
+dir=$(cd "$(dirname "$0")" && pwd)
+
+# GOOD: resolves `..` the way the kernel did when it opened the script
+dir=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd -P)
+```
+
+`sh A/link/../t.sh` with `A/link -> ../B/C` runs `B/t.sh`; the first form answers `A`. A folder
+named exactly `-` needs a leading `./`, since `cd -- -` means `$OLDPWD`.
+
+Take the folder at the top level of the script, not inside a function, where zsh may run it: zsh
+sets `$0` to the function's name there (its option `FUNCTION_ARGZERO`, on by default), while sh,
+dash and bash keep the script's name.
+
 ### `[ ]` vs `[[ ]]`
 
 ```bash

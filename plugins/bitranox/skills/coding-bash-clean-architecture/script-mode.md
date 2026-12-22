@@ -13,7 +13,8 @@ Inherits all Non-Negotiables from the main skill.
 - `set -euo pipefail` at script top; `trap` cleanup in composition section
 - Structured exit codes; map domain errors to exit codes in composition only
 - Logging to stderr (`>&2`); stdout reserved for data output
-- No code outside functions except: shebang, `set`, `readonly` constants, section markers, and final `main "$@"` call
+- No code outside functions except: shebang, `set`, `readonly` constants, section markers,
+  the variables `cleanup` reads, and final `main "$@"` call
 - Layer prefixes enforced: `domain__`, `uc__`, `adapter__`
 
 ---
@@ -65,10 +66,14 @@ adapter__parse_args() { :; }
 adapter__format_output() { :; }
 
 # === Composition (wire + main) ===
-cleanup() { :; }  # trap handler
+tmp_dir=""  # script-level: the EXIT trap can run after main returned, when its locals are gone
+cleanup() {
+    [[ -z "$tmp_dir" ]] || rm -rf -- "$tmp_dir"
+}
 
 main() {
     trap cleanup EXIT
+    tmp_dir=$(mktemp -d)  # no `local`
 
     # Parse & validate args (boundary)
     local args
@@ -127,7 +132,9 @@ main() {
 - [ ] Adapters implement documented port contracts
 - [ ] Args validated at boundary; errors mapped to exit codes in composition only
 - [ ] Logging to stderr; stdout for data only
-- [ ] No code outside functions (except shebang, set, readonly, section markers, final `main "$@"`)
+- [ ] No code outside functions (except shebang, set, readonly, section markers,
+      the variables `cleanup` reads, final `main "$@"`)
+- [ ] `cleanup` reads no `local` of `main`
 - [ ] `trap` cleanup in composition section only
 - [ ] Layer prefixes used: `domain__`, `uc__`, `adapter__`
 - [ ] Bash >=4.3 compatible (namerefs require 4.3+; avoid namerefs if targeting macOS default bash 3.2)

@@ -223,6 +223,12 @@ These hold in every script, layered or single-file:
   (the `-E` makes an `ERR` trap fire inside functions) and `IFS=$'\n\t'`.
 - **Error context:** one `ERR` trap in the composition root reports where it failed:
   `trap 'on_err "$LINENO" "$?" "$BASH_COMMAND"' ERR`, with `on_err` printing the three to stderr.
+- **The `EXIT` trap reads script-level variables, never a `local` of `main`.** It can run after
+  `main` returned, when its locals are gone: with `local tmp` in `main` and
+  `trap 'rm -rf -- "$tmp"' EXIT`, a run that succeeded ends with `tmp: unbound variable`, exit code
+  1 and the directory left behind (without `set -u`: exit code 0, directory left behind). Declare
+  `tmp_dir=""` beside `cleanup`, assign it in `main` without `local`, and let `cleanup` skip it
+  while it is empty.
 - **Never silence a failure with `|| true`.** Handle an expected failure where it is expected:
   `if ! cmd; then ...; fi`, or `cmd || rc=$?` followed by a test of `rc`.
 - **Dependencies are checked first:** a `require_cmd` adapter runs `command -v` for each external

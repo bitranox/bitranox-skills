@@ -318,7 +318,8 @@ log_error() { echo "[ERROR] [$TRACE_ID] $*" >&2; }
 [[ "${1:-}" == "--source-only" ]] && return 0
 
 cleanup() {
-    # Remove temp files, release locks, etc.
+    # Remove temp files, release locks, etc. Read script-level variables only: this can run
+    # after main returned, when main's locals are gone.
     :
 }
 
