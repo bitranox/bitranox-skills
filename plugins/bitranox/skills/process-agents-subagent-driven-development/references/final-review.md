@@ -9,6 +9,10 @@ The final reviewer is the same in both modes and is NOT the broad code reviewer 
 an 11-lens reviewer (the lenses of "Lens Review" in SKILL.md) that first loads the skills of
 "Skills Every Writer Loads" with the Skill tool; say so in the dispatch.
 
+Before the dispatch, the whole branch passes the repo's FULL gate, a stage on another OS included.
+Task runs that skipped that stage say nothing about OS-specific code. Measured: every task was
+green with the Windows stage skipped, and the first full gate failed on a Windows-only defect.
+
 Dispatch it to a fresh `opus` agent (or one per system, as below; effort `medium`, like every
 review) after the last task is recorded in the progress ledger,
 with the review package and these inputs, each by path:
