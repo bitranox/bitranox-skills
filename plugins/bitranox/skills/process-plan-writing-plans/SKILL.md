@@ -237,6 +237,10 @@ as that item describes.
 
 **5. Observable pass criteria:** Every pass criterion for a run on a real machine (a deploy, a hardware or VM test, an end-to-end run) names an observable the build actually produces - a log line, a JSON field, a file, an exit code - and where to read it. Grep the code for the line or field before you write the criterion. A criterion nothing records ("both node-side calls ran") cannot be checked after the run, so the result can only be reported as unobserved; either add the logging as a task or reword the criterion to something already recorded.
 
+A step that tests an UPDATE needs a build whose version is strictly higher than the installed
+release: compare the branch's version with the release tag before writing it. When the bump belongs
+to a later release step, the step builds a separate, never committed test version and says so.
+
 **6. Quoted user decisions:** When Global Constraints quotes a user decision verbatim, split the chosen option's text into its clauses and point each clause at the task that delivers it. A clause no task owns surfaces only as a reviewer finding mid-execution. Then check the tests those tasks prescribe assert the PROPERTY the decision promises, not an exact value it never stated: "the script gets the caller's whole PATH back" is tested by every caller entry being present in order, not by equality with the caller's PATH, which fails the first time a tool legitimately prepends an entry.
 
 **7. Memory bound:** For every input whose size the caller controls, the plan states what the code holds per item, what grows with the count, and the peak, and the task that builds that path prescribes a test measuring peak memory at two input sizes, the larger not scaling with the input (Python's tracemalloc sees only Python objects, so measure the child's maximum RSS where a driver or native code allocates). A step that collects every item before acting, or bounds memory only with a count limit, is a defect: rewrite it to iterate (a check pass that discards each result, then an action pass, still checks everything before acting), give each item a byte limit, and keep anything that grows with the input (errors, findings, caches) to the first N plus a total. The one exception is an output that must be built in memory as one piece (a complete file that can be streamed does not qualify): there the plan holds it behind a byte limit with a typed refusal. Where items move to a temp-file spool, the test measures the spool's bytes per item too, since a `/tmp` on tmpfs is memory and a flat peak RSS hides it. If the design never answered the question, answer it now with bitranox:process-plan-brainstorming's data-flow rule before tasks build on the structure.
@@ -285,6 +289,9 @@ Three ways the run can check the wrong thing:
   the formatter check over the plan FILE too. Extracting the code leaves the plan's own fenced
   blocks unchecked, and the formatter rewrites a fragment block (methods meant for a class body,
   indented) the first time the real gate runs on the committed plan.
+  Or keep ruff out of the plan: a line `<!-- fmt:off -->` before the first task and
+  `<!-- fmt:on -->` after the last. With any other text inside the comment ruff ignores the marker
+  and formats the blocks.
   When the blocks target SEVERAL repos, they must satisfy the formatter of the repo that holds the
   plan and of each target at once: write every block to the NARROWEST line length among them
   (extract a local rather than wrap a long call), and fence a fragment that is not a statement (a
@@ -363,6 +370,17 @@ API) ends with a task that writes its changelog entry under the repo's unrelease
 against what the finished feature really prints (run the command and quote it). Each other task's
 brief covers its own code, so without a task of its own the entry is nobody's step and the feature
 ships undocumented.
+
+**16. Replacing an existing system:** List every outside dependency the old one has (share, mount,
+gateway, state file, scheduler, host) and decide for each whether the new one needs it at all; one
+kept only because the old system had it is a plan defect. When a task compares old with new, first
+make one real call to the old side on each system the plan names (test and production separately):
+a comparison against a side that refuses every call can never pass.
+
+**17. What a library does with an error:** Where the plan says which exceptions a wrapper converts,
+retries or lets through, read its `except` clauses in order and quote them. A sentence written from
+the general rule misses the exception re-raised before it, and later tasks build their retries on
+that sentence.
 
 If you find issues, fix them inline. No need to re-review, just fix and move on. If you find a spec requirement with no task, add the task - except for a milestone past the next decision checkpoint of a three-altitude plan: there the file's note that its tasks come once that checkpoint is decided is the intended state, not a gap or a placeholder.
 

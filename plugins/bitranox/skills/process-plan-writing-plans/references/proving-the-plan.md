@@ -35,6 +35,12 @@ These add to the three traps item 9 lists.
   the stage as NOT RUN and write into the plan that the first gate run in the real checkout is the
   first run of the code on that platform. A pass with the stage skipped (`BMK_SKIP_WINDOWS=1`) is
   never reported as the full gate.
+- **The gate's own edits get into the per-task commits.** A gate that raises dependency floors or
+  re-locks (bmk rewrites `pyproject.toml` and `uv.lock`) puts a change no plan block writes into the
+  task's commit, and the replay comparison fails. In the scratch clone, restore those files after
+  each gate run, before committing the task, and note in the plan that the executor's gate will
+  make the same refresh. Where a plan block edits one of those files itself, restore it to that
+  block's version, not to the commit before.
 - **Fence an edit-anchor fragment `text`.** A block that only shows the lines a Change step
   searches for is not code the formatter may touch: fence it `text` (or `diff` when it shows the
   change) so a Markdown formatter over the plan file leaves it alone.
@@ -87,3 +93,6 @@ running another full review round over the whole plan.
   pairs, or compare the page with the other repo's default branch. If there is
   one, the plan schedules the edit for BOTH copies in one release, each repo with its own version
   bump, and never states from memory what the other copy holds.
+  Put both edits into the SAME step, both written before either is committed: a commit gate that
+  compares the copies refuses either one while the other does not match. When the page describes
+  something not yet released, that step belongs to the release, not to an earlier task.
