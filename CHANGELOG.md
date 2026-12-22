@@ -31,6 +31,12 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ## [13.7.0]
 
+### Changed
+
+- `repo-gate`: when a green pre-push run records no verdict because something changed while it ran,
+  the line names what changed (the commit, origin/master, the packages, a mirror twin, the working
+  tree) instead of listing everything it could have been.
+
 ### Fixed
 
 - `reformat-md-tables`: after a shell command, a Markdown file whose content equals the last commit
