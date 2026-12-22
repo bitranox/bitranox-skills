@@ -6,7 +6,9 @@ so the dream's "is a consolidation due?" / "mark this dream done" / "what mode?"
 ONE place and never drifts from the SessionStart nudge that uses the same functions.
 
 Usage (cwd defaults to the current directory):
-  dream_state.py due  [cwd]               print "due" (exit 0) or "not-due" (exit 1)
+  dream_state.py due  [cwd]               print "due" (exit 0) or "not-due" (exit 1). When a dream of
+                                          the whole tree started within the last 7 days, stderr
+                                          names its backup dir and its age
   dream_state.py done [cwd] --kind nap|tree [--dream ID] [--jev-skip SITE=REASON ...]
                                           record that a dream just completed (silences the nudge).
                                           A TREE dream passes the id it tagged its Jev shadow runs
@@ -102,6 +104,16 @@ Decisions:
   tests/test_dream_state.py::test_a_user_stated_rule_seen_in_one_project_promotes_with_source_user
   and ::test_should_promote_without_source_still_judges_a_model_inferred_candidate. Reopen if
   the gate stops promoting user-stated rules eagerly.
+- `due` names the newest tree dream of the last 7 days, read from the backup dir names. Why: the
+  word says only whether one is due, so a second dream started hours after another session's
+  re-checked what that one had settled. It goes to stderr and changes neither the word nor the exit
+  code, which callers branch on. It says "started", since a backup is made at the start and a dream
+  that was broken off leaves one too. Pinned by
+  tests/test_dream_state.py::test_due_names_the_newest_tree_dream_and_its_age_on_stderr. Reopen if
+  a finished dream leaves a record of its own.
+- Rejected: naming the store commit of that dream as well. No rule fixes a dream's commit subject,
+  so a search for one misses dreams without a word; the skill text tells the reader to read the
+  store's log since the dream instead. No test can pin an absent alternative.
 
 Every write verb reads its state back and exits 2 with an error on stderr when the write did not
 land (an unwritable ~/.claude/self-improve-audit, a full disk) - a success line over a failed
@@ -670,6 +682,70 @@ def _nap_decline(proj, by):
     return 0
 
 
+#: How far back an earlier tree dream still tells a new one what is settled.
+_RECENT_DREAM_SECONDS = 7 * 86400
+_BACKUP_STAMP = re.compile(r"[0-9]{8}-[0-9]{4}(?:[0-9]{2})?")
+
+
+def _tree_backups(anchor):
+    """[(start time, dir)] of this tree's dream backups, `tree-<anchor dir name>-<stamp>`, newest
+    first. A missing or unreadable backups dir holds none."""
+    prefix = os.path.normcase("tree-%s-" % anchor.name)
+    try:
+        dirs = [d for d in (sig.audit_dir() / "backups").iterdir()
+                if os.path.normcase(d.name).startswith(prefix)]
+    except OSError:
+        return []
+    found = []
+    for made in dirs:
+        stamp = made.name[len(prefix):]
+        if not _BACKUP_STAMP.fullmatch(stamp):
+            continue
+        try:
+            fmt = "%Y%m%d-%H%M%S" if len(stamp) == 15 else "%Y%m%d-%H%M"
+            found.append((time.mktime(time.strptime(stamp, fmt)), made))
+        except (ValueError, OverflowError):
+            continue
+    return sorted(found, reverse=True)
+
+
+def _backs_up_another_tree(made, anchor):
+    """True when the backup's own manifest names another anchor: two trees can share a dir name.
+    A manifest that is missing or says nothing usable leaves the name as the only evidence."""
+    try:
+        manifest = json.loads((made / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    named = manifest.get("anchor") if isinstance(manifest, dict) else None
+    if not isinstance(named, str):
+        return False
+    return os.path.normcase(os.path.realpath(named)) != os.path.normcase(os.path.realpath(anchor))
+
+
+def _age_text(seconds):
+    if seconds < 3600:
+        return "%d min" % (seconds // 60)
+    if seconds < 2 * 86400:
+        return "%d h" % (seconds // 3600)
+    return "%d days" % (seconds // 86400)
+
+
+def _say_recent_tree_dream(proj):
+    """Name the newest recent dream of `proj`'s tree on stderr; say nothing when there is none."""
+    anchor = sig.resolve_anchor(proj)
+    if anchor is None:
+        return
+    now = time.time()
+    for started, made in _tree_backups(anchor):
+        if now - started > _RECENT_DREAM_SECONDS:
+            return
+        if started > now or _backs_up_another_tree(made, anchor):
+            continue
+        print("a dream of this tree started %s ago; its backup and results: %s"
+              % (_age_text(now - started), made), file=sys.stderr)
+        return
+
+
 def _proj_cmd(cmd, proj, structured_only, named=None, done_opts=None, prose=False):
     if cmd == "nap-decline":
         return _nap_decline(proj, done_opts["by"])
@@ -680,6 +756,7 @@ def _proj_cmd(cmd, proj, structured_only, named=None, done_opts=None, prose=Fals
     if cmd == "due":
         due = sig.dream_due(proj)
         print("due" if due else "not-due")
+        _say_recent_tree_dream(proj)
         return 0 if due else 1                                       # a yes/no verb: not-due is no
     if cmd == "done":
         return _done(proj, done_opts)

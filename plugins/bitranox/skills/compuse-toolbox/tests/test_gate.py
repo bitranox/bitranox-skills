@@ -1462,3 +1462,184 @@ def test_name_help_says_to_write_it_after_the_gate():
                           capture_output=True, text=True, encoding="utf-8", check=False)
     flat = " ".join(proc.stdout.split())
     assert "write --name AFTER the --gate it labels" in flat
+
+
+# --- the follow-up's output reaches the log too -------------------------------------------------
+
+def _run_then(tmp_path, follow, *, gate_cmd=OK, **kw):
+    """The real script in a child process, so the follow-up writes to a stdout that is a pipe."""
+    log = tmp_path / "g.log"
+    done = subprocess.run([sys.executable, gate.__file__, "--log", str(log), "--gate", gate_cmd,
+                           "--then", follow], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=60, check=False, **kw)
+    return done, log.read_text(encoding="utf-8")
+
+
+def _python(code: str) -> str:
+    return quoted(sys.executable, "-c", code)
+
+
+class TestTheFollowUpIsLogged:
+    """The log ended at ALL GATES PASSED, so a follow-up push that failed left nothing to read."""
+
+    def test_its_command_output_and_exit_code_follow_the_verdict_in_the_log(self, tmp_path):
+        follow = _python("import sys; print('THEN-OUT'); print('THEN-ERR', file=sys.stderr); "
+                         "raise SystemExit(7)")
+        done, log = _run_then(tmp_path, follow)
+        assert done.returncode == 7
+        assert "=== then: " in log
+        assert log.index("ALL GATES PASSED") < log.index("=== then: ")
+        body = log[log.index("=== then: "):].split("\n", 1)[1]
+        assert "THEN-OUT" in body and "THEN-ERR" in body
+        assert log.rstrip().endswith("=== then: rc=7 ===")
+
+    def test_the_callers_streams_still_get_it_each_on_its_own(self, tmp_path):
+        follow = _python("import sys; print('THEN-' + 'OUT'); print('THEN-' + 'ERR', file=sys.stderr)")
+        done, _ = _run_then(tmp_path, follow)
+        assert "THEN-OUT" in done.stdout and "THEN-ERR" not in done.stdout
+        assert "THEN-ERR" in done.stderr and "THEN-OUT" not in done.stderr
+
+    def test_a_red_gate_logs_no_follow_up(self, tmp_path):
+        done, log = _run_then(tmp_path, _python("print('THEN-OUT')"), gate_cmd=FAIL)
+        assert done.returncode == 1
+        assert "=== then:" not in log and "THEN-OUT" not in log
+
+    def test_a_silent_follow_up_still_records_that_it_ran(self, tmp_path):
+        done, log = _run_then(tmp_path, _python(""))
+        assert done.returncode == 0
+        assert log.rstrip().endswith("=== then: rc=0 ===")
+
+    def test_bytes_that_are_not_utf_8_reach_stdout_unchanged_and_leave_a_readable_log(self, tmp_path):
+        log = tmp_path / "g.log"
+        code = "import sys; sys.stdout.buffer.write(b'a' + bytes([0xe4]) + b'z')"
+        done = subprocess.run([sys.executable, gate.__file__, "--log", str(log), "--gate", OK,
+                               "--then", _python(code)], capture_output=True, timeout=60, check=False)
+        assert done.stdout.endswith(b"a\xe4z")
+        assert "a\ufffdz" in log.read_text(encoding="utf-8")
+
+    def test_output_shows_while_the_follow_up_still_runs(self, tmp_path):
+        """Held back until the end, a long push would read as a hang."""
+        go, log, script = tmp_path / "go", tmp_path / "g.log", tmp_path / "slow.py"
+        script.write_text(
+            "import pathlib, sys, time\n"
+            "print('EARLY', flush=True)\n"
+            "end = time.monotonic() + 30\n"
+            "while not pathlib.Path(sys.argv[1]).exists() and time.monotonic() < end:\n"
+            "    time.sleep(0.02)\n"
+            "print('SAW-GO' if pathlib.Path(sys.argv[1]).exists() else 'NO-GO')\n", encoding="utf-8")
+        with subprocess.Popen([sys.executable, gate.__file__, "--log", str(log), "--gate", OK,
+                               "--then", quoted(sys.executable, str(script), str(go))],
+                              stdout=subprocess.PIPE, text=True, encoding="utf-8") as proc:
+            for line in proc.stdout:
+                if line.startswith("EARLY"):
+                    break
+            assert "\nEARLY" in log.read_text(encoding="utf-8")
+            go.write_text("", encoding="utf-8")
+            assert "SAW-GO" in proc.stdout.read()
+
+    def test_a_long_line_arrives_whole_in_both_places(self, tmp_path):
+        done, log = _run_then(tmp_path, _python("print('x' * 3000000 + 'END')"))
+        assert "x" * 3000000 + "END" in done.stdout
+        assert "x" * 3000000 + "END" in log
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="`cmd &` backgrounds only in a POSIX shell")
+    def test_a_process_the_follow_up_leaves_behind_does_not_hold_the_gate(self, tmp_path):
+        """`--then "server &"` returned at once before the log carried its output; it still does."""
+        log = tmp_path / "g.log"
+        started = time.monotonic()
+        with (tmp_path / "out").open("w") as out:
+            rc = subprocess.run([sys.executable, gate.__file__, "--log", str(log), "--gate", OK,
+                                 "--then", "sleep 25 & echo DO''NE"],
+                                stdout=out, stderr=out, timeout=60, check=False).returncode
+        assert rc == 0
+        assert time.monotonic() - started < 15
+        assert "DONE" in log.read_text(encoding="utf-8")
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="RLIMIT_FSIZE is POSIX only")
+    def test_a_log_that_fills_does_not_change_the_follow_ups_result(self, tmp_path):
+        """The push already happened: a full disk under the log must not report it as failed."""
+        done = subprocess.run([sys.executable, gate.__file__, "--log", str(tmp_path / "g.log"),
+                               "--gate", OK, "--then", _python("print('y' * 60000); raise SystemExit(5)")],
+                              capture_output=True, text=True, preexec_fn=_small_file_limit,
+                              timeout=60, check=False)
+        assert done.returncode == 5
+        assert "y" * 60000 in done.stdout
+        assert "could not append the follow-up's output" in done.stderr
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="a pty is POSIX only")
+    def test_on_a_terminal_the_follow_up_keeps_the_terminal(self, tmp_path):
+        """An editor or a password prompt needs the tty, so there the log says where it went."""
+        import pty  # noqa: PLC0415 - POSIX only
+
+        log = tmp_path / "g.log"
+        master, slave = pty.openpty()
+        try:
+            rc = subprocess.run([sys.executable, gate.__file__, "--log", str(log), "--gate", OK,
+                                 "--then", _python("import sys; sys.exit(3 if sys.stdout.isatty() else 4)")],
+                                stdout=slave, stderr=slave, timeout=60, check=False).returncode
+        finally:
+            os.close(slave)
+            os.close(master)
+        assert rc == 3
+        text = log.read_text(encoding="utf-8")
+        assert "went to the terminal" in text and text.rstrip().endswith("=== then: rc=3 ===")
+
+
+# --- who may read the log -----------------------------------------------------------------------
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
+
+
+@pytest.fixture
+def usual_umask():
+    """The umask most accounts have, under which a plainly created file is readable by everyone."""
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+class TestWhoMayReadTheLog:
+    def test_a_new_pinned_log_is_readable_by_its_owner_only(self, tmp_path, usual_umask):
+        log = tmp_path / "new" / "g.log"
+        assert gate.main(["--log", str(log), "--gate", OK, "--then", _python("print('OUT')")]) == 0
+        assert _mode(log) == 0o600
+        assert "OUT" in log.read_text(encoding="utf-8")
+
+    def test_a_log_the_gate_deleted_comes_back_owner_only(self, tmp_path, usual_umask):
+        """A gate that cleans its output dir removes the log; the verdict then creates it anew."""
+        log = tmp_path / "g.log"
+        remove = _python(f"import os; os.unlink({str(log)!r})")
+        assert gate.main(["--log", str(log), "--gate", remove]) == 0
+        assert _mode(log) == 0o600
+
+    def test_an_existing_log_keeps_its_mode_and_its_content(self, tmp_path, usual_umask):
+        log = tmp_path / "g.log"
+        log.write_text("earlier\n", encoding="utf-8")
+        log.chmod(0o644)
+        assert gate.main(["--log", str(log), "--gate", OK]) == 0
+        assert _mode(log) == 0o644
+        assert log.read_text(encoding="utf-8").startswith("earlier\n")
+
+    def test_dev_null_is_still_a_log(self):
+        assert gate.main(["--log", "/dev/null", "--gate", OK, "--then", _python("")]) == 0
+
+    def test_a_fifo_is_still_a_log(self, tmp_path):
+        fifo = tmp_path / "log.fifo"
+        os.mkfifo(fifo)
+        # Held open for reading, so no open of the writer blocks; the output fits the pipe buffer.
+        reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            done = subprocess.run([sys.executable, gate.__file__, "--log", str(fifo), "--gate", OK],
+                                  capture_output=True, text=True, timeout=60, check=False)
+            assert done.returncode == 0, done.stderr
+            assert "ALL GATES PASSED" in os.read(reader, 65536).decode("utf-8")
+        finally:
+            os.close(reader)
+
+
+def test_the_help_says_the_log_is_not_masked(capsys):
+    with pytest.raises(SystemExit):
+        gate.main(["--help"])
+    assert "keep secrets off the command line" in " ".join(capsys.readouterr().out.split())

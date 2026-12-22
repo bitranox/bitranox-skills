@@ -1210,6 +1210,84 @@ def test_apply_lets_a_moderate_trim_through_without_shrink(tmp_path):
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
 
 
+# ---- apply refuses a body that lost the stored one's opening ------------------------------------
+# The length check misses a new text about as long as the stored one, which replaces it all the same.
+
+OPENING = ("The cache keeps one entry per host, and an entry is dropped when its lease ends, so a "
+           "host that comes back early meets an empty cache.")
+OTHER_TEXT = "Measured on three machines: the second start read nothing from disk at all. " * 6 + "\n"
+
+
+def _tree_with_opening(tmp_path: Path) -> Path:
+    level = make_tree(tmp_path)
+    fact = level.parent / ".claude-memory" / "facts" / "feedback-demo.md"
+    fact.write_text(fact.read_text(encoding="utf-8").replace(
+        "The body prose.\n", OPENING + "\n\nWhy: a restart is common.\n\nHow to apply: wait for the "
+        "lease before reading, and count the entries afterwards to see that they came back.\n"),
+        encoding="utf-8")
+    return level
+
+
+def _apply_body(level: Path, tmp_path: Path, text: str, *extra: str):
+    body = tmp_path / "b.md"
+    body.write_bytes(text.encode("utf-8"))
+    return run_cli(["apply", "--slug", "feedback-demo", "--from", str(level),
+                    "--body-file", str(body), *extra], tmp_path)
+
+
+@pytest.mark.parametrize("extra", [(), ("--dry-run",)])
+def test_apply_refuses_a_body_of_like_length_without_the_stored_opening(tmp_path, extra):
+    level = _tree_with_opening(tmp_path)
+    proc = _apply_body(level, tmp_path, OTHER_TEXT, *extra)
+    assert proc.returncode == 2, proc.stdout
+    assert "first paragraph" in proc.stderr and "--replace" in proc.stderr
+    assert OPENING in _stored(level)
+
+
+@pytest.mark.parametrize("flag", ["--replace", "--shrink"])
+def test_apply_writes_a_deliberate_rewrite(tmp_path, flag):
+    level = _tree_with_opening(tmp_path)
+    proc = _apply_body(level, tmp_path, OTHER_TEXT, flag)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert "Measured on three machines" in _stored(level) and OPENING not in _stored(level)
+
+
+def test_replace_does_not_let_a_cut_under_half_through(tmp_path):
+    level = _tree_with_long_body(tmp_path)
+    proc = _apply_body(level, tmp_path, "Only the new paragraph.\n", "--replace")
+    assert proc.returncode == 2 and "--shrink" in proc.stderr
+
+
+STORED = OPENING + "\n\n" + "More of the stored text follows here. " * 5
+
+
+@pytest.mark.parametrize("new", [
+    pytest.param(STORED + "\n\nA new paragraph.\n", id="appended"),
+    pytest.param("A new opening.\n\n" + STORED, id="put in front"),
+    pytest.param(STORED.replace(" ", "\r\n", 9), id="wrapped anew, CRLF"),
+    pytest.param(STORED.replace("one entry per host", "**one** entry per *client*"), id="reworded"),
+    pytest.param("---\nname: a\ndescription: d\n---\n\n" + STORED, id="with a frame"),
+])
+def test_an_edit_that_keeps_the_opening_is_no_problem(new):
+    assert FE.lost_opening_problem(STORED, new) is None
+
+
+@pytest.mark.parametrize("new", ["", "\n", OTHER_TEXT, "---\nname: a\ndescription: " + OPENING + "\n---\n\n" + OTHER_TEXT])
+def test_a_body_without_the_opening_is_a_problem(new):
+    problem = FE.lost_opening_problem(STORED, new)
+    assert problem is not None and "--replace" in problem
+
+
+@pytest.mark.parametrize("stored", ["", "short", "\n\n", OPENING, "## Rule\n\n" * 60])
+def test_a_stub_or_a_body_of_headings_has_no_opening_to_lose(stored):
+    assert FE.lost_opening_problem(stored, OTHER_TEXT) is None
+
+
+def test_a_changed_heading_above_the_opening_is_no_problem():
+    assert FE.lost_opening_problem("# Old title\n\n" + STORED, "# Another name\n\n" + STORED) is None
+    assert FE.lost_opening_problem("# Title\n\n" + STORED, "# Title\n\n" + OTHER_TEXT)
+
+
 def test_a_short_stored_body_can_be_replaced_freely():
     assert FE.shrink_problem("short", "x") is None
 

@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -1113,3 +1114,99 @@ def test_the_success_line_names_the_mark_it_moved_from(home, tmp_path, capsys, m
     assert D.main(["session-reviewed", proj]) == 0
     assert ("review watermark advanced from %d to %d for %s"
             % (first, tp.stat().st_size, tp)) in capsys.readouterr().out
+
+
+# ---- due names a recent tree dream of the same tree ----------------------------------------------
+# The word answers only "is one due". A second dream started hours after another session's, saw
+# `not-due`, and re-checked what that one had just settled.
+
+def _knowledge_tree(root):
+    """An anchor dir with its central store, and a project below it."""
+    (root / ".claude-memory" / "facts").mkdir(parents=True)
+    (root / "CLAUDE.md").write_text("x\n", encoding="utf-8")
+    proj = root / "proj"
+    proj.mkdir()
+    return proj
+
+
+def _backup(home, name, anchor=None):
+    made = home / ".claude" / "self-improve-audit" / "backups" / name
+    made.mkdir(parents=True)
+    if anchor is not None:
+        (made / "manifest.json").write_text(json.dumps({"anchor": str(anchor)}), encoding="utf-8")
+    return made
+
+
+def _ago(**delta):
+    return (datetime.now() - timedelta(**delta)).strftime("%Y%m%d-%H%M")
+
+
+def _due_err(proj, capsys):
+    """stderr of `due`, once stdout and the exit code are seen to be the plain answer."""
+    assert D.main(["due", str(proj)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "not-due\n"
+    return captured.err
+
+
+def test_due_names_the_newest_tree_dream_and_its_age_on_stderr(home, tmp_path, capsys):
+    root = tmp_path / "notes"
+    proj = _knowledge_tree(root)
+    _backup(home, "tree-notes-" + _ago(days=2), root)
+    newest = _backup(home, "tree-notes-" + _ago(hours=3), root)
+    err = _due_err(proj, capsys)
+    assert str(newest) in err and "3 h ago" in err
+    assert err.count("tree-notes-") == 1
+
+
+@pytest.mark.parametrize("name", [
+    "tree-notes-OLD",                    # filled in below: eight days ago
+    "tree-notes-FUTURE",                 # filled in below: tomorrow
+    "tree-notes-extra-NOW", "nap-notes-NOW", "crosstree-notes-NOW", "tree-NOW",
+    "tree-notes-20261399-9999", "tree-notes-NOW-copy", "tree-other-NOW",
+])
+def test_due_stays_silent_about_anything_that_is_no_recent_dream_of_this_tree(home, tmp_path, capsys, name):
+    proj = _knowledge_tree(tmp_path / "notes")
+    for word, stamp in (("OLD", _ago(days=8)), ("FUTURE", _ago(days=-1)), ("NOW", _ago(hours=1))):
+        name = name.replace(word, stamp)
+    _backup(home, name)
+    assert _due_err(proj, capsys) == ""
+
+
+def test_due_does_not_name_a_dream_of_another_tree_with_the_same_dir_name(home, tmp_path, capsys):
+    proj = _knowledge_tree(tmp_path / "a" / "notes")
+    _backup(home, "tree-notes-" + _ago(hours=1), tmp_path / "b" / "notes")
+    ours = _backup(home, "tree-notes-" + _ago(hours=5), tmp_path / "a" / "notes")
+    assert str(ours) in _due_err(proj, capsys)
+
+
+@pytest.mark.parametrize("manifest", [None, "{broken", "[]", '{"anchor": 5}'])
+def test_due_still_names_a_backup_whose_manifest_says_nothing(home, tmp_path, capsys, manifest):
+    proj = _knowledge_tree(tmp_path / "notes")
+    made = _backup(home, "tree-notes-" + _ago(minutes=5))
+    if manifest is not None:
+        (made / "manifest.json").write_text(manifest, encoding="utf-8")
+    assert str(made) in _due_err(proj, capsys)
+
+
+def test_due_with_an_anchor_name_that_reads_as_a_pattern(home, tmp_path, capsys):
+    proj = _knowledge_tree(tmp_path / "n.t[1]+")
+    _backup(home, "tree-nXt1-" + _ago(hours=1))
+    assert _due_err(proj, capsys) == ""
+    made = _backup(home, "tree-n.t[1]+-" + _ago(hours=1))
+    assert str(made) in _due_err(proj, capsys)
+
+
+def test_due_without_a_tree_or_a_backups_dir_says_only_the_word(home, tmp_path, capsys):
+    assert _due_err(_knowledge_tree(tmp_path / "notes"), capsys) == ""
+    assert _due_err("/p/x", capsys) == ""
+
+
+def test_due_keeps_its_answer_yes_beside_the_line(home, tmp_path, capsys):
+    root = tmp_path / "notes"
+    proj = _knowledge_tree(root)
+    _mem(str(proj))
+    _backup(home, "tree-notes-" + _ago(days=3), root)
+    assert D.main(["due", str(proj)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "due\n" and "3 days ago" in captured.err

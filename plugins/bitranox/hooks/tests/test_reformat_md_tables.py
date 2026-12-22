@@ -7,6 +7,7 @@ All content is ASCII.
 
 import io
 import json
+import subprocess
 import sys
 
 import pytest
@@ -652,3 +653,306 @@ def test_a_checkout_s_fsmonitor_program_is_never_run_by_the_scan(tmp_path):
 
     assert _scan(repo) == [str(ours)]
     assert not marker.exists()
+
+
+# --- a command restyles only what differs from the last commit -----------------------------------
+
+ALIGNED = "# t\n\n| A      | Bee |\n|--------|-----|\n| x      | y   |\n| longer | z   |\n"
+
+
+def _committed(tmp_path, name="doc.md", content=MISALIGNED.encode(), config=()):
+    """A checkout holding one committed document whose table is not aligned, freshly stamped."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", str(repo))
+    for key, value in (("user.email", "t@example.invalid"), ("user.name", "t"), *config):
+        _git("-C", str(repo), "config", key, value)
+    doc = repo / name
+    doc.parent.mkdir(parents=True, exist_ok=True)
+    doc.write_bytes(content)
+    _git("-C", str(repo), "add", "-A")
+    _git("-C", str(repo), "commit", "-qm", "seed")
+    return repo, doc
+
+
+def test_a_committed_file_only_restamped_by_a_command_is_left_alone(tmp_path):
+    """Driven as Claude Code runs it: the script itself, the event on stdin."""
+    repo, doc = _committed(tmp_path)
+    event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(repo),
+             "tool_input": {"command": "touch doc.md"}, "tool_response": {}}
+    done = subprocess.run([sys.executable, H.__file__], input=json.dumps(event), text=True,
+                          capture_output=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_a_committed_file_a_command_changed_is_still_realigned(tmp_path, monkeypatch):
+    repo, doc = _committed(tmp_path, content=b"# before\n")
+    doc.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_a_new_file_beside_an_untouched_one_is_the_only_one_realigned(tmp_path, monkeypatch):
+    repo, doc = _committed(tmp_path)
+    new = repo / "new.md"
+    new.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo) == 0
+    assert new.read_text(encoding="utf-8") == ALIGNED
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_an_untouched_file_is_left_alone_from_a_subdirectory_too(tmp_path, monkeypatch):
+    repo, doc = _committed(tmp_path, name="docs/a b/dok\u00fcment.md")
+    changed = repo / "docs" / "new.md"
+    changed.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo / "docs") == 0
+    assert doc.read_bytes() == MISALIGNED.encode()
+    assert changed.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_a_checkout_that_converts_line_endings_counts_as_untouched(tmp_path, monkeypatch):
+    """Windows' core.autocrlf: the commit holds LF, the file on disk CRLF, and nobody edited it."""
+    crlf = MISALIGNED.replace("\n", "\r\n").encode()
+    repo, doc = _committed(tmp_path, content=crlf, config=(("core.autocrlf", "true"),))
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_bytes() == crlf
+
+
+def test_before_the_first_commit_every_file_is_new(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", str(repo))
+    doc = repo / "doc.md"
+    doc.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_untouched_files_do_not_use_up_the_file_cap(tmp_path, monkeypatch):
+    """A copy that restamps a whole docs tree used to fill the cap before the edited file's turn."""
+    repo, _ = _committed(tmp_path)
+    for n in range(H._BASH_FILE_CAP + 5):
+        (repo / f"a{n:03}.md").write_bytes(f"# {n}\n".encode() + MISALIGNED.encode())
+    edited = repo / "zz.md"
+    edited.write_bytes(b"# before\n")
+    _git("-C", str(repo), "add", "-A")
+    _git("-C", str(repo), "commit", "-qm", "more")
+    edited.write_bytes(MISALIGNED.encode())
+    assert run_bash(monkeypatch, repo) == 0
+    assert edited.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_a_link_to_an_untouched_file_does_not_restyle_its_target(tmp_path, monkeypatch):
+    repo, doc = _committed(tmp_path)
+    try:
+        (repo / "link.md").symlink_to("doc.md")
+    except OSError:
+        pytest.skip("this account may not create symlinks")
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_a_commit_git_cannot_list_in_time_restyles_nothing(tmp_path, monkeypatch):
+    """Unknown is not "changed": the same answer the scan gives when git cannot list the files."""
+    repo, doc = _committed(tmp_path)
+
+    def slow_ls_tree(command, **kwargs):
+        if "ls-tree" in command:
+            raise subprocess.TimeoutExpired(command, kwargs.get("timeout"))
+        return real_run(command, **kwargs)
+
+    real_run = subprocess.run
+    monkeypatch.setattr(H.subprocess, "run", slow_ls_tree)
+    assert run_bash(monkeypatch, repo) == 0
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_comparing_a_mass_restamp_stops_when_its_time_runs_out(tmp_path):
+    repo, doc = _committed(tmp_path, content=b"# before\n")
+    doc.write_bytes(MISALIGNED.encode())
+    assert H._Committed(repo, budget=0).holds(doc) is True
+    assert H._Committed(repo, budget=5).holds(doc) is False
+
+
+def test_the_edit_tools_still_realign_a_file_equal_to_its_commit(tmp_path, monkeypatch):
+    """Write and Edit name the file, so somebody did touch it: only the scan has to guess."""
+    _, doc = _committed(tmp_path)
+    assert run(monkeypatch, doc) == 0
+    assert doc.read_text(encoding="utf-8") == ALIGNED
+
+
+# --- a partial clone: listing files must not start the transport its config names ----------------
+
+
+def _partial_clone(tmp_path, *, object_filter):
+    """(clone, marker): a clone lacking objects, whose core.sshCommand is a program leaving `marker`."""
+    import os
+
+    if os.name == "nt":
+        pytest.skip("a shebang stand-in for the transport program needs a POSIX shell")
+    source, _ = _committed(tmp_path, name="docs/kept.md", config=(("uploadpack.allowFilter", "true"),))
+    (source / "other").mkdir()
+    (source / "other" / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    _git("-C", str(source), "add", "-A")
+    _git("-C", str(source), "commit", "-qm", "more")
+    clone = tmp_path / "clone"
+    _git("clone", "-q", "--no-local", f"--filter={object_filter}", "--no-checkout",
+         source.as_uri(), str(clone))
+    if object_filter == "blob:none":
+        _git("-C", str(clone), "sparse-checkout", "set", "--cone", "docs")
+        _git("-C", str(clone), "checkout", "-q")
+    marker = tmp_path / "transport-ran"
+    program = tmp_path / "transport.sh"
+    program.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
+    program.chmod(0o755)
+    _git("-C", str(clone), "config", "core.sshCommand", str(program))
+    _git("-C", str(clone), "config", "remote.origin.url", "ssh://host.example/repo")
+    return clone, marker
+
+
+def _starts_the_transport(clone, marker, *command):
+    """Whether plain git, with no guard, starts the program: without that a test proves nothing."""
+    import os
+
+    env = {k: v for k, v in os.environ.items()
+           if k not in (*_GIT_SCOPE_VARS, "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL")}
+    subprocess.run(["git", "-C", str(clone), *command], capture_output=True, env=env, check=False)
+    ran = marker.exists()
+    marker.unlink(missing_ok=True)
+    return ran
+
+
+def _git_that_ignores(tmp_path, monkeypatch, variable):
+    """Put a git on PATH that does not know `variable`, as an older git does not."""
+    import shutil
+
+    real = shutil.which("git")
+    bindir = tmp_path / "oldgit"
+    bindir.mkdir()
+    fake = bindir / "git"
+    fake.write_text(f"#!/bin/sh\nunset {variable}\nexec '{real}' \"$@\"\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir), prepend=":")
+
+
+def _run_as_a_process(cwd):
+    """The hook as Claude Code runs it: the script itself, a Bash event on stdin."""
+    event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(cwd),
+             "tool_input": {"command": "touch x"}, "tool_response": {}}
+    done = subprocess.run([sys.executable, H.__file__], input=json.dumps(event), text=True,
+                          capture_output=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("unknown", [None, "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL"])
+def test_a_commit_with_missing_trees_is_not_fetched_and_nothing_is_restyled(tmp_path, monkeypatch, unknown):
+    """Either guard alone is enough, and a listing git could not give is unknown, not empty."""
+    clone, marker = _partial_clone(tmp_path, object_filter="tree:0")
+    assert _starts_the_transport(clone, marker, "ls-tree", "-r", "HEAD")
+    if unknown:
+        _git_that_ignores(tmp_path, monkeypatch, unknown)
+    doc = clone / "docs" / "kept.md"
+    doc.parent.mkdir()
+    doc.write_bytes(MISALIGNED.encode())
+
+    _run_as_a_process(clone)
+
+    assert not marker.exists()
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+@pytest.mark.parametrize("unknown", [None, "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL"])
+def test_a_missing_gitignore_is_not_fetched_by_the_file_listing(tmp_path, monkeypatch, unknown):
+    """A sparse partial clone lacks the .gitignore of a directory it does not check out, and
+    `ls-files --exclude-standard` asks for it once that directory exists on disk."""
+    clone, marker = _partial_clone(tmp_path, object_filter="blob:none")
+    (clone / "other").mkdir()
+    (clone / "other" / "note.txt").write_text("x\n", encoding="utf-8")
+    assert _starts_the_transport(clone, marker, "ls-files", "--others", "--exclude-standard")
+    if unknown:
+        _git_that_ignores(tmp_path, monkeypatch, unknown)
+    kept = clone / "docs" / "kept.md"
+    kept.write_bytes(MISALIGNED.encode())
+
+    _run_as_a_process(clone)
+
+    assert not marker.exists()
+    assert kept.read_bytes() == MISALIGNED.encode()
+
+
+def test_a_sparse_partial_clone_still_gets_its_new_table_realigned(tmp_path):
+    clone, _ = _partial_clone(tmp_path, object_filter="blob:none")
+    new = clone / "other" / "new.md"
+    new.parent.mkdir()
+    new.write_bytes(MISALIGNED.encode())
+
+    _run_as_a_process(clone)
+
+    assert new.read_text(encoding="utf-8") == ALIGNED
+
+
+def test_every_git_call_of_the_hook_carries_both_guards(tmp_path, monkeypatch):
+    """The config read too: no call is exempt because of what it is thought to read today."""
+    import os
+    import shutil
+
+    if os.name == "nt":
+        pytest.skip("a shebang stand-in for git needs a POSIX shell")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", str(repo))
+    (repo / "doc.md").write_bytes(MISALIGNED.encode())
+    real, calls = shutil.which("git"), tmp_path / "calls"
+    bindir = tmp_path / "loggit"
+    bindir.mkdir()
+    fake = bindir / "git"
+    fake.write_text(f"#!/bin/sh\necho \"${{GIT_NO_LAZY_FETCH-unset}},${{GIT_ALLOW_PROTOCOL-unset}} $*\" >> '{calls}'\n"
+                    f"exec '{real}' \"$@\"\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir), prepend=":")
+
+    _run_as_a_process(repo)
+
+    logged = calls.read_text(encoding="utf-8").splitlines()
+    for verb in ("config", "ls-files", "ls-tree", "symbolic-ref", "show-ref"):
+        assert any(f" {verb} " in line for line in logged), (verb, logged)
+    assert [line for line in logged if not line.startswith("1, ")] == []
+
+
+@pytest.mark.parametrize("damage", ["tree object gone", "branch file unreadable"])
+def test_a_damaged_commit_is_unknown_and_nothing_is_restyled(tmp_path, damage):
+    """Git exits 128 for these and for a checkout without a commit alike; only the last is empty."""
+    repo, doc = _committed(tmp_path)
+    if damage == "tree object gone":
+        tree = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "HEAD^{tree}"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        gone = repo / ".git" / "objects" / tree[:2] / tree[2:]
+        gone.chmod(0o644)
+        gone.unlink()
+    else:
+        branch = subprocess.run(["git", "-C", str(repo), "symbolic-ref", "HEAD"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+        (repo / ".git" / branch).write_text("not an object id\n", encoding="utf-8")
+
+    _run_as_a_process(repo)
+
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+def test_a_git_that_cannot_say_whether_the_branch_exists_restyles_nothing(tmp_path, monkeypatch):
+    """A git without `show-ref --exists` exits 129 for the unknown option: not told, so not empty."""
+    import shutil
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", str(repo))
+    doc = repo / "doc.md"
+    doc.write_bytes(MISALIGNED.encode())
+    real = shutil.which("git")
+    _fake_git(tmp_path, monkeypatch,
+              f"case \"$*\" in *'show-ref --exists'*) exit 129;; esac\nexec '{real}' \"$@\"")
+
+    _run_as_a_process(repo)
+
+    assert doc.read_bytes() == MISALIGNED.encode()

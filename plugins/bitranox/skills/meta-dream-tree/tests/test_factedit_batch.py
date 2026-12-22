@@ -360,3 +360,21 @@ def test_a_batch_through_the_real_engine_rewrites_every_body(tmp_path):
         assert f"New prose for {slug}." in text and "Old prose." not in text, text
     index = (level / "CLAUDE.local.md").read_text(encoding="utf-8")
     assert all(f"(mem:{s})" in index for s in SLUGS)
+
+
+def test_a_batch_refuses_a_lost_opening_and_replace_lets_it_through(tmp_path):
+    opening = "The cache keeps one entry per host and drops it when the lease of that host ends."
+    level = make_multi_tree(tmp_path)
+    fact = level.parent / ".claude-memory" / "facts" / f"{SLUGS[1]}.md"
+    fact.write_text(fact.read_text(encoding="utf-8").replace("Old prose.", opening + "\n\n" + "More text. " * 20),
+                    encoding="utf-8")
+    bodies = write_bodies(tmp_path, SLUGS[:2])
+    bodies[SLUGS[1]].write_text("Something else entirely stands here. " * 8 + "\n", encoding="utf-8")
+    eng = make_engine_dir(tmp_path)
+    bf = write_batch(tmp_path, [{"slug": s, "body_file": str(bodies[s])} for s in SLUGS[:2]])
+    refused = batch(eng, level, bf, tmp_path)
+    assert refused.returncode == 2 and calls(eng) == []
+    assert "line 2" in refused.stdout and "--replace" in refused.stdout and "line 1" not in refused.stdout
+    done = batch(eng, level, bf, tmp_path, "--replace")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert len(calls(eng)) == 2

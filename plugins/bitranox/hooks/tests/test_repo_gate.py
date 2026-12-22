@@ -6506,6 +6506,77 @@ def test_a_head_moved_during_the_run_records_no_verdict(tmp_path, monkeypatch):
     assert not _verdict_file(root).exists()
 
 
+def _no_verdict_line(capsys):
+    """The one line a run prints when it records no verdict."""
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if "no verdict recorded" in ln]
+    assert len(lines) == 1, lines
+    return lines[0]
+
+
+def _push_while(monkeypatch, change, **parts):
+    """A green pre-push run during which ``change()`` happens."""
+    def suite(root, paths, **kw):
+        change()
+        return []
+
+    assert _push(monkeypatch, _verdict_parts(suite, **parts)) == 0
+
+
+def test_the_no_verdict_line_names_the_commit_and_nothing_else(tmp_path, monkeypatch, capsys):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    _push_while(monkeypatch, lambda: _g(root, "commit", "-q", "--allow-empty", "-m", "meanwhile"))
+    line = _no_verdict_line(capsys)
+    assert "(changed while the gate ran: HEAD)" in line
+    assert not _verdict_file(root).exists()
+
+
+def test_the_no_verdict_line_names_the_tree_when_only_the_tree_changed(tmp_path, monkeypatch, capsys):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    _push_while(monkeypatch, lambda: write(root / "stray.txt", "x\n"))
+    assert "(changed while the gate ran: the working tree)" in _no_verdict_line(capsys)
+    assert not _verdict_file(root).exists()
+
+
+def test_the_no_verdict_line_names_each_changed_part_of_the_environment(tmp_path, monkeypatch, capsys):
+    # A label that appears or vanishes changed too; one that stayed the same is not named. The
+    # values stay out: they can hold a private name (the denylist) or thousands of characters.
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    env = {"python": "3", "dists": "old-value", "twin gone": "x"}
+    suite = _Counting()
+    parts = _parts(pytest_check=suite, clock=lambda: T0,
+                   environment=lambda root: [[k, v] for k, v in env.items()])
+
+    def meanwhile(root_, paths, **kw):
+        env.update({"dists": "new-value", "twin new": "y"})
+        del env["twin gone"]
+        return []
+
+    parts.pytest_check = meanwhile
+    assert _push(monkeypatch, parts) == 0
+    line = _no_verdict_line(capsys)
+    assert "(changed while the gate ran: dists, twin gone, twin new)" in line
+    assert "value" not in line
+    assert not _verdict_file(root).exists()
+
+
+def test_the_no_verdict_line_names_the_commit_and_the_tree_together(tmp_path, monkeypatch, capsys):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+
+    def both():
+        _g(root, "commit", "-q", "--allow-empty", "-m", "meanwhile")
+        write(root / "stray.txt", "x\n")
+
+    _push_while(monkeypatch, both)
+    assert "(changed while the gate ran: the working tree, HEAD)" in _no_verdict_line(capsys)
+
+
+def test_a_head_that_names_no_commit_any_more_records_no_verdict(tmp_path, monkeypatch, capsys):
+    root = _committed_marketplace(tmp_path, monkeypatch)
+    _push_while(monkeypatch, lambda: _g(root, "symbolic-ref", "HEAD", "refs/heads/unborn"))
+    assert "HEAD" in _no_verdict_line(capsys)
+    assert not _verdict_file(root).exists()
+
+
 def test_a_verdict_is_kept_per_worktree(tmp_path, monkeypatch):
     # A linked worktree has its own git dir, so a verdict there never answers for the main checkout.
     root = _committed_marketplace(tmp_path / "main", monkeypatch)

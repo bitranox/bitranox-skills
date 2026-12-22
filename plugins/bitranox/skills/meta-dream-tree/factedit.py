@@ -93,6 +93,22 @@ The `--json` envelope `{ok, command, data, skipped}` is printed on every exit, a
 without error": true on 0 and 1, false only on 2.
 Advisories are PRODUCT, so they ride in the envelope's `data`; operational warnings go to stderr
 and never into stdout.
+
+`apply` refuses (exit 2) a new body that looks like the stored one got lost on the way: one under
+half its length (--shrink lets it through), and one of any length that dropped its first paragraph
+(--replace, or --shrink). Both hold on a --dry-run and for every --batch entry.
+
+Decisions:
+- A body that lost the stored first paragraph is refused. Why: a script that builds "stored text
+  plus my paragraph" from an empty read writes only the paragraph, and when that is long enough the
+  length check lets it replace the fact. The opening counts as kept when a fifth of its runs of
+  three words survive. Measured on 754 real body edits of one store: 9 refused (1.2%); of 745 edits
+  cut down to the paragraphs they added, 677 refused, the others hold a reworded opening. Pinned
+  by tests/test_factedit.py::test_apply_refuses_a_body_of_like_length_without_the_stored_opening
+  and ::test_an_edit_that_keeps_the_opening_is_no_problem. Reopen if deliberate rewrites are
+  refused often enough that --replace is passed by habit.
+- Rejected: requiring the first paragraph word for word. It refused 72 of the same 754 edits,
+  nearly all of them a reworded sentence. Pinned by the case "reworded" of the second test.
 """
 
 import argparse
@@ -819,6 +835,42 @@ def shrink_problem(stored: str, new: str) -> str | None:
             "the body file, or pass --shrink if the cut is deliberate")
 
 
+#: A paragraph with fewer words is a heading or a label, which an edit renames freely.
+_OPENING_MIN_WORDS = 8
+#: Under this share of the opening's word triples left in the new body, the opening is gone. A
+#: rewording keeps more, an unrelated text next to none (figures in the module docstring).
+_OPENING_KEPT = 0.2
+_PARAGRAPH_BREAK_RX = re.compile(r"\n[ \t\r]*\n")
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+def _triples(words: list[str]) -> set[tuple[str, ...]]:
+    return set(zip(words, words[1:], words[2:]))
+
+
+def lost_opening_problem(stored: str, new: str) -> str | None:
+    """Why `new` must not silently replace `stored` whose first paragraph it lost, or None. PURE.
+
+    Compares runs of three words, so a new line wrap, markup or a reworded sentence is no loss.
+    """
+    prose = _prose(stored)
+    if len(prose) < _SHRINK_MIN_STORED:
+        return None
+    paragraphs = (_words(part) for part in _PARAGRAPH_BREAK_RX.split(prose))
+    opening = next((words for words in paragraphs if len(words) >= _OPENING_MIN_WORDS), None)
+    if opening is None:
+        return None
+    wanted = _triples(opening)
+    if len(wanted & _triples(_words(_prose(new)))) >= len(wanted) * _OPENING_KEPT:
+        return None
+    return ("the stored body's first paragraph is gone from the new body: a change meant to KEEP "
+            "the stored text that lost it looks exactly like this, so check the body file, or "
+            "pass --replace if the rewrite is deliberate")
+
+
 def _render_fact(data: dict, body: str, show_body: bool) -> str:
     lines = [
         f"slug        {data['slug']}",
@@ -942,7 +994,8 @@ class ApplyOutcome:
 
 
 def plan_apply(spec: ApplySpec, rules: EngineRules, *, allow_pinned: bool,
-               dry_run: bool, allow_shrink: bool = False) -> ApplyPlan:
+               dry_run: bool, allow_shrink: bool = False,
+               allow_replace: bool = False) -> ApplyPlan:
     """Read the fact and check the change, writing nothing. Raises FactEditError on a bad request.
 
     An over-cap hook is NOT raised: it comes back as a refused verdict, because single `apply`
@@ -961,6 +1014,8 @@ def plan_apply(spec: ApplySpec, rules: EngineRules, *, allow_pinned: bool,
         raise BadInput("nothing to change: give --hook/--hook-file, --body-file, --title or --type")
     if body is not None and not allow_shrink:
         problem = shrink_problem(fact.body, body)
+        if problem is None and not allow_replace:
+            problem = lost_opening_problem(fact.body, body)
         if problem:
             raise BadInput(f"{fact.slug!r}: {problem}")
     if spec.type_:
@@ -1082,7 +1137,7 @@ def cmd_apply(args, rules: EngineRules) -> int:
                      hook_file=args.hook_file, body_file=args.body_file, title=args.title,
                      type_=args.type_)
     plan = plan_apply(spec, rules, allow_pinned=args.allow_pinned, dry_run=args.dry_run,
-                      allow_shrink=args.shrink)
+                      allow_shrink=args.shrink, allow_replace=args.replace)
     out = execute_plan(plan, rules, stage_dir=args.stage_dir, dry_run=args.dry_run,
                        python=args.python)
     _emit(args.as_json, "apply", out.ok, out.data, out.skipped, out.text)
@@ -1161,7 +1216,8 @@ def parse_batch(text: str, *, base: Path, start: Path,
 
 
 def _preflight(entry: BatchEntry, rules: EngineRules, *, allow_pinned: bool,
-               dry_run: bool, allow_shrink: bool = False) -> list[str]:
+               dry_run: bool, allow_shrink: bool = False,
+               allow_replace: bool = False) -> list[str]:
     """Every problem with one entry, found without writing anything.
 
     The named files and the slug are checked independently first, so an entry with both a missing
@@ -1183,7 +1239,7 @@ def _preflight(entry: BatchEntry, rules: EngineRules, *, allow_pinned: bool,
         return problems
     try:
         plan = plan_apply(spec, rules, allow_pinned=allow_pinned, dry_run=dry_run,
-                          allow_shrink=allow_shrink)
+                          allow_shrink=allow_shrink, allow_replace=allow_replace)
     except FactEditError as exc:
         return [f"{tag}: {type(exc).__name__}: {exc}"]
     return [f"{tag}: refused: {r}" for r in plan.verdict.refusals]
@@ -1213,7 +1269,7 @@ def cmd_apply_batch(args, rules: EngineRules) -> int:
         raise BadInput(f"the batch file {path} holds no entries")
     for entry in entries:
         problems += _preflight(entry, rules, allow_pinned=args.allow_pinned, dry_run=args.dry_run,
-                               allow_shrink=args.shrink)
+                               allow_shrink=args.shrink, allow_replace=args.replace)
     report = {"batch": str(path), "dry_run": bool(args.dry_run), "entries": len(entries),
               "applied": [], "staged": [], "failed": None,
               "not_applied": [e.spec.slug for e in entries], "problems": problems, "results": []}
@@ -1252,7 +1308,8 @@ def _run_entry(entry: BatchEntry, args, rules: EngineRules, report: dict) -> dic
     report["not_applied"].remove(slug)
     try:
         plan = plan_apply(entry.spec, rules, allow_pinned=args.allow_pinned,
-                          dry_run=args.dry_run, allow_shrink=args.shrink)
+                          dry_run=args.dry_run, allow_shrink=args.shrink,
+                          allow_replace=args.replace)
         out = execute_plan(plan, rules, stage_dir=args.stage_dir, dry_run=args.dry_run,
                            python=args.python)
     except FactEditError as exc:
@@ -1382,7 +1439,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="stage the files and print the engine command without running it")
     ap_.add_argument("--shrink", action="store_true",
                      help="let a new body drop under half of a stored one; without it apply "
-                          "refuses, since a lost body looks exactly like that")
+                          "refuses, since a lost body looks exactly like that. Implies --replace")
+    ap_.add_argument("--replace", action="store_true",
+                     help="let a new body drop the stored one's first paragraph; without it apply "
+                          "refuses, since a body built without the stored text looks like that")
     ap_.add_argument("--allow-pinned", action="store_true",
                      help="write a PINNED fact (through amend-pinned); without it apply refuses "
                           "one, since pinned content is a human's to change")

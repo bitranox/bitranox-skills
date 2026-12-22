@@ -99,7 +99,11 @@ Decisions:
     Pinned by test_a_dirty_tree_neither_records_nor_reuses_a_verdict.
   - A verdict is recorded only when the key and a clean tree still hold at the end of the run, so
     a commit made while the suite ran is never credited. Pinned by
-    test_a_head_moved_during_the_run_records_no_verdict.
+    test_a_head_moved_during_the_run_records_no_verdict. The line that says so names each input
+    that changed by its label (HEAD, origin/master, dists, a twin, the working tree) and never
+    prints a value: "the commit, the tree or the environment" left the reader to find out which, and
+    a twin repo another session pushed looked like a fault of the run. Pinned by the
+    test_the_no_verdict_line_names_* tests.
   - No verdict when the suite would run under a uv environment resolved on the spot
     (`pytest_interpreter`): its package versions are not this interpreter's, so the key could not
     see them. Not pinned by a test: a fixture cannot lack the CI set while running pytest.
@@ -4424,14 +4428,26 @@ def _verdict_start(root: Path, parts: "GateParts") -> tuple[VerdictKey | None, s
     return (key, "") if key is not None else (None, "HEAD names no commit")
 
 
+def _changed_inputs(start: VerdictKey, end: VerdictKey | None) -> list[str]:
+    """The labels of the key parts that differ, one only one side has included; never their values,
+    which run to thousands of characters. With no commit left at HEAD nothing else was read."""
+    if end is None:
+        return ["HEAD, which names no commit now"]
+    before, after = dict(start), dict(end)
+    return [label for label in {**before, **after} if before.get(label) != after.get(label)]
+
+
 def _settle_verdict(root: Path, start: VerdictKey | None, why_not: str, failures: Sequence[str],
                     parts: "GateParts") -> None:
     """Record a green run's verdict, or drop any old one; say which, so a re-run is no surprise."""
     if failures:
         drop_verdict(root)
         return
-    if start is not None and not (tree_is_clean(root) and verdict_key(root, parts.environment) == start):
-        start, why_not = None, "the commit, the tree or the environment changed while the gate ran"
+    if start is not None:
+        clean, end = tree_is_clean(root), verdict_key(root, parts.environment)
+        if not (clean and end == start):
+            changed = ([] if clean else ["the working tree"]) + _changed_inputs(start, end)
+            start, why_not = None, "changed while the gate ran: " + ", ".join(changed)
     if start is None:
         drop_verdict(root)
         print("repo-gate: no verdict recorded (%s), so the next push runs the gate again." % why_not)
