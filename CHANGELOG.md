@@ -29,6 +29,28 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.7.0]
+
+### Added
+
+- compuse-toolbox: `conflict_resolve` resolves trivial hunks by itself with `--all auto` (or
+  `--all auto-theirs-first`, which puts the incoming side first where both are kept). It places a
+  hunk only when the two sides and the base prove the result: identical sides, one side holding the
+  other plus whole items, or two separate additions. The last two need a file type whose items it
+  knows (Python, Rust, Markdown, the C family, Java, JavaScript, TypeScript, Go, shell, data files).
+  If any hunk is not provable, nothing is written and the refusal names every such hunk with its
+  reason. A file with git's default or `zdiff3` markers is judged from the versions git keeps for
+  the unfinished merge.
+- compuse-toolbox: `conflict_resolve` refuses, for every rule, a `.py`, `.pyi`, `.rs`, `.json` or
+  `.toml` result that does not parse although one of the two sides alone does. A `.json` object
+  holding one key twice counts as not parsing. `--no-parse-check` writes it anyway.
+
+### Changed
+
+- compuse-toolbox: `conflict_resolve` exits 2 instead of 0 for a file without readable hunks that
+  git still lists as conflicted, such as one with markers of another size or one that a side
+  deleted.
+
 ## [13.6.0]
 
 ### Added
