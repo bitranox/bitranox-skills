@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.8.1]
+
+### Changed
+
+- **coding-consistency: an earlier decision of the spec's owner that a later spec contradicts goes
+  back to the owner.** A change that follows such a recorded decision gets the new verdict
+  `DEPARTED (owner)`: neither a defect nor accepted, not rated, and listed under "departures for the
+  owner's decision" with both statements and their dates. The author states it the same way. A
+  request nobody recorded, or one from somebody other than the owner, stays a defect.
+
 ## [13.8.0]
 
 ### Fixed
