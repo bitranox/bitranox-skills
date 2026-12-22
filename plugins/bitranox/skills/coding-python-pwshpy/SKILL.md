@@ -96,9 +96,9 @@ uses `.status == "Running"`, not `"RUNNING"`. In Python compare the enum member 
 - `ps.exec` raises for a non-zero exit only with `.check()`; without it read `.exit_code`.
 - **Branch on the type, `.hresult` (Windows) or `.dbus_error_name` (Linux), never on message text**: it
   is localized.
-- **A listing can be incomplete.** `get_service()` and `get_scheduled_task()` skip an item the caller
-  cannot read with a logged WARNING; pass `strict=True` (CLI `--strict`) when "not listed" must mean
-  "does not exist". `get_volume()` and `get_child_item(..., recurse=True)` skip without a warning.
+- **A listing can be incomplete.** `get_service()`, `get_scheduled_task()`, `get_volume()` and
+  `get_child_item(..., recurse=True)` skip an item the caller cannot read with a logged WARNING; pass
+  `strict=True` (CLI `--strict`) when "not listed" must mean "does not exist".
 - `test_connection` answers `reachable=False` instead of raising, and its CLI command exits 0.
 
 | Exit code     | Meaning                                                                                  |

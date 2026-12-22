@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.7.1]
+
+### Fixed
+
+- `coding-python-pwshpy`: `get_volume()` and `get_child_item(..., recurse=True)` skip an item they
+  cannot read with a logged WARNING and take `strict=True`, as pwshpy does. The skill said they skip
+  without a warning and have no `strict`.
+
 ## [13.7.0]
 
 ### Added

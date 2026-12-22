@@ -81,11 +81,11 @@ raised. Catch a subclass before its parent:
 
 ## Listings that skip an item
 
-`get_service()` and `get_scheduled_task()` skip, with a logged WARNING, an item the caller cannot
-read; pass `strict=True` (CLI `--strict`) when "not listed" must mean "does not exist" (a raise
+`get_service()`, `get_scheduled_task()`, `get_volume()` and `get_child_item(..., recurse=True)` skip,
+with a logged WARNING, an item the caller cannot read; pass `strict=True` (CLI `--strict`) when "not listed" must mean "does not exist" (a raise
 then means this caller cannot tell; ask again elevated).
-Other listings differ: `get_volume()` and `get_child_item(..., recurse=True)` leave out what they cannot
-read without a warning, and have no `strict`.
+The path given to `get_child_item` is never skipped: when it cannot be listed, the call raises.
+A Windows drive with no medium in it is left out of `get_volume()` without a warning.
 
 ## Exit codes
 
