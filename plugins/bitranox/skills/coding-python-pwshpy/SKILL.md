@@ -245,9 +245,12 @@ automatically. Two ways:
    `PackOptions(with_packages=["rich", "httpx"])` (library).
 
 The runner forwards every argument to the script and has its own switches (`-PwshPyHelp` /
-`--pwshpy-help` lists them; `-PwshPyElevate` / `--pwshpy-elevate` runs elevated). Put `--` (quoted,
-`'--'`, from PowerShell) in front of words you forward but did not write. The script finds its
-runner's path in the environment variable `PWSHPY_PACK_RUNNER`, not in `sys.argv[0]`.
+`--pwshpy-help` lists them; `-PwshPyElevate` / `--pwshpy-elevate` runs elevated). Pack a script
+people start by hand, such as an installer, with `pwshpy pack --elevate`
+(`PackOptions(elevate=True)`): the runner then asks for the rights itself. Check that `elevate` is
+true in the `--json` manifest. Put `--` (quoted, `'--'`, from PowerShell) in front of words you
+forward but did not write. The script finds its runner's path in the environment variable
+`PWSHPY_PACK_RUNNER`, not in `sys.argv[0]`.
 
 A script that must itself be administrator / root calls `ps.elevate()` (relaunches through UAC or
 `sudo`), or `ps.require_elevation()` to stop with an error instead.

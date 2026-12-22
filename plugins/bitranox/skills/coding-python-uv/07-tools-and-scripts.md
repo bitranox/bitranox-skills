@@ -315,6 +315,21 @@ $ T=$(mktemp -d); UV_TOOL_DIR=$T/tools UV_TOOL_BIN_DIR=$T/bin uv tool install --
 Exit 0 plus an `Installed 1 executable: mytool` line (count and names vary) proves it works.
 Read that result first, then remove the scratch dir with `rm -rf "$T"`.
 
+### Gotcha: installing a tool from a folder, offline
+
+`uv tool install --offline --no-index --find-links <dir> <pkg>` installs from a folder of wheels.
+
+- It refuses a wheel whose metadata names a dependency by URL, a transitive one too
+  (`was included as a URL dependency`). Pass `--overrides <file>` with one `<name>==<version>` line
+  for each, the version of its wheel in the folder.
+- `pip download --platform win_amd64` on Linux evaluates markers for LINUX, so a dependency with
+  `; sys_platform == 'win32'` is skipped without a word: compare the folder with the lock's export
+  and fetch the rest by name.
+- Python itself: `UV_PYTHON_INSTALL_MIRROR=file:///<dir>`, laid out as `<release date>/<archive>`
+  as in the URLs of `uv python list --only-downloads --output-format json`, with a `%2B` in the
+  archive name written as `+`.
+- Add `--compile-bytecode`, or the first start compiles every module it imports.
+
 ### Installing Executables from Additional Packages
 
 When installing a tool, you may want to include executables from additional packages in the same tool environment. This is useful when you have related tools that work together or when you want to install multiple executables that share dependencies.

@@ -416,6 +416,11 @@ check the fixture's pairing before suspecting it.
   restore with a before/after test: compare `signal.getsignal()` for every signal involved (or the
   variable, the cwd) around an in-process call, on the success path AND the error or undo path; a
   mutation that drops the restore must turn it RED.
+- **A test that a timeout kills the whole process tree first proves the grandchild was running.**
+  Have it write a beat at start. If there is no beat at the kill, the attempt says nothing: repeat
+  it with a longer timeout, and fail with "never started" when none got that far. Waiting for the
+  beat after the kill can never succeed. Measured: a 3 s kill on a loaded host came before the
+  grandchild started and turned a 25-minute gate red.
 - **A test that sends a fatal signal to its own process installs a raising handler first.** To
   prove the code under test catches SIGTERM, SIGINT or SIGHUP (any signal whose default action
   ends the process), a test that calls `os.kill(os.getpid(), signal.SIGTERM)` first installs an
@@ -626,6 +631,10 @@ in 26 runs, two green runs follow with no fix at all about 93% of the time. Run 
 interleaved A/B instead, two environments identical but for the fixed dependency, and require the
 old arm to reproduce the CI failure first; the recipe is in `references/silent-test-defeaters.md`,
 "Verify a rare-flake fix with an amplified, interleaved A/B".
+
+**When one load-dependent test turns a long gate red, fix every test of that kind already on record
+before the next run**, not only the one that fired. Measured: three 30-minute gates in a row each
+failed on another timing test of one recorded group.
 
 ## Run in a clean, project-correct environment
 

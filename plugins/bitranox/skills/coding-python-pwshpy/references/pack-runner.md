@@ -40,6 +40,11 @@ from stdin. From PowerShell quote every `--`
 (`& .\tool.ps1 '--' @words`, `.\tool.ps1 '--' '--'` for a literal one), with or without `&`:
 PowerShell drops the first bare `--` of a script call. A `--` inside `@words` passes unchanged.
 
+Under Windows PowerShell 5.1 the arguments of one `.ps1` run are limited: the runner passes them in
+one environment variable (`v1`, then `|` and base64 of the UTF-8 text for each), and 5.1 refuses a
+value over 32766 characters, so the script never starts. That is about 24 KB of UTF-8 text, less
+than a command line holds. Pass a long list in a file.
+
 ## Elevated runs
 
 Run elevated (administrator, SYSTEM or root) it only runs a `uv` no other account can modify (on
@@ -67,6 +72,14 @@ certificate (`UV_*`, `INSTALLER_*`, `HTTPS_PROXY`, ...), so behind a proxy only 
 install uv beforehand. A PowerShell you start elevated yourself needs `-NoProfile`
 (`pwsh -NoProfile -File tool.ps1`): without it, its profile scripts have run before the runner starts;
 `-PwshPyElevate` passes it.
+
+An elevated run on Windows must not wait for a key: its output appears in the caller's window, but
+its input is a second, minimized window, so `Press Enter` waits where nobody looks. Pause only when
+stdin and stdout are both the console.
+
+Exit code 77 means the prompt was refused. A prompt that ends in another way (the consent window
+was killed) ends the runner with the Windows error and exit code 1, so a caller treats every
+non-zero code as "the elevated run did not succeed", not only 77.
 
 On Windows an elevated process does not see a `net use` drive unless `EnableLinkedConnections` is
 set, and the runner does not switch to the share: from a directory on one the `-PwshPyElevate` child

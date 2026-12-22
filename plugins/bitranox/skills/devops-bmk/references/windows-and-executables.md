@@ -68,6 +68,10 @@ that names the step (config, ssh, share mapping, sync or timeout).
   ssh exited 255 without a verdict from the agent`, followed by ssh's last line (such as
   `Timeout, server <host> not responding`): a lost connection, not a test result. Check that the
   host answers again (and that no `python.exe` from the aborted run is left on it), then re-run.
+- **Stopping a gate here does not stop its Windows stage.** Ctrl-C or a kill ends the local ssh,
+  not the agent it started, so the pytest on the Windows host can run on with all its workers and
+  slow the next run. Find it there by the project's venv path in its command line, end that tree,
+  and check that none is left.
 - To prove ONE Windows-only test ran there rather than skipped: `make test-windows ARGS=--human`.
   Text mode runs pytest with `[tool.scripts.test] pytest-verbosity` (`-v` by default), so each node
   id prints with `PASSED` or `SKIPPED`; require the test's node id with `PASSED`. JSON mode runs
@@ -97,6 +101,10 @@ include-package-data = true # optional (default): ship the entry package's data 
   `--script-name` and `--main-entry-point`, also abbreviated as Nuitka reads them (`--output-fi`);
   and a bare word or `--`, which Nuitka would read as the file to compile, so
   `["--include-package-data", "mytool"]` is refused and `["--include-package-data=mytool"]` is not.
+  bmk has no folder (standalone) build. To try one, run `python -m nuitka --mode=standalone` by
+  hand on the build host, and keep no launcher script named after the package in the launcher's
+  folder: Nuitka takes that file for the package and stops with
+  `'<pkg>' is a module not a package, cannot have package data`.
 - Several executables from one project (a console and a window program, like `python.exe` and
   `pythonw.exe`) go under `executables` instead of `entry` (the two together are refused):
 
@@ -170,6 +178,8 @@ include-package-data = true # optional (default): ship the entry package's data 
   aarch64 target), 22 a `[project].version` bmk would not release or a file name cannot carry, 78
   a bad target name, executable name or any other value of the table refused above (a refused
   `nuitka-args` flag, a duplicate entry), before anything builds.
+  A project with no table and no `TARGET` also exits 78 (`no targets`), so never call `build-exe`
+  from another pipeline of a project that may lack the table.
   Through `make` every failure reads 2, so run `bmk build-exe` when the code matters.
 - `make release` on such a project also needs `gh`, a clean tree (untracked files count) and the
   `test-all` pass; one failed target stops it before anything is pushed. When the upload fails after

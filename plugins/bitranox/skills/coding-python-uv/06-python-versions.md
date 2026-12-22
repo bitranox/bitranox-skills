@@ -575,6 +575,11 @@ $ py -V:Astral/CPython3.13.1
 
 On uninstall, uv will remove the registry entry for the target version as well as any broken registry entries.
 
+**Gotcha: `UV_PYTHON_INSTALL_DIR` does not isolate an install.** `uv python install` still puts
+`python3.X` into `~/.local/bin`, and on Windows it overwrites the registry entry of that version
+with the new folder, taking it from the installation that had it. For a throwaway or per-app Python
+pass `--no-bin --no-registry`; repair a taken entry with `uv python install --reinstall <version>`.
+
 ## See Also
 
 - `01-getting-started.md` - Installation and first steps

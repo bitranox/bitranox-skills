@@ -326,6 +326,11 @@ apply is named as skipped with a one-line reason.
 11. **Performance:** hot paths, allocation and caching, judged with the performance review skill
     for the work's language.
 
+The reviewer writes every finding in full (lens, severity, plan text, failing example, fix) to a
+`.txt` file whose path the dispatch gives, and returns only the count and that path. Hand that file
+to whoever applies the amendments. "Put detail in notes.txt if it gets long" is not enough:
+measured, all 12 findings came back only as message text and the notes file held other things.
+
 Route each finding as the pre-flight scan routes one; a finding that goes to your human partner
 joins the pre-flight question, so they get one batch before Task 1, not two. Apply the amendments that route to you as
 one commit of their own, with a `DECISION:` line per amendment in the decisions file, then
@@ -619,6 +624,11 @@ item to a background implementer or fixer that has reported, check for its commi
 on it: an agent that went idle can leave a queued item unacted on. No commit and no activity means
 re-send the item in full.
 
+**A message to a running background agent can wait until its turn ends.** Measured: corrections
+sent over 85 minutes all arrived together at the end of the turn, after more tasks had been built
+on the old reading. So brief an agent that works several tasks to end its turn with a short status
+at each task or checkpoint, and read its branch before assuming it has seen a correction.
+
 **A controller running as a background subagent asks for its reports BY NAME.** Tell every
 implementer, reviewer and fixer it dispatches to SendMessage its report to the controller by name
 (and to main as a fallback), and do not rely on the tool-result hand-back alone: a reviewer's
@@ -628,6 +638,9 @@ its turn, on a question or an `UNFINISHED:` stop included, while an agent it dis
 runs: first wait for every report (poll in short calls), or SendMessage the question to main and
 keep polling for the answer. Measured: a background controller ended its turn on its question,
 and the two helpers still running could no longer hand back.
+That sentence in its brief does not always hold, so main arms a backstop: when the progress ledger
+has not moved for about twice a task's usual time, check whether the controller went idle, and
+resume it by SendMessage with the ledger's path.
 
 **An action refused for a subagent is not yours to run for it.** When a subagent reports that a
 permission check (auto mode's classifier, a hook) refused an edit, a command or a history rewrite

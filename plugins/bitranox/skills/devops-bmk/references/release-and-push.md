@@ -65,6 +65,14 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
   A failed `release` stops before that stage. A second `make release` of the same version finds the
   tag (`Tag v<version> already exists locally`), pushes it again and runs the stage again, so write
   the stage to be safe to repeat.
+  Whatever that stage can refuse (an unreachable target, an untracked file, a wrong tool version)
+  is refused only after the tag and the GitHub release exist. Put those checks into a stage of
+  their own at an order below 10 as well.
+- **To release once without the project's own `rel` stages** in `pyproject.toml`, put an empty
+  `[pipelines.rel]` table into `bmk_makescripts/stages.toml`: that file wins whenever it names the
+  pipeline, and bmk's own `rel` stages still run. List the file in `.git/info/exclude` while it
+  exists (an executable build refuses untracked files), and remove both after the release. This
+  is for a project that tracks no `stages.toml`: the exclude file does not hide an edit to one.
 - **Release from a checkout on the default branch.** Run on a topic branch (a worktree is the usual
   case), `release` creates or updates THAT branch on the remote, a public one included, where it
   reads as real work; nothing in the output flags it. Fast-forwarding the default branch first does
