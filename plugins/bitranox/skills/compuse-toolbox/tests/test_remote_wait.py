@@ -14,6 +14,7 @@ import getpass
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import cast
@@ -353,6 +354,20 @@ def test_encoded_powershell_round_trips_the_script() -> None:
 
 def test_ps_literal_doubles_single_quotes() -> None:
     assert R.ps_literal("C:\\it's") == "'C:\\it''s'"
+
+
+@pytest.mark.parametrize("quote", ["'", *map(chr, (0x2018, 0x2019, 0x201A, 0x201B))])
+def test_ps_literal_doubles_every_character_powershell_reads_as_a_single_quote(quote) -> None:
+    assert R.ps_literal(f"a{quote}; whoami") == f"'a{quote * 2}; whoami'"
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="needs a local pwsh")
+@pytest.mark.parametrize("quote", ["'", *map(chr, (0x2018, 0x2019, 0x201A, 0x201B))])
+def test_a_quote_in_a_path_never_runs_as_powershell(quote) -> None:
+    path = f"a{quote}; Write-Output INJECTED; {quote}b"
+    argv = R.encoded_powershell(f"$p = {R.ps_literal(path)}; $p.Length")
+    done = subprocess.run(["pwsh", *argv[1:]], capture_output=True, text=True, check=True)
+    assert done.stdout.split() == [str(len(path))]
 
 
 # ---- keys and argv ----

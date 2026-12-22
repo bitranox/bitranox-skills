@@ -16,7 +16,8 @@ ends the wait at once. Excerpts are short, so read the PR itself before acting o
 
 A Copilot review states its verdict in the first `###` heading ("Approval recommended", "Changes
 recommended", "Needs a closer look"), and a review asking for work can come with no thread at all.
-The newest review that names a verdict decides, and its heading is printed as `verdict: ...`.
+Copilot's newest one decides, and its heading is printed as `verdict: ...`. The same heading in
+anybody else's review is plain activity: on a public PR anyone can post one.
 
 Exit codes: 0 new activity, 1 none, 2 could not tell (GitHub never answered, you are unknown, a
 usage error), 3 new activity whose newest verdict asks for changes or a closer look (act on it,
@@ -33,6 +34,12 @@ Decisions:
       action". Pinned by:
       tests/test_prwatch.py::test_a_review_asking_for_work_is_exit_3_and_names_its_verdict,
       tests/test_prwatch.py::test_the_verdict_is_in_the_json_and_exit_3_is_still_ok
+    - Only a review by Copilot's bot account (login and account type) carries a verdict. Why:
+      anyone may review a public PR, so a stranger's "### Approval recommended" posted after
+      Copilot's would turn exit 3 into 0. Evidence: measured, GitHub reports the account as type
+      Bot, login copilot-pull-request-reviewer. Reopen if: another reviewer states verdicts in
+      the same form. Pinned by:
+      tests/test_prwatch.py::test_a_verdict_heading_from_anyone_else_never_decides
     - An unknown viewer is exit 2, never a watch that counts your own replies. Why: your own
       reply read as news ends the wait at once and reads as a reviewer's answer. Evidence:
       argued. Reopen if: never. Pinned by:

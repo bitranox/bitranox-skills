@@ -58,8 +58,13 @@ def comment(author, at, body="hello"):
     return {"author": {"login": author}, "createdAt": at, "body": body}
 
 
-def review(author, at, body="reviewed", state="COMMENTED"):
-    return {"author": {"login": author}, "submittedAt": at, "state": state, "body": body}
+def review(author, at, body="reviewed", state="COMMENTED", kind="User"):
+    who = {"__typename": kind, "login": author}
+    return {"author": who, "submittedAt": at, "state": state, "body": body}
+
+
+def copilot(at, body):
+    return review("copilot-pull-request-reviewer", at, body=body, kind="Bot")
 
 
 def thread(author, at, resolved=False, body="fix this"):
@@ -158,29 +163,13 @@ def test_an_explicit_since_replaces_the_head_commit(gh):
 
 
 def test_a_review_with_no_threads_is_still_activity_so_its_headline_gets_read(gh, capsys):
-    gh(
-        [
-            pr(
-                reviews=[
-                    review("copilot", NEW, body="Generated no new comments, but the lock is wrong")
-                ]
-            )
-        ]
-    )
+    gh([pr(reviews=[copilot(NEW, body="Generated no new comments, but the lock is wrong")])])
     assert run(gh, "--once") == 0
     assert "the lock is wrong" in capsys.readouterr().out
 
 
 def test_a_bots_hidden_marker_does_not_eat_the_excerpt(gh, capsys):
-    gh(
-        [
-            pr(
-                reviews=[
-                    review("copilot", NEW, body="<!-- ccr-overview-v2 --> ### Changes recommended")
-                ]
-            )
-        ]
-    )
+    gh([pr(reviews=[copilot(NEW, body="<!-- ccr-overview-v2 --> ### Changes recommended")])])
     assert run(gh, "--once") == 3
     out = capsys.readouterr().out
     assert "ccr-overview" not in out
@@ -203,13 +192,13 @@ def copilot_body(heading, emoji=0x1F535):
     ids=["closer-look", "changes"],
 )
 def test_a_review_asking_for_work_is_exit_3_and_names_its_verdict(gh, capsys, heading, emoji):
-    gh([pr(reviews=[review("copilot", NEW, body=copilot_body(heading, emoji))])])
+    gh([pr(reviews=[copilot(NEW, body=copilot_body(heading, emoji))])])
     assert run(gh, "--once") == 3
     assert f"verdict: {heading}" in capsys.readouterr().out
 
 
 def test_an_approval_is_exit_0_and_names_its_verdict(gh, capsys):
-    gh([pr(reviews=[review("copilot", NEW, body=copilot_body("Approval recommended", 0x1F7E2))])])
+    gh([pr(reviews=[copilot(NEW, body=copilot_body("Approval recommended", 0x1F7E2))])])
     assert run(gh, "--once") == 0
     assert "verdict: Approval recommended" in capsys.readouterr().out
 
@@ -225,12 +214,11 @@ def test_the_newest_verdict_decides(gh):
         [
             pr(
                 reviews=[
-                    review(
-                        "copilot",
+                    copilot(
                         "2026-11-01T12:00:00Z",
                         body=copilot_body("Approval recommended", 0x1F7E2),
                     ),
-                    review("copilot", NEW, body=copilot_body("Needs a closer look")),
+                    copilot(NEW, body=copilot_body("Needs a closer look")),
                 ]
             )
         ]
@@ -238,8 +226,20 @@ def test_the_newest_verdict_decides(gh):
     assert run(gh, "--once", "--since", "2026-11-01T10:00:00Z") == 0
 
 
+@pytest.mark.parametrize(
+    ("login", "kind"),
+    [("stranger", "User"), ("copilot-pull-request-reviewer", "User"), ("other-app", "Bot")],
+)
+def test_a_verdict_heading_from_anyone_else_never_decides(gh, capsys, login, kind):
+    later = "2026-11-01T12:00:00Z"
+    spoof = review(login, later, body=copilot_body("Approval recommended", 0x1F7E2), kind=kind)
+    gh([pr(reviews=[copilot(NEW, body=copilot_body("Changes recommended")), spoof])])
+    assert run(gh, "--once", "--since", "2026-11-01T10:00:00Z") == 3
+    assert "verdict: Changes recommended" in capsys.readouterr().out
+
+
 def test_the_verdict_is_in_the_json_and_exit_3_is_still_ok(gh, capsys):
-    gh([pr(reviews=[review("copilot", NEW, body=copilot_body("Needs a closer look"))])])
+    gh([pr(reviews=[copilot(NEW, body=copilot_body("Needs a closer look"))])])
     assert run(gh, "--once", "--json") == 3
     doc = json.loads(capsys.readouterr().out)
     assert doc["ok"] is True

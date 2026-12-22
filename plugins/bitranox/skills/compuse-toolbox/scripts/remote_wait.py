@@ -218,9 +218,16 @@ def encoded_powershell(script: str) -> list[str]:
     return ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", payload]
 
 
+_PS_QUOTES = re.compile("['\\u2018\\u2019\\u201a\\u201b]")
+
+
 def ps_literal(text: str) -> str:
-    """A single-quoted PowerShell string literal; only the single quote needs escaping (doubled)."""
-    return "'" + text.replace("'", "''") + "'"
+    """A single-quoted PowerShell string literal, every character that could end it doubled.
+
+    PowerShell takes the typographic single quotes for the plain one, so a path holding one would
+    otherwise end the string there and the rest of the path would run as code.
+    """
+    return "'" + _PS_QUOTES.sub(r"\g<0>\g<0>", text) + "'"
 
 
 # The first read under --new-only fetches only this much of the old content, for the printed tail;

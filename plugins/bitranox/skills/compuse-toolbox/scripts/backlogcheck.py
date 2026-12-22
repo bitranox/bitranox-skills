@@ -164,6 +164,10 @@ class Verdict(StrEnum):
         return _VERDICT_HEADINGS[self]
 
 
+# The account GitHub posts Copilot reviews from. Its type is checked too, so that a person can
+# never be taken for it by login.
+COPILOT_LOGIN = "copilot-pull-request-reviewer"
+
 # A "Needs a closer look" or "Changes recommended" review can come with no thread, so its heading
 # is the only place it asks.
 _VERDICT_HEADINGS = {
@@ -202,7 +206,7 @@ class PrEvent:
     author: str
     at: datetime
     excerpt: str
-    # The verdict a review states in its first `###` heading, else None.
+    # The verdict a Copilot review states in its first `###` heading, else None.
     verdict: Verdict | None = None
 
 
@@ -658,10 +662,10 @@ query($o: String!, $r: String!, $n: Int!) {
   repository(owner: $o, name: $r) {
     pullRequest(number: $n) {
       state reviewDecision
-      comments(last: 50) { nodes { author { login } createdAt body } }
-      reviews(last: 50) { nodes { author { login } submittedAt state body } }
+      comments(last: 50) { nodes { author { __typename login } createdAt body } }
+      reviews(last: 50) { nodes { author { __typename login } submittedAt state body } }
       reviewThreads(last: 100) {
-        nodes { isResolved comments(last: 20) { nodes { author { login } createdAt body } } }
+        nodes { isResolved comments(last: 20) { nodes { author { __typename login } createdAt body } } }
       }
     }
   }
@@ -792,6 +796,16 @@ def _author_of(node: object, where: str) -> str:
     return _text(author, "login", f"{where}.author", nullable=True) or "ghost"
 
 
+def _is_copilot(node: object, where: str) -> bool:
+    """Whether Copilot's review bot wrote this; an author GitHub gives no type for is not it."""
+    author = _key(node, "author", where)
+    return (
+        isinstance(author, dict)
+        and author.get("__typename") == "Bot"
+        and author.get("login") == COPILOT_LOGIN
+    )
+
+
 def _pr_state(pr: object) -> PrState:
     events: list[PrEvent] = []
     for i, node in enumerate(_nodes(pr, "comments", "pullRequest")):
@@ -821,7 +835,10 @@ def _append_event(
     if at is None:
         return
     body = _text(node, "body", where, nullable=True) or ""
-    events.append(_event(kind, _author_of(node, where), body, at))
+    event = _event(kind, _author_of(node, where), body, at)
+    if kind.startswith("review") and _is_copilot(node, where):
+        event = replace(event, verdict=parse_verdict(body))
+    events.append(event)
 
 
 def parse_verdict(body: str) -> Verdict | None:
@@ -841,8 +858,7 @@ def _event(kind: str, author: str, body: str, at: datetime) -> PrEvent:
     said = [line for line in raw.splitlines() if not line.lstrip().startswith(">")]
     text = " ".join(" ".join(said).split()) or " ".join(raw.split())
     excerpt = text[:_EXCERPT] + ("..." if len(text) > _EXCERPT else "")
-    verdict = parse_verdict(body) if kind.startswith("review") else None
-    return PrEvent(kind, author, at, excerpt or "(no text)", verdict)
+    return PrEvent(kind, author, at, excerpt or "(no text)")
 
 
 def gh_viewer(*, gh: GhRunner = run_gh) -> str | None:
