@@ -24,7 +24,9 @@ The artefact forwards every argument to your script untouched (empty strings, qu
 `-PwshPyNoInstallUv` and `-PwshPyElevate` on the `.ps1`, `--pwshpy-help`, `--pwshpy-info`,
 `--pwshpy-clean`, `--pwshpy-no-install-uv` and `--pwshpy-elevate` on the `.sh` - plus
 `-PwshPyUv PATH` / `--pwshpy-uv PATH` to pin the `uv` it runs (absolute path; relative or empty
-exits 64). `-PwshPyNoInstallUv` / `--pwshpy-no-install-uv` skips both installing and updating uv:
+exits 64) and `-PwshPyVerbose` / `--pwshpy-verbose` to name each `PATH` directory an elevated run
+leaves off uv's `PATH` instead of one line with their number.
+`-PwshPyNoInstallUv` / `--pwshpy-no-install-uv` skips both installing and updating uv:
 a uv below the packed minimum then ends the run with exit code 127.
 The first `--` ends these switches on both runners: put it in front of words you forward but did
 not write (a user's command, a value from a file), so a forwarded `-PwshPyUv` or `-PwshPyClean`

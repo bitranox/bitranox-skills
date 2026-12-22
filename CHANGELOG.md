@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.5.4]
+
+### Changed
+
+- coding-python-pwshpy: the packed-runner page names `-PwshPyVerbose` / `--pwshpy-verbose`, which
+  lists each `PATH` directory an elevated run leaves off uv's `PATH`; without it the runner prints
+  one line with their number.
+
 ## [13.5.3]
 
 ### Changed
