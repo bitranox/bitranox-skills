@@ -29,6 +29,34 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.7.0]
+
+### Added
+
+- coding-python-layered-config: `read_file_layers` for a setting only an administrator may decide.
+- devops-bmk: `build-exe` exits 78 in a project with no table and no target; the launcher name that
+  breaks a standalone Nuitka build; a stopped gate leaves its Windows stage running; checks a stage
+  after the release needs before it; releasing once without the project's own `rel` stages; what an
+  advisory with no fixed release stops, and what to test before asking about it.
+- coding-python-uv: what `UV_PYTHON_INSTALL_DIR` does not isolate, installing a tool offline from a
+  folder, how a script learns of a newer uv, and `uv self update` with a space in `TEMP`.
+- process-agents-subagent-driven-development: a message can wait until a background agent's turn
+  ends, main's backstop for a background controller, a findings file for the lens review, and the
+  full gate before the final review.
+- process-plan-writing-plans: the version of an update test's build, a marker that keeps ruff out of
+  a plan, replacing an existing system, quoting a wrapper's `except` clauses, twin edits in one step,
+  and the gate's own edits in a replayed plan.
+- coding-bash-reference: a script's own folder with `cd -P`, and what zsh does to `$0` in a function.
+- process-test-design: a process-tree kill test proves the grandchild ran, and recorded timing tests
+  are fixed together.
+- infra-proxmox: the characters a snapshot name may hold.
+
+### Fixed
+
+- coding-bash-clean-architecture: the script-mode template keeps its cleanup variable at script
+  level. An `EXIT` trap that reads a `local` of `main` ends a successful run with exit code 1 under
+  `set -u` and never cleans up.
+
 ## [13.6.0]
 
 ### Added
