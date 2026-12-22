@@ -21,6 +21,26 @@ Rules (`--hunk N=RULE`, 1-based; `--match REGEX=RULE`; `--all RULE` for every hu
                                hunks only): the hunk where one side deleted or moved away a line
                                next to a line the other side added
     file:<path>                the hunk becomes that file's text, in the hunk's line ending
+    auto                       the one result ours, base and theirs prove; refuses the whole run,
+                               naming every hunk it cannot place, when a hunk has none
+    auto-theirs-first          the same, with theirs on top where both sides added something
+
+`auto` accepts three shapes (`_conflict_auto` defines them): identical sides, one side holding the
+other as one block, and two independent additions. It judges only
+hunks in git's own diff3 form. A file with default (`merge`) or `zdiff3` markers is re-rendered from the
+versions git keeps for the unfinished merge, rebase or cherry-pick, and `data.rerendered` says so;
+its hunks can then be numbered differently, so `--expect-hunks` and a refusal count the
+re-rendered hunks and an explicit `--hunk` or `--match` rule beside `auto` is refused. The way to such a
+mix is `git checkout --conflict=diff3 -- FILE` first, which drops edits made in the file since the
+merge. A hunk that is not one git writes (edited by hand, or no merge in progress) is refused.
+
+Parse check: with ANY rule, a `.py`, `.pyi`, `.rs`, `.json` or `.toml` result that no longer parses is
+refused, unless neither side alone parses either (JSON with comments). `--no-parse-check` writes it
+anyway. For other files, or `.rs` without rustfmt, `data.parse` says the check was skipped.
+
+What neither check sees: text git merged by itself OUTSIDE the hunks. One side moves a line and the other
+deletes it, git applies one half silently, and the hunk shows only an added line. Read
+`git diff --cc -- FILE` before staging.
 
 `ours-minus-theirs-deletions` replays base -> theirs onto ours, so it applies only when that step
 deleted lines and did nothing else. It refuses, writing nothing, when the hunk has no base section,
@@ -61,7 +81,8 @@ are not UTF-8 pass through unchanged.
 The write is atomic (a temp file in the same directory, then os.replace), keeps the file's mode,
 and goes through a symlink to its target. The result is then re-scanned with conflict_scan's
 rules, and any marker left (a replacement that carried one) is reported. A file with no hunks is
-not written: exit 0 with a note.
+not written: exit 0 with a note, or exit 2 when git still has it unmerged for a reason the file
+does not show (one side deleted it, or its markers are not 7 characters long).
 
 `--list` writes nothing and shows each hunk's number, line range, labels and the first three
 lines of each side: a PREVIEW, so a `file:` replacement cannot be written from it. `--show N`
@@ -80,14 +101,27 @@ Run:
   `uv run scripts/conflict_resolve.py FILE --list`
   `uv run scripts/conflict_resolve.py FILE --show 2 --json` - one hunk's sides in full
   `uv run scripts/conflict_resolve.py CHANGELOG.md --all both-theirs-first --expect-hunks 1`
+  `uv run scripts/conflict_resolve.py FILE --all auto` - every hunk that has a provable result
   `uv run scripts/conflict_resolve.py F --hunk 1=ours --hunk 2=file:merged.txt --match 'import os=theirs'`
 
 Exit codes: 0 = resolved and no marker remains (or the file had no hunks, or `--list` ran),
 1 = written, but the re-scan found markers left, 2 = nothing written: a refusal (the reason on
 stderr, `data.refused` under --json), an unreadable file, a usage error, a failed write, a crash.
 A refusal is a refusal of the whole action, so it is 2, not 1. `--json` prints
-`{ok, command, data, skipped}` on every exit; `data` is `{hunks: [{n, rule, lines}],
-remaining_markers: [{line, text}], written, note?}`.
+`{ok, command, data, skipped}` on every exit; `data` is `{hunks: [{n, rule, lines, shape?}],
+remaining_markers: [{line, text}], written, parse?, rerendered?, note?}`; `shape` is what `auto` saw.
+
+Decisions, each pinned by a test in test_conflict_resolve_auto.py (the shapes have their own block in
+`_conflict_auto`, the calls to git and the parsers theirs in `_conflict_io`):
+
+- `auto` is all or nothing: one hunk it cannot place leaves the file untouched. A half-resolved
+  file renumbers the rest and can no longer be checked against git's own rendering.
+- It never writes a file whose hunks git cannot confirm, base sections or not: a hand-edited hunk
+  is an answer somebody started, and its sides are no longer the two branches.
+- An explicit rule beside `auto` is refused on a re-rendered file rather than renumbered: the number
+  was read from the file as it stands and could name another hunk.
+- A result is refused for not parsing only when a side alone parses: a parser that never understood
+  the file says nothing about the merge.
 """
 from __future__ import annotations
 
@@ -96,11 +130,14 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
 from _cli_envelope import EXIT_ERROR, EXIT_NO, EXIT_YES, EnvelopeArgumentParser, emit, guarded
+from _conflict_auto import Shape, Verdict, clash, judge, language_of
+from _conflict_io import ParseCheck, ParseStatus, diff3_form, parse_check, unshown_conflict
 import conflict_scan
 
 __all__ = [
@@ -167,11 +204,14 @@ class RuleKind(str, Enum):
     BOTH = "both"
     BOTH_THEIRS_FIRST = "both-theirs-first"
     OURS_MINUS_THEIRS_DELETIONS = "ours-minus-theirs-deletions"
+    AUTO = "auto"
+    AUTO_THEIRS_FIRST = "auto-theirs-first"
     FILE = "file"
 
 
+_AUTO = frozenset({RuleKind.AUTO, RuleKind.AUTO_THEIRS_FIRST})
 _SIDE_KINDS = tuple(k.value for k in RuleKind if k is not RuleKind.FILE)
-_NEEDS_BASE = frozenset({RuleKind.BASE, RuleKind.OURS_MINUS_THEIRS_DELETIONS})
+_NEEDS_BASE = _AUTO | {RuleKind.BASE, RuleKind.OURS_MINUS_THEIRS_DELETIONS}
 
 
 @dataclass(frozen=True)
@@ -402,10 +442,30 @@ def assign_rules(hunks: list[Hunk], *, by_number: dict[int, Rule] | None = None,
                           % (h.n, h.start, h.end, h.n))
         if rule.kind in _NEEDS_BASE and h.base is None:
             raise Refusal("hunk %d (lines %d-%d) has no ||||||| base section, so `%s` cannot "
-                          "apply (only a diff3-style hunk has one)"
-                          % (h.n, h.start, h.end, rule.kind.value))
+                          "apply (only a diff3-style hunk has one%s)"
+                          % (h.n, h.start, h.end, rule.kind.value,
+                             "; %s" % _HOW_TO_DIFF3 if rule.kind in _AUTO else ""))
         rules.append(rule)
     return rules
+
+
+_HOW_TO_DIFF3 = ("`git checkout --conflict=diff3 -- FILE` writes one, and drops every edit made in "
+                 "FILE since the merge")
+
+
+def _judge_all(hunks: list[Hunk], rules: list[Rule], lang: str) -> dict[int, Verdict]:
+    """The verdict for each hunk with an `auto` rule; a Refusal naming EVERY one it cannot place."""
+    verdicts = {h.n: judge(h.ours, h.base or [], h.theirs, lang)
+                for h, r in zip(hunks, rules) if r.kind in _AUTO}
+    refused = ["%s: %s" % (_where(h), verdicts[h.n].reason)
+               for h in hunks if h.n in verdicts and verdicts[h.n].shape is None]
+    if refused:
+        raise Refusal("`auto` cannot place %s" % "; ".join(refused))
+    both = [h for h in hunks if h.n in verdicts and verdicts[h.n].shape is Shape.ADD_ADD]
+    if found := clash([(h.ours, h.theirs) for h in both], lang):
+        raise Refusal("`auto` cannot place %s and %s: each side adds %r in one of them"
+                      % (_where(both[found[0]]), _where(both[found[1]]), found[2]))
+    return verdicts
 
 
 def _read_replacement(path: str) -> str:
@@ -509,7 +569,7 @@ def _replacement(hunk: Hunk, rule: Rule, read_file, markdown: bool = False) -> l
 
 
 def resolve_text(text: str, rules: list[Rule], *, read_file=_read_replacement,
-                 markdown: bool = False) -> str:
+                 markdown: bool = False, lang: str = "") -> str:
     """`text` with each hunk replaced by its rule's lines. PURE apart from `read_file`.
 
     Args:
@@ -517,6 +577,7 @@ def resolve_text(text: str, rules: list[Rule], *, read_file=_read_replacement,
         rules: One per hunk, from assign_rules.
         read_file: Reads a `file:` rule's path; injectable for tests.
         markdown: The file is Markdown, so joined sides keep a heading's blank line.
+        lang: What `_conflict_auto.language_of` gives for the file, for the `auto` rules.
 
     Returns:
         The resolved text.
@@ -526,12 +587,19 @@ def resolve_text(text: str, rules: list[Rule], *, read_file=_read_replacement,
     hunks = parse_hunks(body)
     if len(rules) != len(hunks):
         raise Refusal("%d rules for %d hunks" % (len(rules), len(hunks)))
+    verdicts = _judge_all(hunks, rules, lang)
     lines = _split_keepends(body)
     out: list[str] = []
     cursor = 0
     for hunk, rule in zip(hunks, rules):
         out.extend(lines[cursor:hunk.start - 1])
-        chosen = _replacement(hunk, rule, read_file, markdown)
+        if hunk.n in verdicts:
+            parts = verdicts[hunk.n].parts
+            if rule.kind is RuleKind.AUTO_THEIRS_FIRST:
+                parts = parts[::-1]
+            chosen = _join(parts[0], parts[-1], hunk.eol, markdown) if len(parts) == 2 else list(parts[0])
+        else:
+            chosen = _replacement(hunk, rule, read_file, markdown)
         if hunk.closes_file_unterminated and chosen:
             # The hunk was the file's last line, which had no newline: keep the file that way.
             chosen[-1] = _body(chosen[-1])
@@ -608,12 +676,15 @@ def _build_parser() -> EnvelopeArgumentParser:
     ap.add_argument("file", help="the conflicted file")
     ap.add_argument("--hunk", action="append", default=[], metavar="N=RULE",
                     help="rule for hunk N (1-based): ours|theirs|base|both|both-theirs-first|"
-                         "ours-minus-theirs-deletions|file:<path>")
+                         "ours-minus-theirs-deletions|auto|auto-theirs-first|file:<path>")
     ap.add_argument("--match", action="append", default=[], metavar="REGEX=RULE",
                     help="rule for the one hunk whose ours or theirs text matches REGEX")
-    ap.add_argument("--all", metavar="RULE", help="rule for every hunk no other rule names")
+    ap.add_argument("--all", metavar="RULE", help="rule for every hunk no other rule names; `auto` resolves "
+                         "the hunks whose sides prove the result, or refuses them all")
+    ap.add_argument("--no-parse-check", action="store_true",
+                    help="write a .py, .rs, .json or .toml result even when it does not parse")
     ap.add_argument("--expect-hunks", type=int, metavar="K",
-                    help="refuse unless the file has exactly K hunks")
+                    help="refuse unless there are exactly K hunks (with `auto`: in diff3 form)")
     ap.add_argument("--list", action="store_true",
                     help="show the hunks (each side's first three lines only) and write nothing")
     ap.add_argument("--show", type=int, metavar="N",
@@ -644,9 +715,15 @@ class _Outcome:
         self.written = False
         self.note: str | None = None
         self.warnings: list[str] = []
+        self.rerendered = False
+        self.parse: ParseCheck | None = None
 
     def data(self) -> dict:
         out = {"hunks": self.hunks, "remaining_markers": self.remaining, "written": self.written}
+        if self.rerendered:
+            out["rerendered"] = True
+        if self.parse:
+            out["parse"] = str(self.parse)
         if self.note:
             out["note"] = self.note
         if self.warnings:
@@ -661,25 +738,92 @@ def _read_target(path: Path) -> str:
         raise UsageError("cannot read %s: %s" % (path, exc.strerror or exc)) from exc
 
 
+def _plain_diff3(target: Path, text: str, *, explicit: bool) -> str:
+    """`text` in plain diff3 style for an `auto` rule, or a Refusal when git cannot confirm it."""
+    hunks = parse_hunks(text)
+    if not hunks:
+        return text
+    raw = _encode(text)
+    shown = diff3_form(target, raw, (hunks[0].ours_label or "ours", hunks[0].theirs_label or "theirs"))
+    if shown == raw:
+        return text
+    if shown is None:
+        raise Refusal("`auto` needs each hunk's base version, and git has none that matches %s: a hunk "
+                      "was edited since the merge, or the file is not in a merge. %s"
+                      % (target, _HOW_TO_DIFF3))
+    if explicit:
+        raise Refusal("`auto` judges the diff3 form, whose hunks can be numbered differently, so a "
+                      "--hunk or --match rule might hit another one. %s; or give --all auto alone"
+                      % _HOW_TO_DIFF3)
+    return _decode(shown)
+
+
+def _checked(resolved: str, suffix: str, sides: Callable[[], list[str]], *, skip: bool) -> ParseCheck:
+    """The parse result to report; a Refusal when the text does not parse although a side did.
+
+    `sides` gives the file as each side alone would leave it. When neither parses either (Python 2,
+    JSON with comments), the parser does not know this file and its answer says nothing.
+    """
+    if skip:
+        return ParseCheck(ParseStatus.SKIPPED, "--no-parse-check")
+    if _remaining(resolved):
+        return ParseCheck(ParseStatus.SKIPPED, "conflict markers remain")
+    check = parse_check(_encode(resolved), suffix)
+    if check.status is ParseStatus.FAILED:
+        if all(parse_check(_encode(side), suffix).status is ParseStatus.FAILED for side in sides()):
+            return ParseCheck(ParseStatus.SKIPPED, "neither side alone parses either (%s)" % check.detail)
+        raise Refusal("the result does not parse: %s (line of the RESULT). --no-parse-check writes "
+                      "it anyway" % check.detail)
+    return check
+
+
+def _next_step(rerendered: bool) -> str:
+    """What to do about hunks `auto` refused; their numbers are the file's own only without a re-render."""
+    if not rerendered:
+        return "give each a rule of its own (--show N prints a hunk)"
+    return ("these numbers and lines are those of the diff3 form, not of the file. %s; then --show N "
+            "prints a hunk and --hunk N=RULE gives it a rule beside --all auto" % _HOW_TO_DIFF3)
+
+
+def _hunk_record(hunk: Hunk, rule: Rule, shape: Shape | None) -> dict:
+    record = {"n": hunk.n, "rule": str(rule), "lines": [hunk.start, hunk.end]}
+    return {**record, "shape": shape.value} if shape else record
+
+
 def _resolve(path: Path, args, outcome: _Outcome) -> int:
     by_number = _parse_number_rules(args.hunk)
     by_match = [split_match_spec(s) for s in args.match]
     default = parse_rule(args.all) if args.all else None
     # Write the link's target, never replace the link itself with a regular file.
     target = Path(os.path.realpath(path))
-    text = _read_target(target)
+    text = original = _read_target(target)
+    explicit = [*by_number.values(), *(rule for _regex, rule in by_match)]
+    if any(rule.kind in _AUTO for rule in [*explicit, *([default] if default else [])]):
+        text = _plain_diff3(target, text, explicit=bool(explicit))
+        outcome.rerendered = text != original
     hunks = parse_hunks(text)
     if args.expect_hunks is not None and args.expect_hunks != len(hunks):
         raise Refusal("--expect-hunks %d, but the file has %d" % (args.expect_hunks, len(hunks)))
     rules = assign_rules(hunks, by_number=by_number, by_match=by_match, default=default)
     if not hunks:
+        if why := unshown_conflict(target, _encode(text)):
+            raise Refusal("no conflict hunks in %s, but git still has it unmerged: %s" % (path, why))
         outcome.note = "no conflict hunks in %s - nothing to resolve, file not written" % path
         return EXIT_YES
     # Every replacement file is read here, before the write, so an unreadable one refuses.
-    markdown = path.suffix.lower() in MARKDOWN_SUFFIXES
-    resolved = resolve_text(text, rules, markdown=markdown)
+    suffix = target.suffix.lower()  # a link's own name says nothing about its content
+    markdown = suffix in MARKDOWN_SUFFIXES
+    lang = language_of(suffix)
+    try:
+        verdicts = _judge_all(hunks, rules, lang)
+    except Refusal as exc:
+        raise Refusal("%s - %s" % (exc, _next_step(outcome.rerendered))) from None
+    resolved = resolve_text(text, rules, markdown=markdown, lang=lang)
+    outcome.parse = _checked(resolved, suffix, lambda: [
+        resolve_text(text, [Rule(kind)] * len(hunks)) for kind in (RuleKind.OURS, RuleKind.THEIRS)
+    ], skip=args.no_parse_check)
     outcome.warnings = duplicated_headings(hunks, rules) if markdown else []
-    outcome.hunks = [{"n": h.n, "rule": str(r), "lines": [h.start, h.end]}
+    outcome.hunks = [_hunk_record(h, r, verdicts[h.n].shape if h.n in verdicts else None)
                      for h, r in zip(hunks, rules)]
     _atomic_write(target, _encode(resolved))
     outcome.written = True
@@ -712,7 +856,10 @@ def duplicated_headings(hunks: list[Hunk], rules: list[Rule]) -> list[str]:
 
 def _report(path: Path, code: int, outcome: _Outcome) -> None:
     for h in outcome.hunks:
-        print("hunk %d (lines %d-%d): %s" % (h["n"], h["lines"][0], h["lines"][1], h["rule"]))
+        shape = " (%s)" % h["shape"] if "shape" in h else ""
+        print("hunk %d (lines %d-%d): %s%s" % (h["n"], *h["lines"], h["rule"], shape))
+    if outcome.rerendered:
+        print("numbered and judged in the diff3 form git gives for this conflict")
     for warning in outcome.warnings:
         print("conflict_resolve: warning: %s" % warning, file=sys.stderr)
     if outcome.note:
@@ -720,6 +867,7 @@ def _report(path: Path, code: int, outcome: _Outcome) -> None:
         return
     if code == EXIT_YES:
         print("resolved %d hunk(s) in %s; no markers remain" % (len(outcome.hunks), path))
+        print("parse check: %s" % outcome.parse)
         return
     for m in outcome.remaining:
         print("%s:%d: %s" % (path, m["line"], m["text"]))

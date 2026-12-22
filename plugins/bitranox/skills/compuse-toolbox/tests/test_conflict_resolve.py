@@ -443,7 +443,7 @@ def test_the_cli_treats_a_dot_md_file_as_markdown(tmp_path):
     p = _file(tmp_path, CHANGELOG_HUNK, "CHANGELOG.md")
     assert _run(p, "--all", "both-theirs-first").returncode == 0
     assert "alike.\n\n## [1.15.3]" in p.read_text()
-    q = _file(tmp_path, CHANGELOG_HUNK, "notes.py")
+    q = _file(tmp_path, CHANGELOG_HUNK, "notes.txt")
     assert _run(q, "--all", "both-theirs-first").returncode == 0
     assert "alike.\n## [1.15.3]" in q.read_text()
 
@@ -523,13 +523,13 @@ def test_minus_rule_removes_the_aligned_copy_when_counts_match():
 
 
 def test_cli_minus_rule_writes_the_file_and_refusal_leaves_it(tmp_path):
-    good = _file(tmp_path, _diff3(_DEL_OURS, _DEL_BASE, _DEL_THEIRS), "good.rs")
+    good = _file(tmp_path, _diff3(_DEL_OURS, _DEL_BASE, _DEL_THEIRS), "good.txt")
     r = _run(good, "--hunk", "1=" + _MINUS, "--json")
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)["data"]["hunks"][0]["rule"] == _MINUS
     assert good.read_text(encoding="utf-8") == "before\nuse a;\nuse ours_new;\nuse b;\nafter\n"
     raw = _diff3(_DEL_OURS, _DEL_BASE, ["use a;\n", "use b;\n", "extra\n"])
-    bad = _file(tmp_path, raw, "bad.rs")
+    bad = _file(tmp_path, raw, "bad.txt")
     r = _run(bad, "--all", _MINUS)
     assert r.returncode == 2 and "not a pure deletion" in r.stderr
     assert bad.read_text(encoding="utf-8") == raw
