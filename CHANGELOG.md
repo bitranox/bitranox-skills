@@ -29,7 +29,12 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
-## [13.7.0]
+## [13.8.0]
+
+### Added
+
+- `meta-dream-tree`: `dream_state.py due` names a dream of the same tree that started within the
+  last 7 days, with its backup dir and age, on stderr. The word on stdout and the exit code stay.
 
 ### Changed
 

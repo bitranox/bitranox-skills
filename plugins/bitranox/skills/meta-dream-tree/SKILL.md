@@ -204,6 +204,23 @@ the success line, abort-and-show on a miss).
     each of the two sites has logged rows for that id, or you named why not with
     `--jev-skip SITE=REASON`.
 
+    **A recent dream of this tree narrows this one.** Run `dream_state.py due` HERE, before step 2
+    makes this run's own backup, and read its stderr whatever the word on stdout: it names the
+    newest dream of this tree from the last 7 days, by the time it started. No such line: run
+    every step in full. With one, read the results files in the dir it names and the store
+    commits since that start (`git -C <anchor>/.claude-memory log --since "<start>"`), then take
+    the first case that fits:
+    - a session is still running that dream (`ListAgents`) -> only capture (step 1), and tell the
+      user;
+    - results files (the backup's `manifest.json` is none), or a commit whose message names that
+      dream (its time stamp), show which steps it did -> of steps 4 to 6, narrow ONLY those it
+      did, to the facts added or changed since by anyone else plus what it left open, each still
+      compared against the whole tree; do not judge again what it settled. All other steps run
+      in full, step 7 always: a version claim goes stale without its fact changing. Say in the
+      report which dream you built on and what you left out;
+    - neither is there (a nap's or a capture's commit is not that dream's) -> it broke off: run
+      every step in full.
+
 1. **Capture first (unconditional on a manual dream).** Enumerate this session's durable learnings
    and capture via `bitranox:meta-self-improve` BEFORE consolidating, so the dream works on a
    complete store. Read the `## Lessons for the next nap` heading of every `handover.md` on the
