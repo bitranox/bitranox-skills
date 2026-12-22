@@ -44,6 +44,20 @@ Decisions:
 - Rejected: asking `git diff` or `git status` which files changed. Both run the clean filters the
   checkout's config names, and `status` may write the index, after every shell command. No test can
   pin an alternative that is absent.
+- Listing files never fetches a missing object. Why: in a partial clone git gets one on demand, and
+  that starts the transport program the checkout's own config names (core.sshCommand, a remote
+  helper), here after every shell command. Evidence: with git 2.53 a marker program ran for
+  `ls-tree` on a missing tree and for `ls-files` on a missing .gitignore of a directory outside a
+  sparse checkout; GIT_NO_LAZY_FETCH=1 alone and an empty GIT_ALLOW_PROTOCOL alone each stopped
+  both. The second is for a git that does not know the first. Pinned by
+  `test_a_commit_with_missing_trees_is_not_fetched_and_nothing_is_restyled` and
+  `test_a_missing_gitignore_is_not_fetched_by_the_file_listing`.
+- A commit git cannot list is unknown, so nothing is realigned; only a checkout without a commit
+  counts as "nothing is committed". Why: the second answer realigns every file just written,
+  committed ones included. Consequence: in a clone that lacks its trees a new table stays as
+  written. Reopen if: git can say which paths a missing tree holds. Pinned by
+  `test_a_commit_with_missing_trees_is_not_fetched_and_nothing_is_restyled` and
+  `test_before_the_first_commit_every_file_is_new`.
 """
 import hashlib
 import importlib.util
@@ -134,6 +148,16 @@ OPT_OUT_KEY = "bitranox.reformatMdTables"
 # git hook of a linked worktree inherits GIT_DIR, and git reads it BEFORE `-C`, so the knob would be
 # read from the wrong checkout.
 _GIT_SCOPE_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
+
+
+def _listing_env() -> dict[str, str]:
+    """The environment for a git call that may read objects: this checkout only, never a fetch.
+
+    A partial clone fetches a missing object on demand, through whatever transport program its own
+    config names. The empty protocol list refuses every transport for a git too old to know
+    GIT_NO_LAZY_FETCH."""
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
+    return {**env, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
 
 
 def opted_out(directory) -> bool:
@@ -344,16 +368,14 @@ class _Committed:
 
     def _read_blobs(self) -> dict[str, str] | None:
         """Blob id by name for every markdown file in HEAD; {} before the first commit, None when
-        git did not answer."""
-        env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
-        try:
-            done = subprocess.run(["git", "-C", str(self._cwd), "ls-tree", "-r", "-z", "HEAD"],
-                                  capture_output=True, timeout=_GIT_LIST_TIMEOUT_SECONDS, env=env,
-                                  check=False)
-        except (OSError, subprocess.SubprocessError, ValueError):
+        git could not list it (no answer, or a tree this clone does not have)."""
+        done = _git_answer(self._cwd, "ls-tree", "-r", "-z", "HEAD")
+        if done is None:
             return None
         if done.returncode != 0:
-            return {}
+            head = _git_answer(self._cwd, "rev-parse", "--quiet", "--verify", "HEAD")
+            # 1 is git's answer for a HEAD that names no commit yet; an error is 128.
+            return {} if head is not None and head.returncode == 1 else None
         blobs: dict[str, str] = {}
         for entry in done.stdout.split(b"\0"):
             head, _, raw = entry.partition(b"\t")
@@ -361,6 +383,15 @@ class _Committed:
             if name.lower().endswith(_MD_SUFFIXES):
                 blobs[name] = head.split()[-1].decode("ascii")
         return blobs
+
+
+def _git_answer(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[bytes] | None:
+    """What git says about the checkout at `cwd`, or None when it did not answer in time."""
+    try:
+        return subprocess.run(["git", "-C", str(cwd), *arguments], capture_output=True,
+                              timeout=_GIT_LIST_TIMEOUT_SECONDS, env=_listing_env(), check=False)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
 
 
 def _blob_id(data: bytes, like: str) -> str:
@@ -372,7 +403,7 @@ def _blob_id(data: bytes, like: str) -> str:
 def _git_listed_markdown(cwd: Path) -> list[Path] | None:
     """Markdown under `cwd` that git lists: tracked, plus untracked and not ignored.
 
-    None when `cwd` is not inside a git checkout (git exits 128, or there is no git), which sends
+    None when `cwd` is not inside a git checkout (git says so, or there is no git), which sends
     the caller to the bounded walk. Any other failure, a timeout included, is [] rather than None:
     a checkout git cannot list is not one to walk by hand after every command.
 
@@ -380,20 +411,21 @@ def _git_listed_markdown(cwd: Path) -> list[Path] | None:
     longer lists. A tracked file inside a skipped directory is dropped here, because `--exclude`
     only shapes the untracked listing.
     """
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
     # core.fsmonitor may name a program in the checkout's own config, and listing untracked files
     # would run it after every shell command in whatever checkout the session sits in.
     command = ["git", "-c", "core.fsmonitor=false", "-C", str(cwd), "ls-files", "-z", "--cached",
                "--others", "--exclude-standard", *_GIT_EXCLUDES, "--", *_GIT_MD_PATHSPECS]
     try:
         done = subprocess.run(command, capture_output=True, timeout=_GIT_LIST_TIMEOUT_SECONDS,
-                              env=env, check=False)
+                              env=_listing_env(), check=False)
     except FileNotFoundError:
         return None
     except (OSError, subprocess.SubprocessError, ValueError):
         return []
     if done.returncode == 128:
-        return None
+        # 128 is also a checkout git failed to list, such as a refused fetch in an older git.
+        inside = _git_answer(cwd, "rev-parse", "--is-inside-work-tree")
+        return [] if inside is not None and inside.stdout.strip() == b"true" else None
     if done.returncode != 0:
         return []
     listed: list[Path] = []

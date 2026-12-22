@@ -780,3 +780,113 @@ def test_the_edit_tools_still_realign_a_file_equal_to_its_commit(tmp_path, monke
     _, doc = _committed(tmp_path)
     assert run(monkeypatch, doc) == 0
     assert doc.read_text(encoding="utf-8") == ALIGNED
+
+
+# --- a partial clone: listing files must not start the transport its config names ----------------
+
+
+def _partial_clone(tmp_path, *, object_filter):
+    """(clone, marker): a clone lacking objects, whose core.sshCommand is a program leaving `marker`."""
+    import os
+
+    if os.name == "nt":
+        pytest.skip("a shebang stand-in for the transport program needs a POSIX shell")
+    source, _ = _committed(tmp_path, name="docs/kept.md", config=(("uploadpack.allowFilter", "true"),))
+    (source / "other").mkdir()
+    (source / "other" / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    _git("-C", str(source), "add", "-A")
+    _git("-C", str(source), "commit", "-qm", "more")
+    clone = tmp_path / "clone"
+    _git("clone", "-q", "--no-local", f"--filter={object_filter}", "--no-checkout",
+         source.as_uri(), str(clone))
+    if object_filter == "blob:none":
+        _git("-C", str(clone), "sparse-checkout", "set", "--cone", "docs")
+        _git("-C", str(clone), "checkout", "-q")
+    marker = tmp_path / "transport-ran"
+    program = tmp_path / "transport.sh"
+    program.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
+    program.chmod(0o755)
+    _git("-C", str(clone), "config", "core.sshCommand", str(program))
+    _git("-C", str(clone), "config", "remote.origin.url", "ssh://host.example/repo")
+    return clone, marker
+
+
+def _starts_the_transport(clone, marker, *command):
+    """Whether plain git, with no guard, starts the program: without that a test proves nothing."""
+    import os
+
+    env = {k: v for k, v in os.environ.items()
+           if k not in (*_GIT_SCOPE_VARS, "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL")}
+    subprocess.run(["git", "-C", str(clone), *command], capture_output=True, env=env, check=False)
+    ran = marker.exists()
+    marker.unlink(missing_ok=True)
+    return ran
+
+
+def _git_that_ignores(tmp_path, monkeypatch, variable):
+    """Put a git on PATH that does not know `variable`, as an older git does not."""
+    import shutil
+
+    real = shutil.which("git")
+    bindir = tmp_path / "oldgit"
+    bindir.mkdir()
+    fake = bindir / "git"
+    fake.write_text(f"#!/bin/sh\nunset {variable}\nexec '{real}' \"$@\"\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir), prepend=":")
+
+
+def _run_as_a_process(cwd):
+    """The hook as Claude Code runs it: the script itself, a Bash event on stdin."""
+    event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(cwd),
+             "tool_input": {"command": "touch x"}, "tool_response": {}}
+    done = subprocess.run([sys.executable, H.__file__], input=json.dumps(event), text=True,
+                          capture_output=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("unknown", [None, "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL"])
+def test_a_commit_with_missing_trees_is_not_fetched_and_nothing_is_restyled(tmp_path, monkeypatch, unknown):
+    """Either guard alone is enough, and a listing git could not give is unknown, not empty."""
+    clone, marker = _partial_clone(tmp_path, object_filter="tree:0")
+    assert _starts_the_transport(clone, marker, "ls-tree", "-r", "HEAD")
+    if unknown:
+        _git_that_ignores(tmp_path, monkeypatch, unknown)
+    doc = clone / "docs" / "kept.md"
+    doc.parent.mkdir()
+    doc.write_bytes(MISALIGNED.encode())
+
+    _run_as_a_process(clone)
+
+    assert not marker.exists()
+    assert doc.read_bytes() == MISALIGNED.encode()
+
+
+@pytest.mark.parametrize("unknown", [None, "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL"])
+def test_a_missing_gitignore_is_not_fetched_by_the_file_listing(tmp_path, monkeypatch, unknown):
+    """A sparse partial clone lacks the .gitignore of a directory it does not check out, and
+    `ls-files --exclude-standard` asks for it once that directory exists on disk."""
+    clone, marker = _partial_clone(tmp_path, object_filter="blob:none")
+    (clone / "other").mkdir()
+    (clone / "other" / "note.txt").write_text("x\n", encoding="utf-8")
+    assert _starts_the_transport(clone, marker, "ls-files", "--others", "--exclude-standard")
+    if unknown:
+        _git_that_ignores(tmp_path, monkeypatch, unknown)
+    kept = clone / "docs" / "kept.md"
+    kept.write_bytes(MISALIGNED.encode())
+
+    _run_as_a_process(clone)
+
+    assert not marker.exists()
+    assert kept.read_bytes() == MISALIGNED.encode()
+
+
+def test_a_sparse_partial_clone_still_gets_its_new_table_realigned(tmp_path):
+    clone, _ = _partial_clone(tmp_path, object_filter="blob:none")
+    new = clone / "other" / "new.md"
+    new.parent.mkdir()
+    new.write_bytes(MISALIGNED.encode())
+
+    _run_as_a_process(clone)
+
+    assert new.read_text(encoding="utf-8") == ALIGNED

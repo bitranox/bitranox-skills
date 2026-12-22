@@ -48,6 +48,9 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 - `reformat-md-tables`: after a shell command, a Markdown file whose content equals the last commit
   is left alone. A `touch` or a copy used to get its tables re-padded in documents nobody edited.
+- `reformat-md-tables`: in a partial clone the hook no longer fetches missing objects while it lists
+  files, so it never starts the transport program a checkout's own config names. When git cannot
+  list the last commit, no table is realigned.
 - `compuse-toolbox`: `gate --log` also holds the `--then` follow-up: its command, its output and
   its exit code, after the verdict. The output is still shown live, stdout and stderr apart.
   A `--log` file that does not exist yet is created readable by its owner only.
