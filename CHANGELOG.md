@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.5.3]
+
+### Changed
+
+- devops-bmk: the release reference explains why a host that enforces a longer uv `exclude-newer`
+  window than the project's cannot install a release whose floors bmk raised (a reinstall of the
+  running version included), says to keep a deployment host's window no longer than the
+  project's, and shows how to check a release against the host's window and exemptions with
+  `uv pip compile`, one requirement at a time to list every blocked floor.
+
 ## [13.5.2]
 
 ### Changed

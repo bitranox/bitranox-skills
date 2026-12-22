@@ -353,6 +353,21 @@ Part of the `devops-bmk` skill; start at its `SKILL.md`, which routes here.
   Declare that floor in the consumer's own `pyproject.toml` too: bmk then writes the per-package
   pin that admits that release now, as for any declared floor younger than the cooldown (above).
   Or depend on a PyPI release of the package instead.
+- **A host that enforces a longer uv window than the project's cannot install a release whose
+  floors bmk raised.** bmk raises a third-party floor as far as the PROJECT's `[tool.uv]` window
+  admits, and its per-package pins live in that same block, so neither reaches a `uv tool install`
+  on another machine. A host whose own `/etc/uv/uv.toml` (or `~/.config/uv/uv.toml`) sets a longer
+  `exclude-newer` filters that floor's release out, and the install fails rc 1 with
+  `only <pkg><=<old> is available ... filtered by exclude-newer`; a reinstall of the version
+  already running fails the same way when it carries the same floor. Keep a deployment host's
+  window no longer than the project's. Before installing a release on such a host, resolve the
+  project's requirements under the host's window and its exemptions, written as the host file has
+  them (one `--exclude-newer-package <pkg>=<value>` per entry of its `exclude-newer-package` table,
+  `false` for an exempt package; `"14 days"` below stands for the host's window):
+  `uv pip compile --no-config --exclude-newer "14 days" --exclude-newer-package
+  <exempt-pkg>=false pyproject.toml` exits 0 when the host can install the release's requirements.
+  On exit 1 its `hint:` line names only the FIRST floor the host blocks, so to list them all,
+  compile each `[project]` dependency on its own, one per input file, with the same flags.
 - **Which bmk you are running:** `bmk --version` (run `$(uv tool dir --bin)/bmk --version` when
   `bmk` is not on your PATH). The Makefile's first line, `# BMK MAKEFILE X.Y.Z`, names the bmk
   that wrote the Makefile, not necessarily the one the next `make` runs, since every `make`
