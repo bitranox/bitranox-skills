@@ -583,3 +583,119 @@ def test_no_heading_warning_for_ours_or_different_headings(tmp_path):
     p.write_bytes(DUP_HEADING_HUNK.replace("### Changed\n\n- theirs", "### Fixed\n\n- theirs")
                   .encode("utf-8"))
     assert "warnings" not in json.loads(_run(p, "--all", "both", "--json").stdout)["data"]
+
+
+# --- theirs-minus-ours-deletions: the mirror ----------------------------------------------------
+
+_MIRROR = "theirs-minus-ours-deletions"
+
+
+def _by(rule, text):
+    return R.resolve_text(text, R.assign_rules(R.parse_hunks(text), default=R.parse_rule(rule)))
+
+
+def test_mirror_rule_keeps_theirs_additions_and_applies_ours_deletions():
+    out = _by(_MIRROR, _diff3(_DEL_THEIRS, _DEL_BASE, _DEL_OURS))
+    assert out == "before\nuse a;\nuse ours_new;\nuse b;\nafter\n"
+
+
+@pytest.mark.parametrize(("ours", "base", "theirs", "why"), [
+    (["use a;\n", "use B;\n"], _DEL_BASE, _DEL_OURS, "ours adds or rewrites lines"),
+    (_DEL_THEIRS, _DEL_BASE, ["use a;\n", "#![cfg(y)]\n", "use b;\n"],
+     "theirs does not keep the line ours deleted"),
+    (["x\n", "y\n"], ["x\n", "\n", "y\n"], ["x\n", "\n", "new\n", "\n", "y\n"],
+     "theirs holds more copies of the line ours deleted"),
+])
+def test_mirror_rule_refuses_naming_the_right_sides(ours, base, theirs, why):
+    with pytest.raises(R.Refusal, match=why):
+        _by(_MIRROR, _diff3(ours, base, theirs))
+
+
+def test_mirror_rule_refuses_a_hunk_with_no_base():
+    plain = "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n"
+    with pytest.raises(R.Refusal, match="base section"):
+        R.assign_rules(R.parse_hunks(plain), default=R.parse_rule(_MIRROR))
+    with pytest.raises(R.Refusal, match=_MIRROR):
+        R.resolve_text(plain, [R.Rule(_MIRROR)])
+
+
+def test_cli_help_names_every_rule():
+    shown = "".join(_run("--help").stdout.split())
+    assert [k.value for k in R.RuleKind if k is not R.RuleKind.FILE and k.value not in shown] == []
+
+
+# --- `both` bringing back a deleted line ----------------------------------------------------------
+
+def _revived(ours, base, theirs, rule="both"):
+    text = _diff3(ours, base, theirs)
+    hunks = R.parse_hunks(text)
+    return R.revived_lines(hunks, R.assign_rules(hunks, default=R.parse_rule(rule)))
+
+
+@pytest.mark.parametrize("rule", ["both", "both-theirs-first"])
+@pytest.mark.parametrize(("ours", "theirs", "deleter", "fix"), [
+    ([], ["old paragraph\n", "appended entry\n"], "ours", _MIRROR),
+    (["old paragraph\n", "appended entry\n"], [], "theirs", _MINUS),
+])
+def test_both_warns_when_it_brings_back_a_line_one_side_deleted(rule, ours, theirs, deleter, fix):
+    (warning,) = _revived(ours, ["old paragraph\n"], theirs, rule)
+    assert "hunk 1" in warning
+    assert "`%s` brings back 1 base line(s) that %s deleted" % (rule, deleter) in warning
+    assert "'old paragraph'" in warning and "`%s`" % fix in warning
+
+
+def test_the_rule_a_warning_names_resolves_that_hunk():
+    text = _diff3([], ["old paragraph\n"], ["old paragraph\n", "appended entry\n"])
+    assert _by(_MIRROR, text) == "before\nappended entry\nafter\n"
+
+
+def test_a_deletion_that_came_with_an_edit_is_sent_to_a_file_rule():
+    """Neither minus rule applies: the side that dropped the line also added one."""
+    (warning,) = _revived(["mine\n"], ["old\n"], ["old\n", "new\n"])
+    assert "that ours deleted or rewrote" in warning
+    assert "file:" in warning and "--show 1" in warning
+    assert _MIRROR not in warning and _MINUS not in warning
+
+
+def test_each_side_deleting_its_own_line_is_warned_about_twice():
+    warnings = _revived(["b\n"], ["a\n", "b\n"], ["a\n"])
+    assert len(warnings) == 2
+    assert "'a'" in warnings[0] and "'b'" in warnings[1]
+
+
+@pytest.mark.parametrize(("ours", "base", "theirs", "why"), [
+    (["o\n"], [], ["t\n"], "two additions, nothing deleted"),
+    (["v2\n"], ["v1\n"], ["v3\n"], "both rewrote the line, so neither side brings it back"),
+    (["b\n", "a\n"], ["a\n", "b\n"], ["a\n", "b\n"], "ours moved a line and still holds it"),
+    (["x\n"], ["x\n", "\n"], ["x\n", "\n"], "only a blank line was dropped"),
+])
+def test_no_revival_warning(ours, base, theirs, why):
+    assert _revived(ours, base, theirs) == [], why
+
+
+@pytest.mark.parametrize("rule", ["ours", "theirs", "base", _MIRROR])
+def test_no_revival_warning_for_a_rule_that_does_not_join(rule):
+    assert _revived([], ["old\n"], ["old\n", "new\n"], rule) == []
+
+
+def test_no_revival_warning_without_a_base_section():
+    hunks = R.parse_hunks(TWO_HUNKS)
+    assert R.revived_lines(hunks, [R.Rule("both")] * 2) == []
+
+
+def test_cli_reports_a_revived_line_in_any_file_type_and_still_writes(tmp_path):
+    p = _file(tmp_path, _diff3([], ["old paragraph\n"], ["old paragraph\n", "appended\n"]))
+    proc = _run(p, "--hunk", "1=both", "--json")
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)["data"]
+    assert len(data["warnings"]) == 1 and data["written"] is True
+    assert "that ours deleted" in data["warnings"][0]
+    assert p.read_text(encoding="utf-8") == "before\nold paragraph\nappended\nafter\n"
+
+
+def test_cli_prints_the_revived_line_warning_on_stderr(tmp_path):
+    p = _file(tmp_path, _diff3([], ["old paragraph\n"], ["old paragraph\n", "appended\n"]))
+    proc = _run(p, "--hunk", "1=both")
+    assert proc.returncode == 0, proc.stderr
+    assert "warning: hunk 1" in proc.stderr and "that ours deleted" in proc.stderr
+    assert "warning" not in proc.stdout

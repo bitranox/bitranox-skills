@@ -29,6 +29,19 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.8.0]
+
+### Added
+
+- compuse-toolbox: `conflict_resolve` has the rule `theirs-minus-ours-deletions`, the mirror of
+  `ours-minus-theirs-deletions`: it keeps theirs and removes only the base lines ours deleted.
+
+### Fixed
+
+- compuse-toolbox: `conflict_resolve` warns when `both` or `both-theirs-first` brings back a line
+  one side had deleted, and names the rule that keeps the deletion. Before, the line came back with
+  exit 0 and no word. It needs a diff3 hunk: without a base section the deletion cannot be seen.
+
 ## [13.7.0]
 
 ### Added
