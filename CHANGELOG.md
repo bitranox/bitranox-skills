@@ -38,6 +38,8 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ### Changed
 
+- `meta-dream-tree`: `factedit.py apply` refuses a new body that lost the stored body's first
+  paragraph, also when it is as long as the stored one. `--replace` writes a deliberate rewrite.
 - `repo-gate`: when a green pre-push run records no verdict because something changed while it ran,
   the line names what changed (the commit, origin/master, the packages, a mirror twin, the working
   tree) instead of listing everything it could have been.
