@@ -29,6 +29,18 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.5.2]
+
+### Changed
+
+- process-test-design: the silent-test-defeaters reference gains "Observe or interrupt a stdlib
+  call inside real code with an audit hook". A test that must see a state existing only during a
+  call (a file's mode before its `chmod`, a temp file's ACL before its content is written), or
+  make a real loop fail part-way, reads or raises from a `sys.addaudithook` hook instead of
+  patching the code under test. The entry gives a typed example hook and covers installing it
+  once, resetting its state at the start of each test, re-entry when the hook runs a
+  subprocess, and proving the hook fires. SKILL.md points at it from the monkeypatching rule.
+
 ## [13.5.1]
 
 ### Fixed

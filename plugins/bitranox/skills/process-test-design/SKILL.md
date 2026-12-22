@@ -48,7 +48,11 @@ rule does not apply.
   substitute a real-ish fake or the real thing in tests. Reach for `monkeypatch`/patch only at a true
   external edge you cannot inject (a third-party global, the clock - with the caveat below, the
   network) - never to reach into your own internals. Patching your own code is a design smell: make
-  it injectable instead.
+  it injectable instead. In Python, a state that exists only DURING a stdlib call inside real code
+  (a file's mode before its `chmod`), or a failure part-way through a real loop, needs no patch
+  and no injected collaborator: an audit hook observes or interrupts the call
+  (`references/silent-test-defeaters.md`, "Observe or interrupt a stdlib call inside real code
+  with an audit hook").
 - **Fakes live behind the same interface as the real thing** (a `fake_*` implementation of the port),
   exercised by the same contract tests as the real adapter, so the fake cannot drift.
 - **"Patch the network/clock" is the fallback, not the choice, when you own the caller.** If the code
@@ -969,7 +973,9 @@ sandboxed or fresh home directory, or cancels an operation at every await or ste
 leaves behind. Read it too when a test asserts a killed child process is gone, runs property tests
 under a per-example deadline (Hypothesis), proves a refusal on a machine that has the real
 expensive tool, judges the fix of a timing-dependent test, or sizes a fake server's timeout for a
-client it starts as a child process.
+client it starts as a child process. Read it too when a test must see a state that exists only
+during a stdlib call inside real code (a file's mode before its `chmod`, an ACL before content is
+written) or make a real loop fail part-way, with no seam to inject and no patching.
 
 ## Quick checklist
 

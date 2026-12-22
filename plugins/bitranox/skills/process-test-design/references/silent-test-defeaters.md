@@ -23,7 +23,9 @@ effect, proves a timed wake or poll fires, or runs `git commit` under a sandboxe
 directory, or cancels an operation at every await or step to check what it leaves behind. Also
 when a test asserts a killed child process is gone, runs property tests under a per-example
 deadline, proves a refusal on a machine that has the real expensive tool, judges the fix of a
-timing-dependent test, or sizes a fake server's timeout for a child-process client. Each entry
+timing-dependent test, or sizes a fake server's timeout for a child-process client. Also when a
+test must see a state that exists only during a stdlib call inside real code (a file's mode before
+its `chmod`) or make a real loop fail part-way, with no seam and no patching. Each entry
 names the trigger, the mechanism that makes the test pass (or fail) for the wrong reason, and
 the fix.
 
@@ -352,6 +354,77 @@ bytes differ per `n`. When an identity test fails that way, check the fixture's 
 truncated form before reading the implementation.
 
 ## Python patch and import mechanics
+
+### Observe or interrupt a stdlib call inside real code with an audit hook
+
+When a test must see a state that exists only DURING a call (a file's mode between its creation and
+the `os.chmod` that follows, a temp file's ACL before its content is written), the end state proves
+nothing, and patching `os.chmod` reaches into the code under test. A Python audit hook watches the
+call with nothing patched and nothing injected: `sys.addaudithook(hook)` calls `hook(event, args)`
+from inside the real call, just before it acts. `os.chmod` raises the event `"os.chmod"` with the
+path as `args[0]`, so `os.lstat(path)` in the hook reads the mode the file had until then, and
+`open` raises `"open"` with the path (in a temp-then-rename writer, the `open` of the source it
+copies from comes after the temp exists and before any byte is written, so the hook can read the
+temp's ACL there). The same hook can make a real loop fail part-way: an exception raised in the hook
+aborts the audited call and propagates from it, so raising on the `"os.mkdir"` event of a path the
+test names (the third directory of five) lands the failure inside the loop with nothing patched.
+Measured on Python 3.10 and 3.15: under umask 0, `shutil.copy2` to a new file shows `0o666` at the
+`"os.chmod"` event and the source's `0o600` after it, and the interrupt below left exactly two of
+five directories made.
+
+```python
+import os, stat, sys
+from pathlib import Path
+
+class _Watch:                       # typed state; pyright strict reads a dict's values as Unknown
+    active = False
+    target: Path | None = None
+    modes: list[int] = []
+    fail_on: Path | None = None
+
+def _as_path(arg: object) -> Path | None:
+    return Path(arg) if isinstance(arg, (str, Path)) else None
+
+def _hook(event: str, args: tuple[object, ...]) -> None:
+    if not _Watch.active:           # installed for the whole process: return at once outside a test
+        return
+    path = _as_path(args[0]) if args else None
+    if path is None:
+        return
+    if event == "os.chmod" and path == _Watch.target and path.exists():
+        _Watch.modes.append(stat.S_IMODE(os.lstat(path).st_mode))
+    if event == "os.mkdir" and path == _Watch.fail_on:
+        _Watch.fail_on = None       # disarm before raising, so it fires once
+        raise KeyboardInterrupt("injected")
+
+sys.addaudithook(_hook)             # module level, once: an audit hook cannot be removed
+```
+
+- **An audit hook cannot be removed** (there is no `sys.removeaudithook`). Install ONE at module
+  level of the test module or conftest, and gate it on state the test sets at the start of the
+  window (every `_Watch` field reset: `modes` emptied, `fail_on` back to `None`) and switches off
+  in a `finally` (or a `@contextmanager`); outside that window the hook returns at once. Clearing
+  `modes` in the `finally` would empty it before the assertion reads it.
+- **Set `os.umask(0)` inside the window on POSIX** and restore it in the `finally`, so a too-wide
+  creation mode shows at its widest.
+- **A hook that runs a subprocess or opens files re-enters itself.** That work raises audit events
+  of its own (`subprocess.Popen`, on POSIX `_posixsubprocess.fork_exec`, and `open`), so a hook
+  that runs `icacls` to read an ACL on Windows needs a busy flag, set while it works, that makes
+  it return at once. `os.lstat`, `os.stat` and `Path.exists` raise no audit event, so the example
+  needs none.
+- **Narrow `args[0]` through a helper typed `object -> Path | None`**, as above:
+  `isinstance(x, os.PathLike)` leaves `PathLike[Unknown]` under pyright strict. A bytes path or a
+  file descriptor comes back `None` and is ignored; widen the helper if the code under test uses
+  one.
+- **Assert the event was seen** (`_Watch.modes` not empty) and prove RED on the unfixed code: there
+  the hook must read the wrong state, the umask's mode; a hook that never fires reads as a pass.
+  When the fix removes the call you watch (it creates the file at the right mode and never calls
+  `chmod`), "the event was seen" fails on correct code: assert instead that every reading is right
+  (`all(m == 0o600 for m in _Watch.modes)`, which an empty list passes) together with the end
+  state (the file's final mode), and keep the RED arm on the old code as the proof that the hook
+  fires.
+  The event names and their arguments are in the Python docs' audit events table
+  (https://docs.python.org/3/library/audit_events.html).
 
 ### A patch reaches a reader only if the reader looks the name up at call time
 
