@@ -565,7 +565,13 @@ classification, not an afterthought to it:
    a bare `^- \[ \]` also returns the format template in the file's header, and dropping that row
    by a substring such as `YYYY` also drops a real item that quotes a dated filename. Then check
    your count equals the open-item count the SessionStart block printed; a mismatch means a line
-   went missing from your list, so find it before you answer.
+   went missing from your list, so find it before you answer. For the state of each item, or for
+   several backlogs at once, run
+   `uv run <plugin>/skills/compuse-toolbox/scripts/backlogview.py OPEN-WORK.md [OTHER/OPEN-WORK.md]`
+   (`<plugin>` is two levels above this skill's base directory). It marks each item shipped, waiting
+   on the user, deferred, blocked or `work` from its `open:` and `next:` fields. That is a first
+   sort, not the classification: it knows no other-repo, and where point 2's reading of the whole
+   entry says otherwise, point 2 decides.
 2. **Read each candidate's WHOLE entry, and take its state from its LAST progress segment.** A
    long item is append-only: its opening lines describe the work as first written, and the newest
    segment at its end says where it stands now (fixed, waiting on someone, nothing owed). Quote
@@ -573,7 +579,12 @@ classification, not an afterthought to it:
    paraphrase of them, and live-check any external state it names (`gh pr view`, the release).
    `backlog_list` returns the wrapped entry joined, the last segment at the end of its last field;
    read the entry in the file when it goes on past a blank line, where the tool cuts it.
-3. **Check the line is not already done.** Before listing an item as workable, search the history
+3. **Check the line is not already done.** Start with
+   `uv run <plugin>/skills/compuse-toolbox/scripts/backlogcheck.py --file OPEN-WORK.md --fetch`
+   (`--root <dir>` for where the sibling repos lie, `--no-prs` without a `gh` login): for every
+   item it lists the commits, tags and PR activity since the raised date in each repo, path,
+   commit and PR the line names. It prints evidence, not a verdict, and it cannot see work the
+   line does not name. So before listing an item as workable, also search the history
    since its first-raised date for its distinctive text (with `00:00`: git reads a bare date as
    that day at the current time of day, so it drops the day's earlier commits):
    `git log --oneline --since='<raised date> 00:00' -S '<a phrase or symbol unique to the item>'`,
@@ -634,8 +645,9 @@ does not retry it.
 **A line saying a PR is blocked on the maintainer, with nothing open, is a snapshot.** Reviewers,
 the maintainer and the user can all post after it was written, and neither PR state nor the check
 list shows a review thread. Read references/stale-pr-verdict.md before acting on such a line: it
-gives the commands that list later reviews, unresolved threads and comments, and says what to do
-with a public promise the user made on the PR.
+gives the commands that list later reviews, unresolved threads and comments (for many lines at
+once, `backlogcheck` from point 3 lists them), and says what to do with a public promise the user
+made on the PR.
 
 **A line saying a PR still waits for a push go, or has not been opened yet, is a snapshot too.** A
 long item keeps sub-steps written before the PR existed, and a later session may have pushed it on

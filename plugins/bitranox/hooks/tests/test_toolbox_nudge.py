@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -794,6 +795,70 @@ def test_match_markerwatch_on_a_marker_wait(command):
     assert N.match_tool(command, "Bash")[0] == "markerwatch"
 
 
+_REMOTE_LOG_POLL = (
+    "while [ $SECONDS -lt $end ]; do out=$(ssh -o BatchMode=yes u@host 'cat /tmp/run.log'); "
+    'case "$out" in *RC=*) break;; esac; sleep 30; done')
+
+
+@pytest.mark.parametrize("command", [
+    _REMOTE_LOG_POLL,
+    'for i in $(seq 40); do ssh u@host "tail -1 /var/log/build.log" | grep -q ok && break; sleep 10; done',
+])
+def test_match_remote_wait_on_a_poll_of_a_remote_log(command):
+    assert N.match_tool(command, "Bash")[0] == "remote_wait"
+
+
+@pytest.mark.parametrize("command", [
+    "until ssh -o BatchMode=yes u@host true; do sleep 5; done",
+    "for h in a b; do ssh -o BatchMode=yes u@$h 'tail -1 /var/log/build.log'; done",
+    "for h in a b; do ssh -o BatchMode=yes u@$h true; done; sleep 5; tail run.log",
+])
+def test_an_ssh_loop_that_is_not_a_log_wait_is_not_remote_wait(command):
+    """Waiting for a host to answer, and reading a log once per host, are not waits on a log."""
+    assert N.match_tool(command, "Bash")[0] != "remote_wait"
+
+
+def test_remote_wait_is_not_claimed_in_authored_text():
+    assert (N.match_tool(_REMOTE_LOG_POLL, "Write") or ("",))[0] != "remote_wait"
+
+
+@pytest.mark.parametrize("tool", ["Bash", "Monitor"])
+@pytest.mark.parametrize("command", [
+    "while true; do n=$(gh pr view 12 -R O/R --json reviews --jq '.reviews|length'); sleep 60; done",
+    "for i in $(seq 15); do gh api repos/O/R/pulls/12/comments --jq length; gh pr checks 12; sleep 30; done",
+])
+def test_match_prwatch_on_a_poll_for_reviews(command, tool):
+    assert N.match_tool(command, tool)[0] == "prwatch"
+
+
+@pytest.mark.parametrize("command", [
+    "gh api repos/O/R/pulls/12/reviews --jq length",
+    "for n in 12 13; do gh pr view $n --json comments; done",
+])
+def test_one_read_of_a_pull_request_is_not_prwatch(command):
+    assert (N.match_tool(command, "Bash") or ("",))[0] != "prwatch"
+
+
+@pytest.mark.parametrize("unit", [
+    "while x; do sleep 1; ssh x ", "while x; do sleep 1; gh api ", "git log --since=1 ", "\n", "; do ",
+])
+def test_the_wait_rules_stay_fast_on_a_long_command(unit):
+    """The hook runs before every call, so a pattern that backtracks hangs the session."""
+    rules = [rx for rx, tool, _ in N._RULES + N._SHELL_ONLY_RULES
+             if tool in ("remote_wait", "prwatch", "backlogcheck")]
+    assert len(rules) == 3
+    started = time.process_time()
+    for rx in rules:
+        rx.search(unit * 3000)
+    assert time.process_time() - started < 5
+
+
+def test_match_backlogcheck_on_a_dated_pickaxe():
+    assert N.match_tool("git -C repo log --oneline --since='2026-01-01 00:00' -S 'x'", "Bash")[0] == "backlogcheck"
+    assert N.match_tool("git log --oneline --since=2026-01-01 | head", "Bash") is None
+    assert N.match_tool("git log --oneline -S 'x' -- src", "Bash") is None
+
+
 def test_a_plain_poll_loop_without_a_marker_grep_stays_backstop():
     assert N.match_tool("until [ -f done.flag ]; do sleep 5; done", "Bash")[0] == "backstop"
 
@@ -1354,6 +1419,8 @@ _SPAWNS_ONLY_FIXED_PROGRAMS = {
     "wtclean": "git worktree remove",
     "factedit": "memory_engine.py, on the first NON-venv python3 on PATH (it skips uv's)",
     "winpytest": "git, ssh and scp; the pytest it starts runs on the remote host",
+    "backlogcheck": "git and gh",
+    "remote_wait": "ssh; what it reads runs on the remote host",
 }
 
 

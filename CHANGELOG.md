@@ -29,6 +29,25 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.6.0]
+
+### Added
+
+- `compuse-toolbox`: four tools. `backlogview` lists the open items of one or several `OPEN-WORK.md`
+  backlogs with their state (shipped, waiting on the user, deferred, blocked, can start).
+  `backlogcheck` shows what moved since an item was raised in the repos, paths, commits and pull
+  requests it names, so a finished item is not started again. `prwatch` waits for a new review or
+  comment on a pull request and exits 3 when the newest review asks for work. `remote_wait` waits
+  over ssh for a marker in a file on another host, through reboots and dropped connections.
+- `toolbox-nudge` hook: names `remote_wait`, `prwatch` and `backlogcheck` when a command hand-rolls
+  their job.
+
+### Changed
+
+- `meta-context-watcher`: classifying the open backlog lines starts with `backlogview` and the
+  "is it already done" check with `backlogcheck`; the stale pull request page names both and
+  `prwatch`.
+
 ## [13.5.4]
 
 ### Changed

@@ -16,6 +16,19 @@ Compare everything below against the date of the line's last edit
 (`git log -1 --format=%cI -S '<a phrase from the line>' -- OPEN-WORK.md`). Treat anything newer
 as unread.
 
+**For a whole backlog, run the check first:**
+
+```bash
+uv run <plugin>/skills/compuse-toolbox/scripts/backlogcheck.py --file OPEN-WORK.md \
+  --pr-repo <owner>/<repo>
+```
+
+It prints, for each line naming a PR, the PR's state, its number of unresolved review threads, and
+every review, thread comment and comment newer than the line's last committed edit, your own
+replies marked `(you)`. The queries below show the full text. To wait for the next review, run
+`prwatch.py --repo <owner>/<repo> --pr <n>` from the same directory with `uv run` (exit 3 means
+the newest review asks for work).
+
 1. **Reviews, with their timestamps:**
 
    ```bash

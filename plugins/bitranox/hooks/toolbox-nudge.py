@@ -80,6 +80,38 @@ _PUSHCHECK_RX = re.compile(r"(?m)(?:^|[;&|])[^\S\n]*"
 _CI_WAIT_RX = re.compile(r"\bgh\s+run\s+(?:watch|list|view)\b|\bgh\s+pr\s+checks\b")
 
 
+class _PollBody:
+    """A shell loop that sleeps and whose body matches `inner` - a hand-rolled wait.
+
+    The body runs from `do` to the first `done`. Scanned forward once, each search starting where
+    the last body ended, because a single regex over header, body and content backtracks for
+    minutes on a long command, and this hook runs before every call.
+
+    Regex-shaped on purpose, like `_RepoSweep`: `match_tool` needs nothing but `.search(text)`.
+    """
+
+    _DO = re.compile(r"(?m)(?:^|[;\n])[^\S\n]*do\b")
+    _DONE = re.compile(r"\bdone\b")
+    _SLEEP = re.compile(r"\bsleep\s")
+    _BODY_CAP = 4000
+
+    def __init__(self, inner):
+        self._inner = re.compile(inner)
+
+    def search(self, text):
+        start = self._DO.search(text)
+        while start:
+            limit = min(len(text), start.end() + self._BODY_CAP)
+            done = self._DONE.search(text, start.end(), limit)
+            end = done.start() if done else limit
+            body = text[start.end():end]
+            found = self._inner.search(body) if self._SLEEP.search(body) else None
+            if found:
+                return found
+            start = self._DO.search(text, end)
+        return None
+
+
 class _RepoSweep:
     """A loop over REPOS asking each one for its state - git_state's chore.
 
@@ -239,6 +271,15 @@ _RULES = [
     (re.compile(r"(?s:\A(?=.*\bscp\b[^\n]*[\w.-]:['\"]?[A-Za-z]:[\\/])(?=.*\bpytest\b))"
                 r"|\bssh\b[^\n]*\bcd\s+/d\b[^\n]*\bpytest\b"), "winpytest",
      "copying a repo to a Windows host and running its tests there over ssh"),
+    # A poll whose body reads a REMOTE log over ssh. Before `fleet_ssh`, which claims every ssh
+    # one-liner: that jig fixes the connection, while the question here is whether the remote job
+    # finished, died or only became unreachable. A loop that waits for a host to answer or for a
+    # VM state is not claimed, so a log name or an `RC=` line must be visible. Priced over 321,240
+    # Bash calls: ssh in any polling loop fired 208 times and 72 of those read a log; asking for
+    # the visible log leaves 10, in 6 sessions. Most single-quoted remote commands are blanked
+    # before matching, so this misses more waits than it claims.
+    (_PollBody(r"(?s)\bssh\s.{0,600}?(?:\.log\b|\bRC=)"),
+     "remote_wait", "polling a remote log over ssh until the job there finishes"),
     # Names the SHIPPED tool, not the local `sshf.py` twin it was contributed from: the gate
     # below sweeps shipped scripts, so a rule naming only the local name left `fleet_ssh`
     # reading as unrouted forever, and anyone without that local file got silence. Shell-only
@@ -315,12 +356,25 @@ _MARKERWATCH_RULE = (
 # A Monitor command IS a wait, so the shell rules (`backstop` above all) would fire on every one;
 # only the marker it waits for can be wrong there. Measured over the transcript corpus: 45 of 399
 # Monitor calls followed a log through grep, most matching a substring or ignoring case.
-_MONITOR_RULES = [_MARKERWATCH_RULE]
+# Both spellings of one wait: a loop asking a pull request for its reviews or comments. Priced over
+# 321,240 Bash calls: 13 firings, each one a wait for a reviewer that backstop or ci_wait drew.
+_PRWATCH_RULE = (
+    _PollBody(r"(?:\bgh\s+pr\s+view\b[^\n]*\b(?:comments|reviews)\b"
+              r"|\bgh\s+api\b[^\n]*\b(?:pulls|issues)/[^\s/]+/(?:comments|reviews)\b)"),
+    "prwatch", "waiting for a new review or comment on a pull request")
+_MONITOR_RULES = [_PRWATCH_RULE, _MARKERWATCH_RULE]
 
 _SHELL_ONLY_RULES = [
     (_PUSHCHECK_RX, "pushcheck",
      "about to push - whether this repo is public, and what the push would publish"),
+    # Before ci_wait and backstop: such a loop often reads the checks too, and always sleeps.
+    _PRWATCH_RULE,
     (_CI_WAIT_RX, "ci_wait", "waiting on CI for the commit you just pushed"),
+    # The history search that asks whether later commits already did a backlog item: a date floor
+    # and a pickaxe in one `git log`. Priced over 321,240 Bash calls: 18 firings in 14 sessions.
+    (re.compile(r"\bgit\b[^\n;|&]{0,120}\slog\b(?=[^\n;|&]{0,300}\s--since)(?=[^\n;|&]{0,300}\s-[SG])"),
+     "backlogcheck",
+     "searching the history since a date for whether an item was already done"),
     # A follow that greps a log for a marker: `tail -f LOG | grep`, the shape a Monitor stream
     # takes, or an `until grep -q` poll loop. grep matches a substring anywhere in the line, so a
     # start banner, an echo of the waiter's own command or a case-folded neighbour answers early,
@@ -559,6 +613,13 @@ _AUTHORED_ONLY_RULES = [
 #: a QUESTION someone asks, not a command they type. "Costs more than the channel carries" means a
 #: shape exists and was measured too broad to ship.
 NO_COMMAND_SHAPE = {
+    "backlogview": (
+        "the chore is 'what is still open, and what of it can be worked on?', asked in words, and "
+        "its hand-rolled form is a grep over OPEN-WORK.md whose quoted pattern is blanked before "
+        "matching, so listing every item reads like looking one item up. Its channel is the "
+        "reading procedure of meta-context-watcher.",
+        "measured over 321,240 recorded Bash calls: candidate `grep ... OPEN-WORK.md | cut|sed|awk` "
+        "fires 2,030 times in 278 sessions, and 211 of those list the items."),
     "quotecheck": (
         "the chore is 'did this subagent's quote really come from the text it cites?', which "
         "arises when a probe's result comes back - an Agent result, not a command - so nothing on "
@@ -637,7 +698,7 @@ NO_COMMAND_SHAPE = {
 # because order is behaviour: listed there, after every rule of the first list, fleet_ssh lost 139
 # real ssh commands of the transcript corpus to claim_check, ci_triage and guestip (replayed
 # 2026-10-29). Filtering it out of authored text keeps its place for commands.
-_SHELL_SCOPED_IN_RULES = frozenset({"fleet_ssh"})
+_SHELL_SCOPED_IN_RULES = frozenset({"fleet_ssh", "remote_wait"})
 
 
 def ruled_tools():
