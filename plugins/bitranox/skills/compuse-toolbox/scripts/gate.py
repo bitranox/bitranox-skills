@@ -92,6 +92,13 @@ every path dirty after the run and not in that same state before it is named on 
 `[CHANGED BY GATE]` line above the verdict (the log file itself excluded). A path the run made
 clean (a gate that commits) is not named.
 
+Each gate gets `--timeout MINUTES` (default 60, 0 for no limit). At the limit the gate and the
+processes below it are killed and it is a FAIL whose line says `timed out after N min` (rc=124, the
+code `timeout(1)` uses); the gates after it still run, `--then` does not. It covers the time its
+OUTPUT stays open too: a process the gate left behind can hold that pipe after the gate exited. A
+process whose own parent has already ended is not found by the kill and may live on; the run ends
+without it. `--then` has no limit.
+
 Exit codes: 0 every gate passed (or, with --then, the follow-up's own code); a red run exits the
 single failing gate's OWN code where that is unambiguous (a taxonomy code such as 2 survives),
 else 1; 2 when the runner itself could not do its job - a gate that could not be STARTED (not
@@ -108,6 +115,16 @@ out to `python3 -m pytest` then died with `No module named pytest` and reported 
       --gate "ruff check src" \\
       --then "git push origin HEAD"
   python3 scripts/gate.py --cwd sub/project --env PYTHONUTF8=1 --gate "python3 -m pytest -q"
+
+Decisions:
+    A gate has a time limit BY DEFAULT, 60 minutes (user decision 2026-12-23). Why: a gate that
+    hung on its first read of stdin ran for ten hours, because a background job that never ends
+    sends no completion notice, and the written rule to arm a deadline beside each gate had been
+    skipped before. Reopen if healthy gates are ended by it. Pinned by
+    test_the_option_is_minutes_with_an_hour_as_the_default.
+    - Rejected: a process group of its own for each gate, killed as a group. The hook server ends
+      a gate by killing the group the gate runs in, and Ctrl-C reaches only the foreground group;
+      hooks/process_tree.py finds the descendants without one.
 """
 
 # Run with plain python3, never `uv run`: the command this jig runs inherits the launcher's
@@ -124,11 +141,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from _cli_envelope import run_guarded
+
+sys.path.append(str(Path(__file__).resolve().parents[3] / "hooks"))
+
+from process_tree import end_tree  # noqa: E402 - the hooks dir must be on sys.path first
 
 
 _NAME_WIDTH = 56                                                # keeps one report line readable
@@ -424,8 +447,9 @@ def gate_spec(spec: str):
             f"gate {spec!r} holds the shell operator {operator!r}, but a gate runs without a "
             "shell, so the operator and everything after it would reach the first program as "
             "ARGUMENTS (`--gate \"true && false\"` passed; a chained cargo gate failed on its "
-            "own option parsing). Give one command per --gate, repeated in the order to run; "
-            "for a real pipeline name the shell: --gate \"bash -c '...'\"")
+            "own option parsing; a script given `< /dev/null` waited on the real stdin for "
+            "ever). Give one command per --gate, repeated in the order to run; for a real "
+            "pipeline or redirection name the shell: --gate \"bash -c '...'\"")
     return (name[:_NAME_WIDTH] if name else derived_name(argv)), argv
 
 
@@ -433,8 +457,41 @@ _SHELL_SUBSTITUTIONS = ("$(", "`")
 """What a shell would have EXPANDED in a quoted gate string. A bare `$VAR` is left alone: it is
 far commoner as literal text (a regex, a make variable) than as a forgotten expansion."""
 
-_SHELLS = frozenset({"sh", "bash", "dash", "zsh", "ksh", "mksh", "fish", "busybox",
-                     "pwsh", "powershell", "cmd"})
+_POSIX_SHELLS = frozenset({"sh", "bash", "dash", "zsh", "ksh", "mksh", "fish"})
+_WINDOWS_SHELLS = frozenset({"pwsh", "powershell", "cmd"})
+_SHELL_OPTIONS_WITH_A_VALUE = frozenset({"--rcfile", "--init-file"})
+
+
+def _reads_command_text(options: list[str]) -> bool:
+    """True when the words after a POSIX shell's name hold `-c` before any script file."""
+    words = iter(options)
+    for word in words:
+        if word in ("--", "-") or word[:1] not in ("-", "+"):
+            return False
+        if word in _SHELL_OPTIONS_WITH_A_VALUE:
+            next(words, None)
+        elif not word.startswith("--"):
+            if word[0] == "-" and "c" in word:
+                return True
+            if word[-1] in "oO":  # `-o pipefail`, `-euo pipefail`: the next word is its value
+                next(words, None)
+    return False
+
+
+def _outside_a_shell(argv: list[str]) -> list[str]:
+    """The words of ``argv`` that no shell reads: all of them, or those before a shell given text.
+
+    `bash -c '...'` hands the shell text, so everything from the shell's name on is its own.
+    `bash run.sh ...` runs a script FILE: the words after it are plain arguments, and a `<` among
+    them redirects nothing. Windows shells take text without an option, so they own what follows.
+    """
+    for index, token in enumerate(argv):
+        word = os.path.basename(token).lower().removesuffix(".exe")
+        if word in _WINDOWS_SHELLS:
+            return argv[:index]
+        if word in _POSIX_SHELLS and _reads_command_text(argv[index + 1:]):
+            return argv[:index]
+    return argv
 
 
 def shell_syntax_token(argv: list[str]) -> str | None:
@@ -445,9 +502,9 @@ def shell_syntax_token(argv: list[str]) -> str | None:
     which is exactly the dangerous case: measured, `make push MSG="$(cat msgfile)"` given as a
     --gate went green and pushed a public commit whose subject was the literal `$(cat ...)`.
 
-    Tokens after a word naming a shell (`bash -c '...'`, `env -u X sh -c '...'`) are that
+    Tokens after a shell given text (`bash -c '...'`, `env -u X sh -c '...'`) are that
     shell's own script and ARE expanded - by it - so they are not reported: that form is the
-    documented way to ask for shell syntax in a gate.
+    documented way to ask for shell syntax in a gate. See :func:`_outside_a_shell`.
 
     Examples:
         >>> shell_syntax_token(["make", "push", "MSG=$(cat f)"])
@@ -455,20 +512,19 @@ def shell_syntax_token(argv: list[str]) -> str | None:
         >>> shell_syntax_token(["bash", "-c", "echo $(date)"]) is None
         True
     """
-    for token in argv:
-        word = os.path.basename(token).lower()
-        if word.endswith(".exe"):
-            word = word[:-4]
-        if word in _SHELLS:
-            return None
+    for token in _outside_a_shell(argv):
         if any(marker in token for marker in _SHELL_SUBSTITUTIONS):
             return token
     return None
 
 
-_SHELL_OPERATORS = frozenset({"&&", "||", "|", ";"})
+_SHELL_OPERATORS = frozenset({"&&", "||", "|", ";", "&"})
 """Whole argv tokens that only a shell gives meaning to. Only WHOLE tokens: `a|b` inside a regex
 argument and `x;y` inside a value are ordinary text."""
+
+_REDIRECTION = re.compile(r"[0-9]*[<>]|&>")
+"""How a word that redirects BEGINS (`<`, `>out`, `2>&1`, `&>log`). `pytest>=8` and `a->b` begin
+with text, so they are arguments here."""
 
 
 def written_words(spec: str) -> frozenset[str] | None:
@@ -505,7 +561,8 @@ def written_words(spec: str) -> frozenset[str] | None:
 def shell_operator_token(argv: list[str], *, written: frozenset[str] | None = None) -> str | None:
     r"""The first argv token that is a bare shell operator no shell will act on, else None.
 
-    Tokens after a word naming a shell are that shell's script, as in :func:`shell_syntax_token`.
+    A redirection counts too. Tokens after a shell given text are that shell's script, as in
+    :func:`shell_syntax_token`.
     ``written`` is :func:`written_words` of the string ``argv`` was split from: an operator token
     that is not among them was quoted or escaped there, so it is an argument, not a chain. None
     (argv given verbatim, or not re-readable) counts every operator token.
@@ -518,13 +575,9 @@ def shell_operator_token(argv: list[str], *, written: frozenset[str] | None = No
         >>> shell_operator_token(["rm", "{}", ";"], written=frozenset({"\\;"})) is None
         True
     """
-    for token in argv:
-        word = os.path.basename(token).lower()
-        if word.endswith(".exe"):
-            word = word[:-4]
-        if word in _SHELLS:
-            return None
-        if token in _SHELL_OPERATORS and (written is None or token in written):
+    for token in _outside_a_shell(argv):
+        operator = token in _SHELL_OPERATORS or _REDIRECTION.match(token)
+        if operator and (written is None or token in written):
             return token
     return None
 
@@ -599,6 +652,8 @@ class GateResult:
     test_count: int | None = None
     started: bool = True
     """False when the gate could not be spawned at all: the RUNNER failed, not the gate."""
+    timed_out_after: float | None = None
+    """The limit in seconds that ended the gate, None when it ended by itself."""
 
     @property
     def ok(self) -> bool:
@@ -677,22 +732,68 @@ def _start(argv: list[str], settings: GateSettings) -> subprocess.Popen[str]:
         return _spawn(resolved, settings)
 
 
-def _stream(proc: subprocess.Popen[str], log, scan: _OutputScan) -> int:
-    """Copy a started gate's output into `log` and `scan` as it arrives; return its exit status.
+DEFAULT_LIMIT_S = 60 * 60
+"""Seconds one gate may take unless --timeout says otherwise."""
+_MAX_LIMIT_MINUTES = 7 * 24 * 60
+"""A week: past it Windows cannot hold the wait, and 0 says "no limit" anyway."""
+TIMED_OUT_RC = 124
+"""The status `timeout(1)` reports for a command it ended."""
+_DRAIN_S = 10
+"""Seconds to collect a killed gate's last output before a process still holding it is left."""
+
+
+def _stream(proc: subprocess.Popen[str], log, scan: _OutputScan, limit_s: float | None) -> int | None:
+    """Copy a started gate's output into `log` and `scan` as it arrives; return its exit status,
+    or None when `limit_s` ended it.
 
     Each piece is written and flushed the moment it arrives, so a running gate shows in the log;
     holding the output until the gate ended left the log at its header for the whole run, which
     reads as a hang, and cost about three times the output. An OSError raised here is the LOG
     failing, never the gate: it is kept apart from `_start` so the caller cannot report it as a
     gate that could not start.
+
+    A thread does the reading, because a read of a pipe has no timeout of its own: a process the
+    gate left behind can hold the pipe open after the gate itself is gone.
     """
-    with proc:
-        for piece in iter(lambda: proc.stdout.readline(_READ_PIECE), ""):
-            log.write(piece)
-            log.flush()
-            scan.feed(piece)
+    failed: list[BaseException] = []
+    abandoned = threading.Event()
+
+    def copy() -> None:
+        try:
+            for piece in iter(lambda: proc.stdout.readline(_READ_PIECE), ""):
+                if abandoned.is_set():
+                    return
+                log.write(piece)
+                log.flush()
+                scan.feed(piece)
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller's thread below
+            failed.append(exc)
+
+    deadline = None if limit_s is None else time.monotonic() + limit_s
+    reader = threading.Thread(target=copy, name="gate-output", daemon=True)
+    reader.start()
+    reader.join(limit_s)
+    ended = not reader.is_alive()
+    if ended:
+        proc.stdout.close()  # after a failed copy the gate must not block on a full pipe
+        try:
+            proc.wait(None if deadline is None else max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            ended = False
+    if not ended:
+        end_tree(proc.pid)
+        proc.kill()  # end_tree never reports a failure, and the wait below has no limit
+        proc.wait()
+        reader.join(_DRAIN_S)
+        if reader.is_alive():
+            abandoned.set()  # its stdout stays open: closing it would wait for this very read
+        else:
+            proc.stdout.close()
+    if failed:
+        raise failed[0]
+    if not abandoned.is_set():
         scan.finish()
-        return proc.wait()
+    return proc.returncode if ended else None
 
 
 def _spawn(argv: list[str], settings: GateSettings) -> subprocess.Popen[str]:
@@ -824,7 +925,8 @@ def changed_by_gates(before: dict[str, dict[str, str]], after: dict[str, dict[st
     return sorted(changed)
 
 
-def run_gates(gates, log_path, summary: str = "", run_cwd: str | None = None) -> GateReport:
+def run_gates(gates, log_path, summary: str = "", run_cwd: str | None = None,
+              limit_s: float | None = DEFAULT_LIMIT_S) -> GateReport:
     """Run `gates` in order, appending all output to `log_path`; return the real statuses.
 
     `gates` is [(name, argv_list)] or [(name, argv_list, GateSettings)]. argv is a LIST, never a
@@ -832,6 +934,7 @@ def run_gates(gates, log_path, summary: str = "", run_cwd: str | None = None) ->
     `summary` is an optional regex; matching lines from that gate's own output are kept for a
     compact report. `run_cwd` is the directory the run header names (`--cwd`, else the process
     cwd): several sessions gating the same command at once leave logs that differ only there.
+    Each gate may take `limit_s` seconds (None: no limit), then it is ended and red.
     """
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -853,7 +956,7 @@ def run_gates(gates, log_path, summary: str = "", run_cwd: str | None = None) ->
             if settings.cwd is not None:
                 log.write(f"cwd: {Path(settings.cwd).resolve()}\n")
             log.flush()
-            started = True
+            started, timed_out_after = True, None
             # Counted from the gate's OWN output as it streams, not from the log file: the log is
             # opened in append mode and may already hold earlier gates, so reading it back
             # would attribute a previous gate's tests to this one. Lines split on "\n" only:
@@ -870,13 +973,21 @@ def run_gates(gates, log_path, summary: str = "", run_cwd: str | None = None) ->
                 log.write(message)
                 scan.feed(message)
             else:
-                rc = _stream(proc, log, scan)
+                rc = _stream(proc, log, scan, limit_s)
+                if rc is None:
+                    rc, timed_out_after = TIMED_OUT_RC, limit_s
+                    log.write(f"\ngate: {_timed_out(limit_s)}\n")
             log.flush()
             results.append(GateResult(name=name, argv=list(argv), returncode=rc,
                                       summary_lines=scan.summary_lines,
-                                      test_count=scan.counter.count(), started=started))
+                                      test_count=scan.counter.count(), started=started,
+                                      timed_out_after=timed_out_after))
 
     return GateReport(results=results, appended_to_earlier_run=appended, start_line=start_line)
+
+
+def _timed_out(limit_s: float) -> str:
+    return f"timed out after {limit_s / 60:g} min"
 
 
 def format_report(report: GateReport, log_path) -> str:
@@ -887,7 +998,12 @@ def format_report(report: GateReport, log_path) -> str:
         # who never sees the number cannot notice it halving between two runs either.
         counted = "" if r.test_count is None else f" [{r.test_count} tests]"
         unstarted = "" if r.started else ", could not start"
-        out.append(f"  [{mark}] {r.name} (rc={r.returncode}{unstarted}){counted}")
+        late = "" if r.timed_out_after is None else f", {_timed_out(r.timed_out_after)}"
+        out.append(f"  [{mark}] {r.name} (rc={r.returncode}{unstarted}{late}){counted}")
+        if late:
+            out.append("         ENDED: it was still running, or a process it left behind still held "
+                       "its output. Read the log for where it stopped (a gate waiting on stdin "
+                       "prints nothing); a gate that needs longer takes --timeout MINUTES.")
         if r.test_count == 0:
             out.append("         REFUSED: ran 0 tests. A filter matching nothing exits 0, so "
                        "this gate's status is not evidence that anything was checked.")
@@ -973,7 +1089,7 @@ def _usage_checked(parser: argparse.ArgumentParser, parse, value):
 
 
 _VALUED_OPTIONS = ("--gate", "--name", "--log", "--summary", "--then", "--cwd", "--env",
-                   "--gate-cwd", "--gate-env")
+                   "--gate-cwd", "--gate-env", "--timeout")
 """Every option main() declares that takes a value - _name_follows_positional must skip it."""
 
 
@@ -1022,6 +1138,14 @@ def _tolerate_unencodable_stdout() -> None:
         reconfigure(errors="replace")
     except (ValueError, OSError):
         pass
+
+
+def _limit_seconds(parser: argparse.ArgumentParser, minutes: float) -> float | None:
+    """--timeout as seconds, None for 0; a usage error for a number that is no usable limit."""
+    if not 0 <= minutes <= _MAX_LIMIT_MINUTES:  # also false for nan
+        parser.error(f"--timeout is a number of minutes from 0 (no limit) to {_MAX_LIMIT_MINUTES}, "
+                     f"got {minutes:g}")
+    return minutes * 60 or None
 
 
 def _env_pair(parser: argparse.ArgumentParser, option: str, text: str) -> tuple[str, str]:
@@ -1142,6 +1266,10 @@ def _main(argv=None) -> int:
                         "could not tell whose output was whose]")
     p.add_argument("--summary", default="", help="regex; matching output lines are shown per gate")
     p.add_argument("--then", default="", help="run ONLY if every gate passed")
+    p.add_argument("--timeout", type=float, default=DEFAULT_LIMIT_S / 60, metavar="MINUTES",
+                   help="end a gate still running after this many minutes and report it as timed "
+                        "out, rc=124 [default: %(default)g; 0: no limit]; for each gate, not for "
+                        "--then")
     p.add_argument("--cwd", default=None,
                    help="run every gate (and --then) in this directory; gates have no shell, so "
                         "this is how to say `cd DIR && ...`")
@@ -1207,6 +1335,7 @@ def _main(argv=None) -> int:
         # `--gate A <B> --name x` means B. Neither reading is safe to guess.
         p.error("a --name written after the positional gate is ambiguous beside --gate: write "
                 "that gate as --gate too, or put its --name before the positional")
+    limit_s = _limit_seconds(p, args.timeout)
     if args.cwd is not None:
         _directory(p, "--cwd", args.cwd)
     shared = GateSettings(args.cwd, tuple(_env_pair(p, "--env", e) for e in args.env))
@@ -1237,7 +1366,7 @@ def _main(argv=None) -> int:
         dirs = [args.cwd or os.getcwd(),
                 *(settings.cwd for _, _, settings in gates if settings.cwd)]
         before = snapshot_worktrees(dirs)
-        report = run_gates(gates, log_path, args.summary, run_cwd=args.cwd)
+        report = run_gates(gates, log_path, args.summary, run_cwd=args.cwd, limit_s=limit_s)
         report.changed_by_gate = changed_by_gates(before, snapshot_worktrees(dirs),
                                                   ignore=[log_path])
     except OSError as exc:

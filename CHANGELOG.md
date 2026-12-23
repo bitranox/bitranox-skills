@@ -29,6 +29,25 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.8.2]
+
+### Added
+
+- **compuse-toolbox `gate.py`**: `--timeout MINUTES`, default 60, 0 for no limit. A gate still
+  running at the limit is killed with the processes below it and reported as
+  `[FAIL] <gate> (rc=124, timed out after 60 min)`, so a hung gate ends by itself. A gate that needs
+  longer than an hour now needs `--timeout`.
+
+### Fixed
+
+- **compuse-toolbox `gate.py`**: a `--gate` string with a redirection (`< /dev/null`, `>out.log`,
+  `2>&1`) or a lone `&` is refused with a usage error. A gate runs without a shell, so
+  `--gate "bash githooks/pre-push < /dev/null"` passed `<` and `/dev/null` to the script as
+  arguments, and the script waited on the real stdin without running a test. A shell that runs a
+  script file (`bash run.sh ...`) no longer exempts the words after it from this check or from the
+  `&&`, `|`, `;` and `$(...)` ones; only a shell given command text (`bash -c '...'`) does. For a
+  redirection use `--gate "bash -c 'bash githooks/pre-push < /dev/null'"`.
+
 ## [13.8.1]
 
 ### Changed

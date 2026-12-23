@@ -1,5 +1,6 @@
 """A gate runner must report the REAL exit status, never the status of a pipe element."""
 
+import contextlib
 import os
 import re
 import shlex
@@ -1185,6 +1186,48 @@ class TestAShellOperatorInAGateIsRefused:
         rc = gate.main(["--log", str(tmp_path / "g.log"), "--", *OK_ARGV, "&&"])
         assert rc == 0
 
+    @pytest.mark.parametrize("spec,token", [
+        ("bash githooks/pre-push < /dev/null", "<"),
+        ("make test </dev/null", "</dev/null"),
+        ("make test > out.log", ">"),
+        ("make test >>out.log", ">>out.log"),
+        ("make test 2>&1", "2>&1"),
+        ("make test &>out.log", "&>out.log"),
+        ("make test &", "&"),
+    ])
+    def test_a_redirection_or_background_mark_is_refused(self, spec, token):
+        """`bash githooks/pre-push < /dev/null` handed `<` and `/dev/null` to the hook as arguments;
+        the hook then read the inherited stdin and hung ten hours without running a test."""
+        with pytest.raises(ValueError, match="without a shell") as exc:
+            gate.gate_spec(spec)
+        assert repr(token) in str(exc.value)
+
+    @pytest.mark.parametrize("spec", [
+        'uv run --with "pytest>=8" pytest', "uv run --with pytest>=8 pytest", 'grep "<" page.html',
+        'grep ">=3" x', "git log a->b",
+    ])
+    def test_an_angle_bracket_that_is_no_redirection_is_left_alone(self, spec):
+        gate.gate_spec(spec)
+
+    @pytest.mark.parametrize("argv", [
+        ["bash", "run.sh"], ["bash", "-x", "run.sh"], ["bash", "-o", "pipefail", "run.sh"],
+        ["bash", "--rcfile", "rc", "run.sh"], ["bash", "--", "run.sh"], ["busybox", "sh", "run.sh"],
+        ["env", "-u", "V", "/bin/sh", "run.sh", "-c"], ["bash", "-s"], ["grep", "bash"],
+    ])
+    def test_a_shell_running_a_script_file_does_not_own_the_operators_after_it(self, argv):
+        """Only `-c` hands the shell text to read; words after a script FILE are its arguments."""
+        assert gate.shell_operator_token([*argv, "&&", "x"]) == "&&"
+        assert gate.shell_syntax_token([*argv, "$(x)"]) == "$(x)"
+
+    @pytest.mark.parametrize("argv", [
+        ["bash", "-c"], ["bash", "-lc"], ["bash", "-euo", "pipefail", "-c"], ["bash", "-x", "-c"],
+        ["bash", "--norc", "-c"], ["busybox", "sh", "-c"], ["env", "-u", "V", "sh", "-ec"],
+        ["cmd.exe", "/c"], ["pwsh", "-Command"], ["powershell.exe"],
+    ])
+    def test_a_shell_given_command_text_owns_what_follows(self, argv):
+        assert gate.shell_operator_token([*argv, "a", "&&", "b"]) is None
+        assert gate.shell_syntax_token([*argv, "echo $(x)"]) is None
+
 
 def test_the_help_says_the_verdict_lines_are_indented(capsys):
     """A caller grepping `^\\[(PASS|FAIL)\\]` matched nothing and read a pass as missing."""
@@ -1462,3 +1505,114 @@ def test_name_help_says_to_write_it_after_the_gate():
                           capture_output=True, text=True, encoding="utf-8", check=False)
     flat = " ".join(proc.stdout.split())
     assert "write --name AFTER the --gate it labels" in flat
+
+
+# --- a gate that never ends is ended, and reported as timed out ---------------------------------
+
+_SLEEPS = "import time\nprint('gate ' + 'is up', flush=True)\ntime.sleep(60)\n"
+_LEAVES_A_CHILD_ON_THE_PIPE = (
+    "import subprocess, sys\n"
+    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],"
+    " start_new_session=True)\n"
+    "open(sys.argv[1], 'w').write(str(child.pid))\n"
+)
+
+
+class TestAGateThatNeverEndsIsEnded:
+    """A gate waiting on a stdin nobody writes to ran for ten hours, and a background job that
+    never ends sends no completion notice. Each test bounds the elapsed time: a mutant that waits
+    for the 60-second sleeper still returns the same report."""
+
+    def test_it_is_reported_as_timed_out_and_red_within_the_limit(self, tmp_path):
+        began = time.monotonic()
+        report = gate.run_gates([("hangs", [sys.executable, "-c", _SLEEPS])], tmp_path / "g.log",
+                                limit_s=6)
+        assert time.monotonic() - began < 30
+        assert not report.ok
+        assert report.results[0].timed_out_after == 6
+        text = gate.format_report(report, "g.log")
+        assert "  [FAIL] hangs (rc=124, timed out after 0.1 min" in text
+        assert "--timeout" in text
+
+    def test_the_log_keeps_the_output_and_says_why_it_ends(self, tmp_path):
+        log = tmp_path / "g.log"
+        gate.run_gates([("hangs", [sys.executable, "-c", _SLEEPS])], log, limit_s=6)
+        written = log.read_text(encoding="utf-8")
+        assert written.index("gate is up") < written.index("timed out after 0.1 min")
+
+    def test_a_process_the_gate_started_is_ended_too(self, tmp_path):
+        pid_file = tmp_path / "beat"
+        beats = ("import pathlib, sys, time\n"
+                 "while True:\n"
+                 "    pathlib.Path(sys.argv[1]).write_text(str(time.time()))\n"
+                 "    time.sleep(0.1)\n")
+        starts_it = ("import subprocess, sys\n"
+                     "subprocess.run([sys.executable, '-c', sys.argv[1], sys.argv[2]])\n")
+        gate.run_gates([("tree", [sys.executable, "-c", starts_it, beats, str(pid_file)])],
+                       tmp_path / "g.log", limit_s=8)
+        last = pid_file.read_text(encoding="utf-8")         # it did run
+        time.sleep(1)
+        assert pid_file.read_text(encoding="utf-8") == last
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="an orphan in its own session is POSIX")
+    def test_an_orphan_holding_the_output_open_does_not_hold_the_runner(self, tmp_path, monkeypatch):
+        """The gate itself exits 0 at once; its orphan is out of reach and keeps the pipe."""
+        import signal  # noqa: PLC0415 - SIGKILL is POSIX only
+
+        monkeypatch.setattr(gate, "_DRAIN_S", 1)
+        pid_file = tmp_path / "pid"
+        began = time.monotonic()
+        try:
+            report = gate.run_gates(
+                [("orphan", [sys.executable, "-c", _LEAVES_A_CHILD_ON_THE_PIPE, str(pid_file)])],
+                tmp_path / "g.log", limit_s=3)
+            assert time.monotonic() - began < 25
+            assert report.results[0].timed_out_after == 3
+        finally:
+            with contextlib.suppress(ProcessLookupError):  # gone: the runner waited for it
+                os.kill(int(pid_file.read_text(encoding="utf-8")), signal.SIGKILL)
+
+    def test_later_gates_still_run_and_the_follow_up_does_not(self, tmp_path, capsys):
+        mark = tmp_path / "followed"
+        code = gate.main(["--log", str(tmp_path / "g.log"), "--timeout", "0.05",
+                          "--gate", quoted(sys.executable, "-c", "import time; time.sleep(60)"),
+                          "--gate", OK, "--name", "after",
+                          "--then", quoted(sys.executable, "-c", f"open({str(mark)!r}, 'w')")])
+        assert code == 124
+        assert "  [PASS] after (rc=0)" in capsys.readouterr().out
+        assert not mark.exists()
+
+    def test_a_gate_that_exits_124_itself_is_not_called_timed_out(self, tmp_path):
+        report = gate.run_gates([("own", [sys.executable, "-c", "raise SystemExit(124)"])],
+                                tmp_path / "g.log")
+        assert report.results[0].timed_out_after is None
+        assert "timed out" not in gate.format_report(report, "g.log")
+
+    @pytest.mark.parametrize(("argv", "seconds"), [
+        ([], 3600), (["--timeout", "90"], 5400), (["--timeout", "0.5"], 30), (["--timeout", "0"], None),
+    ])
+    def test_the_option_is_minutes_with_an_hour_as_the_default(self, tmp_path, monkeypatch, argv,
+                                                               seconds):
+        seen = []
+        real = gate.run_gates
+
+        def spy(*args, **kwargs):
+            seen.append(kwargs["limit_s"])
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(gate, "run_gates", spy)
+        assert gate.main(["--log", str(tmp_path / "g.log"), *argv, "--gate", OK]) == 0
+        assert seen == [seconds]
+
+    def test_no_limit_really_waits_for_the_gate(self, tmp_path):
+        report = gate.run_gates([("ok", [sys.executable, "-c", "import time; time.sleep(1)"])],
+                                tmp_path / "g.log", limit_s=None)
+        assert report.ok
+
+    @pytest.mark.parametrize("value", ["-1", "nan", "inf", "soon", "10081"])
+    def test_a_limit_that_is_no_usable_number_is_a_usage_error(self, tmp_path, capsys, value):
+        with pytest.raises(SystemExit) as stop:
+            gate.main(["--log", str(tmp_path / "g.log"), f"--timeout={value}", "--gate", OK])
+        assert stop.value.code == 2
+        err = capsys.readouterr().err
+        assert "--timeout" in err and "unrecognized" not in err
