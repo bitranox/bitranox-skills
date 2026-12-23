@@ -29,6 +29,27 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.10.0]
+
+### Added
+
+- `meta-skill-ab-test` ships `scripts/abjudge.py`, which builds the directory a blind quality judge
+  reads: neutral solution names, one diff per arm without decision ledgers and lock files, the
+  committed tree, and each arm's own statements without the lines that name the arm, the skill, the
+  variant or a finding id. The key that says which solution is which arm is written outside that
+  directory. It lists names it finds in added code for you to read, exits 1 while there is
+  something to read, and exits 2 when it cannot build the directory.
+
+### Fixed
+
+- The table formatter hook (`reformat-md-tables`) leaves a Markdown file alone after a shell command
+  when its content equals the last commit. Before, the first command in a new `git worktree` (or a
+  tree changed by `git -C`) re-aligned the tables of committed docs nobody had edited, because git
+  gives every file it checks out a fresh time. Files you edited, staged or newly created are still
+  aligned. A doc that a single command both writes and commits is not aligned until its next edit.
+- `process-agents-dispatching-parallel` says when a Markdown file is reflowed during a fan-out: once
+  an agent edits any line of it, never because it was checked out.
+
 ## [13.9.0]
 
 ### Added

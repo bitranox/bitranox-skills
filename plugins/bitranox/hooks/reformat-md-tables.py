@@ -30,7 +30,34 @@ Silent by design: it just fixes the file. `reformat_tables` is safe-by-design (i
 with inconsistent column counts and skips non-markdown fenced code blocks), so a normal edit is left
 alone. Pure standard library plus the shipped reformat script. Every failure path exits 0, so a
 broken hook never wedges a turn.
+
+Decisions:
+
+- After a command inside a checkout, only a doc that differs from the last commit, or is untracked,
+  is a candidate.
+  Why: git stamps every doc it checks out with the current time, so a fresh mtime does not mean
+  somebody wrote the doc. The record of git writes is kept per working directory and cannot see
+  `git worktree add` or `git -C` run from another one, so the first command in a new worktree
+  re-padded the tables of its committed docs.
+  Evidence: measured 2026-12-23, reproduced with `git worktree add` run from another repo and from
+  the main checkout; the project's own `make test` changed no doc's bytes or mtime.
+  Reopen if: docs committed unaligned by the command that wrote them become a nuisance.
+  Test: test_a_doc_git_checked_out_into_a_new_worktree_is_left_alone
+  - Rejected: record the git write against the target directory too. It needs every way of naming a
+    target parsed, and misses git run by a script or by the harness.
+- Whether a doc differs is decided here, from its bytes and the blob ids `git ls-tree` prints.
+  Why: this runs after every command in whatever checkout the session sits in, and a git command
+  that compares content (`status`, `diff`) runs the clean filter that checkout's own config names;
+  `diff` also rewrites the index.
+  Test: test_a_checkout_s_clean_filter_is_never_run_by_the_scan
+  - Rejected: `git status` with GIT_OPTIONAL_LOCKS=0 and core.fsmonitor=false. It still runs the
+    filter.
+- The scan never fetches. Why: in a partial clone `ls-tree` asks the remote for a tree it lacks, so
+  every command would wait on the network, and a checkout's own config names the program that
+  serves the fetch. A last commit git cannot list restyles nothing.
+  Test: test_a_partial_clone_is_never_fetched_into_by_the_scan
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -39,6 +66,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 from hook_event import PostToolUseEvent, parse_post_tool_use
 import self_improve_signals as sig
@@ -85,6 +113,7 @@ _GIT_EXCLUDES = (
     *(f"--exclude=*{suffix}/" for suffix in _SKIP_SUFFIXES),
 )
 _GIT_MD_PATHSPECS = tuple(f":(icase)*{suffix}" for suffix in _MD_SUFFIXES)
+_GIT_SYMLINK_MODE = "120000"
 
 
 def _skipped_name(name: str) -> bool:
@@ -229,7 +258,8 @@ def _markdown_paths_from_a_command(event: PostToolUseEvent) -> list[str]:
 
     Which files are candidates: inside a git checkout, the ones git lists (tracked,
     plus untracked that no .gitignore, info/exclude or global excludes file
-    ignores), read from the index in milliseconds instead of a directory walk.
+    ignores), read from the index in milliseconds instead of a directory walk, minus
+    those that equal the last commit: a doc git itself checked out is nobody's edit.
     Outside a checkout, a walk bounded by `_BASH_SCAN_BUDGET_SECONDS`. Both skip
     the cache, dependency and temp trees in `_SKIP_DIRS` even where nothing ignores
     them, and the walk also skips a directory holding a CACHEDIR.TAG.
@@ -259,11 +289,18 @@ def _markdown_paths_from_a_command(event: PostToolUseEvent) -> list[str]:
     git_rewrite = _last_git_rewrite(raw_cwd)
     listed = _git_listed_markdown(cwd)
     candidates = listed if listed is not None else _walked_markdown(cwd)
+    committed: dict[Path, _Committed] | None = None if listed is not None else {}
     found: list[str] = []
     for path in candidates:
         if len(found) >= _BASH_FILE_CAP:
             break
-        if _just_written(path, cutoff=cutoff, git_rewrite=git_rewrite):
+        if not _just_written(path, cutoff=cutoff, git_rewrite=git_rewrite):
+            continue
+        if committed is None:  # asked once, and only when some file is fresh
+            committed = _committed_markdown(cwd)
+            if committed is None:
+                return []
+        if path not in committed or not _equals_commit(path, committed[path]):
             found.append(str(path))
     return found
 
@@ -290,14 +327,9 @@ def _git_listed_markdown(cwd: Path) -> list[Path] | None:
     longer lists. A tracked file inside a skipped directory is dropped here, because `--exclude`
     only shapes the untracked listing.
     """
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
-    # core.fsmonitor may name a program in the checkout's own config, and listing untracked files
-    # would run it after every shell command in whatever checkout the session sits in.
-    command = ["git", "-c", "core.fsmonitor=false", "-C", str(cwd), "ls-files", "-z", "--cached",
-               "--others", "--exclude-standard", *_GIT_EXCLUDES, "--", *_GIT_MD_PATHSPECS]
     try:
-        done = subprocess.run(command, capture_output=True, timeout=_GIT_LIST_TIMEOUT_SECONDS,
-                              env=env, check=False)
+        done = _run_git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                        *_GIT_EXCLUDES, "--", *_GIT_MD_PATHSPECS)
     except FileNotFoundError:
         return None
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -315,6 +347,69 @@ def _git_listed_markdown(cwd: Path) -> list[Path] | None:
             continue
         listed.append(cwd / relative)
     return listed
+
+
+def _run_git(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[bytes]:
+    """Run a git command that lists, and only lists: see the module's Decisions on content."""
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
+    env["GIT_NO_LAZY_FETCH"] = "1"
+    env["GIT_ALLOW_PROTOCOL"] = ""  # a git too old for the line above may still use no transport
+    # core.fsmonitor may name a program in the checkout's own config, and listing untracked files
+    # would run it after every shell command in whatever checkout the session sits in.
+    return subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(cwd), *arguments],
+                          capture_output=True, timeout=_GIT_LIST_TIMEOUT_SECONDS, env=env, check=False)
+
+
+class _Committed(NamedTuple):
+    """One entry of the last commit."""
+
+    mode: str
+    blob: str
+
+
+def _committed_markdown(cwd: Path) -> dict[Path, _Committed] | None:
+    """What the last commit holds for each markdown file under `cwd`; None when git cannot say.
+
+    Empty before the first commit. git exits 128 there and for a commit whose trees are missing
+    alike, so whether HEAD names a commit decides which of the two it is.
+    """
+    try:
+        done = _run_git(cwd, "ls-tree", "-r", "-z", "HEAD")
+        if done.returncode == 128 and _run_git(cwd, "rev-parse", "--verify", "-q", "HEAD").returncode == 0:
+            return None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if done.returncode not in (0, 128):
+        return None
+    entries: dict[Path, _Committed] = {}
+    for raw in done.stdout.split(b"\0"):
+        head, _, name = raw.partition(b"\t")
+        if name.lower().endswith(tuple(s.encode() for s in _MD_SUFFIXES)):
+            mode, _, blob = head.decode("ascii").split(" ")
+            entries[cwd / os.fsdecode(name)] = _Committed(mode, blob)
+    return entries
+
+
+def _equals_commit(path: Path, committed: _Committed) -> bool:
+    """True when the file holds what the last commit holds, so no command wrote anything new.
+
+    A checkout with core.autocrlf holds CRLF where the commit holds LF, so that form counts too. A
+    tracked symlink is never a target of its own: the file it names is listed itself.
+    """
+    if committed.mode == _GIT_SYMLINK_MODE:
+        return True
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return False  # the caller's own read reports it
+    return committed.blob in (_blob_id(data, len(committed.blob)),
+                              _blob_id(data.replace(b"\r\n", b"\n"), len(committed.blob)))
+
+
+def _blob_id(data: bytes, digits: int) -> str:
+    """git's id for a file holding `data`; `digits` tells a SHA-1 repository from a SHA-256 one."""
+    algorithm = "sha1" if digits == 40 else "sha256"
+    return hashlib.new(algorithm, b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
 
 
 def _walked_markdown(cwd: Path, *, budget: float = _BASH_SCAN_BUDGET_SECONDS) -> Iterator[Path]:

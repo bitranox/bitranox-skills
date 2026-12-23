@@ -281,9 +281,10 @@ the host has and install it once yourself before dispatching; if an agent has to
 one agent as the writer in every brief.
 
 **Commit the table formatter's output on the base before a fan-out that may touch Markdown.**
-Where the `reformat-md-tables` hook runs, a Markdown file not in its canonical form is reflowed
-after each agent's next tool call, every table of it, and agents handle that inconsistently (one
-restores it, one commits it), so merging N branches conflicts on table lines none of them meant to
+Where the `reformat-md-tables` hook runs, a Markdown file not in its canonical form is reflowed,
+every table of it, once an agent edits any line of it with Edit, Write or a shell command; a
+committed file no agent edits is left alone. Agents handle the reflow inconsistently (one restores
+it, one commits it), so merging N branches conflicts on table lines none of them meant to
 change. Run `reformat_tables.py` (bitranox:docs-md-table-formatting) on the base and commit it
 first, or keep the file out of every brief. When a branch arrives with a reflow anyway, find its
 real content lines with `git diff -w <base>`, take the base's tables and re-apply only those lines.
