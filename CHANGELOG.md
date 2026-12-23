@@ -68,6 +68,8 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 
 ### Fixed
 
+- `coding-python-performance-review`: its own growth-ratio tests no longer fail now and then on a CPU
+  with fast and slow cores: each timing stays on one core and takes the round with the middle ratio.
 - `compuse-toolbox`: `conflict_resolve` warns when `both` or `both-theirs-first` brings back a line
   one side had deleted, and names the rule that keeps the deletion. Before, the line came back with
   exit 0 and no word. It needs a diff3 hunk: without a base section the deletion cannot be seen.

@@ -1,5 +1,6 @@
 """find_uncompiled_regex: which call sites are flagged, source decoding, the quadratic-start
 shapes, and the CLI contract."""
+import contextlib
 import functools
 import mmap
 import os
@@ -228,6 +229,25 @@ _MAX_REPS = 1 << 16
 _ROUNDS = 3
 
 
+@contextlib.contextmanager
+def _one_core():
+    """Keep this process on one core while it is timed, where the OS lets a process choose.
+
+    A CPU with fast and slow cores runs the same scan up to 3x slower on a slow one. With the small
+    arm on a slow core and the large arm on a fast one, a 64x pattern read 22x (measured on such a
+    CPU: 7 of 60 runs at or under the floor of 24)."""
+    if not hasattr(os, "sched_setaffinity"):
+        yield
+        return
+    allowed = os.sched_getaffinity(0)
+    # Chosen by process id: parallel test workers all on the first core would only queue up there.
+    os.sched_setaffinity(0, {sorted(allowed)[os.getpid() % len(allowed)]})
+    try:
+        yield
+    finally:
+        os.sched_setaffinity(0, allowed)
+
+
 def _finditer(pattern):
     compiled = re.compile(pattern)
     return lambda text: list(compiled.finditer(text))
@@ -238,7 +258,9 @@ def _arm_times(pattern, unit, n, tail="", *, scan=None, clock=_user_cpu, min_win
 
     The two arms get EQUAL windows (growth-ratio rule 2): the small arm is timed as 8 scans back
     to back, so a fast moment of the machine cannot fall wholly inside it, and both windows are
-    repeated until they last _min_window(). Each is the best of 3 rounds. *scan* and *clock* are
+    repeated until they last _min_window(). The arms take turns, and the round with the middle ratio
+    is returned: a machine that changes speed once spoils one round of 3, while the best time of
+    each arm on its own would pair a slow small arm with a fast large one. *scan* and *clock* are
     the seams a virtual-clock test drives.
     """
     run_scan = scan if scan is not None else _finditer(pattern)
@@ -255,18 +277,22 @@ def _arm_times(pattern, unit, n, tail="", *, scan=None, clock=_user_cpu, min_win
     while window(small, _GROWTH * reps) < floor and reps < _MAX_REPS:
         reps *= 2
     small_scans = _GROWTH * reps
-    small_time = min(window(small, small_scans) for _ in range(_ROUNDS)) / small_scans
-    big_time = min(window(big, reps) for _ in range(_ROUNDS)) / reps
-    return small_time, big_time
+    rounds = [(window(small, small_scans) / small_scans, window(big, reps) / reps)
+              for _ in range(_ROUNDS)]
+    # A small arm the clock read as 0.0 has no ratio; it sorts last, and the callers guard it.
+    rounds.sort(key=lambda arms: arms[1] / arms[0] if arms[0] > 0 else float("inf"))
+    return rounds[_ROUNDS // 2]
 
 
 def _is_quadratic(pattern, unit, n, tail=""):
-    small, big = _arm_times(pattern, unit, n, tail)
+    with _one_core():
+        small, big = _arm_times(pattern, unit, n, tail)
     return small > 0 and big / small > QUADRATIC_FLOOR
 
 
 def _is_linear(pattern, unit, n, tail=""):
-    small, big = _arm_times(pattern, unit, n, tail)
+    with _one_core():
+        small, big = _arm_times(pattern, unit, n, tail)
     return big < TOO_FAST_TO_BE_QUADRATIC or big < LINEAR_CEILING * small
 
 
@@ -579,6 +605,27 @@ def test_a_fast_moment_does_not_make_a_linear_scan_read_superlinear(offset):
     cpu = _VirtualCPU(fast_from=offset * n, fast_chars=n)
     small, big = _arm_times("", "a", n, scan=cpu.scan, clock=cpu.clock, min_window=0.02)
     assert big < LINEAR_CEILING * small
+
+
+@pytest.mark.parametrize("offset", range(60))
+def test_a_slow_stretch_does_not_make_a_quadratic_scan_read_linear(offset):
+    # The machine turns ten times faster once, at every small-arm window of the whole run. Taking
+    # each arm's best time on its own pairs a slow small arm with a fast large one: a 64x pattern
+    # then reads under the floor.
+    n = 100
+    cost = _VirtualCPU(fast_from=offset * 40000, fast_chars=10**9)
+    small, big = _arm_times("", "a", n, scan=lambda text: cost.scan(range(len(text) ** 2)),
+                            clock=cost.clock, min_window=0.0)
+    assert big > QUADRATIC_FLOOR * small
+
+
+@pytest.mark.skipif(not hasattr(os, "sched_setaffinity"), reason="this OS has no per-process core choice")
+def test_timing_runs_on_one_core_and_gives_the_others_back():
+    before = os.sched_getaffinity(0)
+    with pytest.raises(ValueError, match="scan failed"), _one_core():
+        assert len(os.sched_getaffinity(0)) == 1
+        raise ValueError("scan failed")
+    assert os.sched_getaffinity(0) == before
 
 
 def test_clock_step_reads_a_ticking_clock_as_one_tick():
