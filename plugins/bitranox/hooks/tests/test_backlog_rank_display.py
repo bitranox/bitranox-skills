@@ -199,3 +199,8 @@ def test_the_last_line_of_a_message_removes_the_session_s_state(tree: Path) -> N
 def test_a_session_id_that_is_not_a_plain_name_keeps_no_state() -> None:
     assert D.state_path("../../etc/x") is None
     assert D.state_path("") is None
+
+
+def test_a_due_field_is_not_part_of_the_title(tree: Path) -> None:
+    _repo(tree, "due", "- [ ] (2026-12-14) [77] USER: re-measure | due: 2026-12-24 | size: 1")
+    assert _show(tree / "due", "see [77]") == "see [77: re-measure]"

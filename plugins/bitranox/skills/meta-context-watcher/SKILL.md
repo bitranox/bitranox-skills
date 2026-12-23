@@ -67,11 +67,15 @@ instead of restating it.
 - [ ] (YYYY-MM-DD) [rank] ORIGIN: what it is | size: how much is left | open: why | next: the action
 ```
 
+A check that cannot be done before a known time ends its line with one more field, `| due: <time>`:
+see "Put that instant in `due:` as well" below.
+
 **Read and edit it through the backlog tools when the session has them.** The plugin registers
 `mcp__bitranox__backlog_list` (`state`: `open`, `closed` or `all`, default open),
 `mcp__bitranox__backlog_add` (required `rank`, `origin` = `USER` or `FOUND`, `what`, `size`,
 `open`, `next`; optional `raised`, which you omit unless you know the first-raised date - the tool
-then writes today's with `?`) and `mcp__bitranox__backlog_close` (`rank`, `reason`). They act on
+then writes today's with `?` - and optional `due`, for a time-gated check) and
+`mcp__bitranox__backlog_close` (`rank`, `reason`). They act on
 the `OPEN-WORK.md` at the git top level of the session's cwd and write the line format above; they
 refuse a rank any line already holds or cites as `[N]`, and `backlog_add` refuses a `FOUND:` item
 ranked above an open `USER:` item, but the rank itself is still YOURS to choose by the rules
@@ -271,6 +275,16 @@ goes for `size`: `size: unknown` is a usable line, an invented count is not.
   22:15 UTC (written 2026-08-30 18:00 UTC)` - never `passed by now` or `in two days`: the reader
   cannot tell when your "now" was, and acting on a condition that has not cleared yet can undo the
   very change it gates.
+- **Put that instant in `due:` as well, or nothing brings the item back.** Pass the value as `due`
+  to `backlog_add`, or end a hand-written line with it: `| due: 2026-08-31T22:15Z`, or
+  `| due: 2026-08-31` when only the day is known (due from the start of that day, local time; for
+  "after that day" write the next day). Seconds are optional; the tool refuses any other form, and
+  one written by hand is announced as unreadable. Once the time has passed, session start and
+  `backlog_list` print `[N] check due since <time>` above the ranked items; an instant written only
+  in `open:` or `next:` is never announced. Until then the item counts as blocked; from then on it
+  is workable at its rank. When the check must be repeated later, move `due:` to the new time by
+  hand and rewrite `open:` and `next:`. A wait with no known end (an answer from somebody) gets no
+  `due:`.
 - **Cite a commit by its subject, or by a sha from the PUSHED history.** A local sha goes stale
   when its commit is rebuilt (rebase, amend, reset and recommit) before the push. After the push,
   rewrite any local sha a line cites from `git log origin/<default>`, or cite the subject instead.

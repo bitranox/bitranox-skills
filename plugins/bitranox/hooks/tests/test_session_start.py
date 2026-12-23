@@ -9,6 +9,7 @@ hook file).
 All content is ASCII.
 """
 
+import datetime
 import io
 import json
 import sys
@@ -1451,3 +1452,36 @@ def test_held_retirement_lines_show_three_and_count_the_rest():
     assert all("not archived: slug-%d [why %d]" % (i, i) in lines[i] for i in range(3))
     assert "2 more" in lines[3]
     assert S._held_retirement_lines([]) == []
+
+
+_DUE_NOW = datetime.datetime(2026, 12, 23, 12, 0, tzinfo=datetime.timezone.utc)
+_DUE_LINES = ("- [ ] (2026-12-01) [10] USER: a big piece of work | size: 9 | open: o | next: n\n"
+              "- [ ] (2026-12-01) [90] FOUND: re-measure | size: 1 | open: o | next: n"
+              " | due: 2026-12-23T09:00Z\n")
+
+
+def test_a_check_that_came_due_stands_above_the_ranked_listing(tmp_path):
+    proj = tmp_path / "due1"
+    _write_open_work(proj, _DUE_LINES)
+    block = S.open_work_context(str(proj), now=_DUE_NOW)
+    due = "[90] check due since 2026-12-23T09:00Z"
+    assert block.index(due) < block.index("OPEN-WORK ITEM(S)") < block.index("- [10]")
+    earlier = S.open_work_context(str(proj), now=_DUE_NOW - datetime.timedelta(hours=4))
+    assert "check due" not in earlier and "- [90]" in earlier
+
+
+def test_a_due_check_survives_a_budget_too_small_for_the_listing(tmp_path):
+    proj = tmp_path / "due2"
+    _write_open_work(proj, _DUE_LINES)
+    block = S.open_work_context(str(proj), budget=50, now=_DUE_NOW)
+    assert "[90] check due" in block and "- [10]" not in block
+
+
+@pytest.mark.parametrize("budget", range(600, 1200, 11))
+def test_a_listing_with_a_due_check_stays_within_its_budget(tmp_path, budget):
+    proj = tmp_path / ("due%d" % budget)
+    _write_open_work(proj, "".join(
+        "- [ ] (2026-08-27) [%d] USER: a standing item with a long description number %d | size: 9\n"
+        % (i * 10, i) for i in range(1, 40)) + _DUE_LINES.splitlines()[1].replace("[90]", "[95]") + "\n")
+    block = S.open_work_context(str(proj), budget=budget, now=_DUE_NOW)
+    assert "[95] check due" in block and len(block.encode("utf-8")) <= budget

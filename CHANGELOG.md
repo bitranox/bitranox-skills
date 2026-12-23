@@ -29,6 +29,26 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.9.0]
+
+### Added
+
+- **Backlog**: an `OPEN-WORK.md` line can end in `| due: <time>`, a date (`2026-08-31`, from the
+  start of that day, local time) or a UTC instant (`2026-08-31T22:15Z`), for a check that cannot be
+  done before then. Once the time has passed, session start and `backlog_list` print
+  `[N] check due since <time>` above the ranked items. `backlog_add` takes it as `due` and refuses
+  any other form; one written by hand that cannot be read is named in the same line. A time that
+  stands only in `open:` or `next:` is not announced.
+- **compuse-toolbox `backlogview`** prints the `due:` field of an item.
+- **meta-context-watcher**: when to give an item a `due:`, and what to do when the check has to be
+  repeated later.
+
+### Fixed
+
+- **SKILL.md edit guard**: a skill that is invoked a second time, usually after a compaction cut its
+  text, counts as loaded. Claude Code marks such a load with a "Reload of" paragraph the guard did
+  not know, so it refused the edit and advised loading the skill again, however often that was done.
+
 ## [13.8.2]
 
 ### Added

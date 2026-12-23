@@ -217,3 +217,11 @@ def test_git_missing_from_path_is_exit_2_not_a_traceback(tmp_path, monkeypatch, 
     doc = json.loads(capsys.readouterr().out)
     assert doc["ok"] is False
     assert doc["error"].startswith("cannot run git: ")
+
+
+def test_a_due_field_is_its_own_field_and_is_shown():
+    text = PLAIN.rstrip("\n") + " | due: 2026-12-24T09:00Z\n"
+    row = _rows(text)[15]
+    assert (row.next, row.due) == ("draft it", "2026-12-24T09:00Z")
+    assert "due: 2026-12-24T09:00Z" in V.render([V.parse_backlog(text, "t")], width=90)
+    assert "due:" not in V.render([V.parse_backlog(PLAIN, "t")], width=90)

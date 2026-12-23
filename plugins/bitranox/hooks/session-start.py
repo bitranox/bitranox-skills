@@ -445,7 +445,13 @@ def _backlog_text(proj):
     return upstream, _BEHIND_READ_UPSTREAM % fill
 
 
-def open_work_context(proj, today=None, budget=None):
+def _due_line(raw, now):
+    """The backlog's past `due:` checks as one line to stand above the listing, or ""."""
+    notice = open_work.due_notice((item for _line, item in _backlog_items(raw)), now)
+    return "TIME-GATED, can be done now: %s.\n" % notice if notice else ""
+
+
+def open_work_context(proj, today=None, budget=None, now=None):
     """Surface the STANDING backlog, ranked, and - like the contribution queue - do NOT consume it.
 
     `handover.md` describes one moment and is overwritten wholesale, so anything outliving the
@@ -460,6 +466,9 @@ def open_work_context(proj, today=None, budget=None):
         items = _parse_open_work(raw, today)
         if not items:
             return None
+        # Part of the note, so it is counted against the budget and stays in the compact form too: a
+        # check whose time has come is the one thing a full listing must not push out of sight.
+        note += _due_line(raw, now)
         head = note + _OPEN_WORK_HEADER % len(items)
         allowed = _ESSENTIALS_CEILING_BYTES if budget is None else budget
         # The first item is always shown, however long: one oversized item must not reduce the

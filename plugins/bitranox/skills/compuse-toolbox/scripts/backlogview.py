@@ -10,8 +10,9 @@ waiting on the user as the biggest piece of open work.
 
 For every open item (`- [ ] (date) [rank] ORIGIN: what | size: | open: | next:`) this prints the
 rank, origin, a STATE read from the open:/next: fields, the head shortened, and the opening of the
-open: field, which is never cut away. States come from a closed vocabulary, matched in the fields
-only (a head saying "shipped in 0.1.0" describes the defect, not the item):
+open: field, which is never cut away, plus the due: field of a time-gated item. States come from a
+closed vocabulary, matched in the fields only (a head saying "shipped in 0.1.0" describes the
+defect, not the item):
 
 * SHIPPED   - shipped, deployed, released, merged, done: in open:/next:
 * WAITING   - waits on the user: "ask the user", "the user's verdict/go/answer", "needs your go",
@@ -78,7 +79,7 @@ DEFAULT_WIDTH = 90
 OPEN_WIDTH = 120
 
 _ORIGIN = re.compile(r"^(?P<origin>[A-Z]+):\s*(?P<rest>.*)$")
-_FIELD = re.compile(r"\s\|\s(?P<key>size|open|next|done|also[^:|]{0,30}):\s*", re.IGNORECASE)
+_FIELD = re.compile(r"\s\|\s(?P<key>size|open|next|due|done|also[^:|]{0,30}):\s*", re.IGNORECASE)
 _NEXT_ASKS = re.compile(r"^\s*ask\b", re.IGNORECASE)
 
 
@@ -125,6 +126,7 @@ class Row:
     open: str
     next: str
     line: int
+    due: str = ""
 
 
 @dataclass
@@ -171,6 +173,7 @@ def row_of(item: B.Item) -> Row:
         open_text,
         next_text,
         item.first_line,
+        fields.get("due", ""),
     )
 
 
@@ -252,6 +255,8 @@ def render(backlogs: Sequence[Backlog], *, width: int) -> str:
                 lines.append(f"{'':<30}open: {_short(row.open, OPEN_WIDTH)}")
             if State.WAITING in row.states and row.next:
                 lines.append(f"{'':<30}next: {_short(row.next, OPEN_WIDTH)}")
+            if row.due:
+                lines.append(f"{'':<30}due: {_short(row.due, OPEN_WIDTH)}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

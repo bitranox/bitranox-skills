@@ -147,11 +147,11 @@ def test_backlog_list_items_keep_their_json_bytes(repo, env):
     items = (
         '"items": ['
         '{"rank": 10, "raised": "2026-10-05", "state": "open", "origin": "USER", "what": "build it",'
-        ' "size": "3", "open": "why", "next": "do", "closed": null}, '
+        ' "size": "3", "open": "why", "next": "do", "closed": null, "due": null}, '
         '{"rank": 20, "raised": "2026-10-01", "state": "closed", "origin": "FOUND", "what": "old",'
-        ' "size": "1", "open": "o", "next": "n", "closed": "done"}, '
+        ' "size": "1", "open": "o", "next": "n", "closed": "done", "due": null}, '
         '{"rank": 30, "raised": "unknown", "state": "open", "origin": null, "what": "no origin",'
-        ' "size": null, "open": null, "next": "only next", "closed": null}]')
+        ' "size": null, "open": null, "next": "only next", "closed": null, "due": null}]')
     assert p.returncode == 0 and items in p.stdout.decode("ascii")
 
 
@@ -471,3 +471,25 @@ def test_contrib_add_for_a_skill_of_the_callers_repo_carries_a_note(repo, env):
 def test_contrib_add_for_a_hook_carries_no_note(repo, env):
     rc, out = call(repo, env, "contrib_add", {"what": "w", "target": "hook", "why": "y"})
     assert (rc, out["data"]) == (0, {"queued": True})
+
+
+def test_a_past_due_check_is_reported_before_the_items(repo, env):
+    rc, out = call(repo, env, "backlog_add", {**ITEM, "due": "2020-01-01T00:00Z"})
+    assert rc == 0 and out["data"]["line"].endswith(" | due: 2020-01-01T00:00Z")
+    call(repo, env, "backlog_add", {**ITEM, "rank": 30, "due": "9999-12-31"})
+    _, out = call(repo, env, "backlog_list")
+    keys = list(out["data"])
+    assert keys.index("due") < keys.index("items")
+    assert "[20] check due since 2020-01-01T00:00Z" in out["data"]["due"]
+    assert "[30]" not in out["data"]["due"]
+
+
+def test_a_list_with_nothing_due_has_no_due_key(repo, env):
+    call(repo, env, "backlog_add", {**ITEM, "due": "9999-12-31"})
+    _, out = call(repo, env, "backlog_list")
+    assert "due" not in out["data"] and out["data"]["items"][0]["due"] == "9999-12-31"
+
+
+def test_a_bad_due_value_is_refused_with_its_kind(repo, env):
+    rc, out = call(repo, env, "backlog_add", {**ITEM, "due": "tomorrow"})
+    assert (rc, out["error"]["kind"]) == (1, "MalformedField") and "due" in out["error"]["message"]

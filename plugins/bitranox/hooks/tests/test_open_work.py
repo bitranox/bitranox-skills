@@ -54,7 +54,7 @@ def test_a_full_line_parses_into_its_fields():
     it = ow.parse_line("- [ ] (2026-10-05) [17] USER: build it | size: 3 | open: why | next: do")
     assert it == ow.Item(rank=17, raised="2026-10-05", state=ow.ItemState.OPEN,
                          origin=ow.Origin.USER, what="build it", size="3", open="why", next="do",
-                         closed=None)
+                         closed=None, due=None)
 
 
 def test_a_parsed_item_is_a_typed_record():
@@ -69,10 +69,11 @@ def test_an_item_exports_the_backlog_list_keys_in_order():
     it = ow.parse_line("- [ ] (2026-10-05) [17] USER: build it | next: do")
     data = it.to_data()
     assert list(data) == ["rank", "raised", "state", "origin", "what", "size", "open", "next",
-                          "closed"]
+                          "closed", "due"]
     assert (type(data["state"]), type(data["origin"])) == (str, str)
     assert data == {"rank": 17, "raised": "2026-10-05", "state": "open", "origin": "USER",
-                    "what": "build it", "size": None, "open": None, "next": "do", "closed": None}
+                    "what": "build it", "size": None, "open": None, "next": "do", "closed": None,
+                    "due": None}
 
 
 def test_item_text_is_the_line_after_its_rank_as_written():
@@ -233,7 +234,7 @@ def test_a_written_line_parses_back_to_what_was_given(tmp_path):
          raised="2026-09-30")
     assert ow.list_items(p) == [ow.Item(rank=40, raised="2026-09-30", state=ow.ItemState.OPEN,
                                         origin=ow.Origin.FOUND, what="a thing", size="2 files",
-                                        open="why", next="do it", closed=None)]
+                                        open="why", next="do it", closed=None, due=None)]
 
 
 def test_a_missing_file_is_created_with_the_header(tmp_path):
@@ -579,3 +580,83 @@ def test_an_indented_ranked_checkbox_stays_an_item_of_its_own(tmp_path):
     p = _backlog(tmp_path, "- [ ] (2026-10-01) [10] USER: parent | size: 1 | open: o | next: n",
                  "  - [ ] (2026-10-02) [20] FOUND: nested | size: 2 | open: o | next: n")
     assert [(it.rank, it.size) for it in ow.list_items(p)] == [(10, "1"), (20, "2")]
+
+
+# The `due:` field: the instant before which a time-gated check cannot be done.
+
+NOON = datetime.datetime(2026, 12, 23, 12, 0, tzinfo=datetime.timezone.utc)
+
+
+def _due(rank, value, state=" "):
+    return _item(rank, state) + " | due: " + value
+
+
+def _notice(tmp_path, *lines, now=NOON):
+    return ow.due_notice(ow.list_items(_backlog(tmp_path, *lines), state="all"), now)
+
+
+@pytest.mark.parametrize("value", ["2026-12-24", "2026-12-24T09:30Z", "2026-12-24T09:30:15Z"])
+def test_a_due_field_is_written_last_and_parses_back(tmp_path, value):
+    p = _backlog(tmp_path)
+    assert _add(p, 40, due=value).line.endswith(" | next: n | due: " + value)
+    (item,) = ow.list_items(p)
+    assert (item.due, item.next) == (value, "n")
+    assert list(item.to_data())[-1] == "due" and item.to_data()["due"] == value
+
+
+def test_an_item_without_a_due_field_says_none(tmp_path):
+    p = _backlog(tmp_path)
+    assert "due:" not in _add(p, 40).line
+    assert ow.list_items(p)[0].to_data()["due"] is None
+
+
+@pytest.mark.parametrize("value", [
+    "tomorrow", "", "2026-02-30", "2026-12-24T25:00Z", "2026-12-24T09:30", "2026-12-24T09:30+01:00",
+    "2026-12-24 09:30Z", "2026-12-24\n", "\u0662026-12-24", 20261224, True, ["2026-12-24"]])
+def test_a_due_value_that_is_no_date_or_utc_instant_is_refused(tmp_path, value):
+    p = _backlog(tmp_path, _item(10))
+    before = p.read_bytes()
+    with pytest.raises(ow.MalformedField, match="due"):
+        _add(p, 20, due=value)
+    assert p.read_bytes() == before
+
+
+def test_the_notice_starts_at_the_instant_itself(tmp_path):
+    line = _due(10, "2026-12-23T12:00Z")
+    second = datetime.timedelta(seconds=1)
+    assert _notice(tmp_path, line, now=NOON - second) == ""
+    assert "[10] check due since 2026-12-23T12:00Z" in _notice(tmp_path, line, now=NOON)
+
+
+def test_a_bare_date_is_due_from_the_start_of_that_day_where_the_reader_is(tmp_path):
+    east = datetime.timezone(datetime.timedelta(hours=2))
+    midnight = datetime.datetime(2026, 12, 24, 0, 0, tzinfo=east)      # still the 23rd in UTC
+    line = _due(10, "2026-12-24")
+    assert _notice(tmp_path, line, now=midnight - datetime.timedelta(seconds=1)) == ""
+    assert "[10] check due since 2026-12-24" in _notice(tmp_path, line, now=midnight)
+
+
+def test_the_notice_names_open_items_only_and_the_longest_overdue_first(tmp_path):
+    text = _notice(tmp_path, _due(10, "2026-12-22T08:00Z"), _due(20, "2026-12-01"),
+                   _due(30, "2026-12-02", state="x"), _due(40, "2027-01-01"), _item(50))
+    assert text.index("[20]") < text.index("[10]")
+    assert not any(rank in text for rank in ("[30]", "[40]", "[50]"))
+    assert "\n" not in text
+
+
+def test_the_notice_is_one_bounded_line_that_counts_the_rest(tmp_path):
+    lines = [_due(rank, "2026-12-%02dT08:00Z" % rank) for rank in range(1, 21)]
+    text = _notice(tmp_path, *lines)
+    assert "[5] check due" in text and "[6]" not in text
+    assert "15 more" in text and len(text.encode("utf-8")) < 400
+
+
+def test_a_hand_written_due_value_nobody_can_read_is_named(tmp_path):
+    # Read as "not due yet" it would never come up: the silent failure the field exists to stop.
+    text = _notice(tmp_path, _due(10, "after the cooldown " + "x" * 500), _due(20, "2027-01-01"))
+    assert "[10]" in text and "cannot be read" in text and "[20]" not in text
+    assert len(text.encode("utf-8")) < 400
+
+
+def test_the_header_explains_the_due_field():
+    assert "due:" in ow.HEADER
