@@ -7,8 +7,10 @@ All content is ASCII.
 
 import io
 import json
+import os
 import subprocess
 import sys
+import time
 
 import pytest
 import reformat_md_tables as H
@@ -333,8 +335,6 @@ def test_bash_never_rewrites_a_nested_repository(tmp_path, monkeypatch):
 
 def test_bash_leaves_untouched_markdown_alone(tmp_path, monkeypatch):
     """Verify only files changed inside the window are considered."""
-    import os
-    import time
 
     f = tmp_path / "old.md"
     f.write_text(MISALIGNED, encoding="utf-8")
@@ -438,7 +438,6 @@ _GIT_SCOPE_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR
 
 
 def _git(*args):
-    import os
     import subprocess
 
     env = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_VARS}
@@ -555,9 +554,182 @@ def test_a_directory_tagged_as_a_cache_is_not_walked(tmp_path):
     assert _scan(tmp_path) == [str(ours)]
 
 
-def test_a_tracked_doc_and_a_staged_new_doc_are_both_found(tmp_path):
-    """--cached is what finds a doc written AND staged by the same command: --others no longer
-    lists it."""
+def _commit(repo):
+    _git("-C", str(repo), "add", "-A")
+    _git("-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x")
+
+
+def test_a_doc_git_checked_out_into_a_new_worktree_is_left_alone(tmp_path):
+    """`git worktree add` stamps every doc with the current time and runs from ANOTHER directory,
+    so no record of git commands kept for the new tree knows about it."""
+    repo = tmp_path / "repo"
+    _git("init", "-q", str(repo))
+    _fresh(repo / "docs" / "a.md")
+    _commit(repo)
+    _git("-C", str(repo), "worktree", "add", "-q", str(tmp_path / "wt"), "-b", "topic")
+    ours = tmp_path / "wt" / "docs" / "ours.md"
+
+    assert _scan(tmp_path / "wt") == []
+    _fresh(ours)
+    assert _scan(tmp_path / "wt") == [str(ours)]
+
+
+def test_a_doc_rewritten_with_the_committed_bytes_is_left_alone(tmp_path):
+    """A gate that rewrites or touches a doc without changing it is not an author."""
+    _git("init", "-q", str(tmp_path))
+    doc = _fresh(tmp_path / "a.md")
+    _commit(tmp_path)
+    before = (tmp_path / ".git" / "index").read_bytes()
+    os.utime(doc, (time.time() - 5, time.time() - 5))
+
+    assert _scan(tmp_path) == []
+    # The scan runs after every command, so it must not rewrite the index either.
+    assert (tmp_path / ".git" / "index").read_bytes() == before
+
+
+def test_a_doc_checked_out_with_crlf_is_left_alone(tmp_path):
+    """core.autocrlf writes CRLF where the commit holds LF."""
+    _git("init", "-q", str(tmp_path))
+    doc = _fresh(tmp_path / "a.md")
+    _commit(tmp_path)
+    doc.write_bytes(b"x\r\n")
+    assert _scan(tmp_path) == []
+    doc.write_bytes(b"y\r\n")
+    assert _scan(tmp_path) == [str(doc)]
+
+
+def test_a_committed_doc_with_an_upper_case_suffix_is_left_alone(tmp_path):
+    _git("init", "-q", str(tmp_path))
+    _fresh(tmp_path / "README.MD")
+    _commit(tmp_path)
+
+    assert _scan(tmp_path) == []
+
+
+def test_an_inherited_git_dir_does_not_answer_for_another_checkout(tmp_path, monkeypatch):
+    """git exports GIT_DIR to its own hooks, and a session started from one inherits it."""
+    here, other = tmp_path / "here", tmp_path / "other"
+    for repo in (here, other):
+        _git("init", "-q", str(repo))
+        _fresh(repo / "a.md")
+        _commit(repo)
+    new = _fresh(here / "new.md")
+    _git("-C", str(here), "add", "new.md")
+    (here / ".gitignore").write_text("new.md\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+
+    assert _scan(here) == [str(new)]
+
+
+def test_a_committed_doc_is_recognised_in_a_sha256_repository(tmp_path):
+    _git("init", "-q", "--object-format=sha256", str(tmp_path))
+    _fresh(tmp_path / "a.md")
+    _commit(tmp_path)
+
+    assert _scan(tmp_path) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="creating a symlink needs a privilege on Windows")
+def test_a_tracked_symlink_is_not_a_second_way_to_a_committed_doc(tmp_path):
+    _git("init", "-q", str(tmp_path))
+    _fresh(tmp_path / "a.md")
+    (tmp_path / "link.md").symlink_to("a.md")
+    _commit(tmp_path)
+
+    assert _scan(tmp_path) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a shebang stand-in for the filter needs a POSIX shell")
+def test_a_checkout_s_clean_filter_is_never_run_by_the_scan(tmp_path):
+    """filter.<name>.clean in a checkout's own config names a program that `git status` starts."""
+    repo = tmp_path / "repo"
+    _git("init", "-q", str(repo))
+    (repo / ".gitattributes").write_text("*.md filter=planted\n", encoding="utf-8")
+    doc = _fresh(repo / "a.md")
+    _commit(repo)
+    marker = tmp_path / "filter-ran"
+    program = tmp_path / "filter.sh"
+    program.write_text(f"#!/bin/sh\ntouch '{marker}'\ncat\n", encoding="utf-8")
+    program.chmod(0o755)
+    _git("-C", str(repo), "config", "filter.planted.clean", str(program))
+    doc.write_text("y\n", encoding="utf-8")
+
+    assert _scan(repo) == [str(doc)]
+    assert not marker.exists()
+    _git("-C", str(repo), "status")
+    assert marker.exists(), "the planted filter must be able to run, or this proves nothing"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a shebang stand-in for upload-pack needs a POSIX shell")
+@pytest.mark.parametrize("too_old", ["GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", ""])
+def test_a_partial_clone_is_never_fetched_into_by_the_scan(tmp_path, monkeypatch, too_old):
+    """remote.<name>.uploadpack in a checkout's own config names a program a lazy fetch starts.
+
+    Each guard is also switched off alone, since the older gits know only the second.
+    """
+    source, clone = tmp_path / "source", tmp_path / "clone"
+    _git("init", "-q", str(source))
+    _fresh(source / "a.md")
+    _commit(source)
+    _git("-C", str(source), "config", "uploadpack.allowFilter", "true")
+    _git("clone", "-q", "--no-checkout", "--filter=tree:0", source.as_uri(), str(clone))
+    marker = tmp_path / "fetched"
+    program = tmp_path / "upload-pack.sh"
+    program.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
+    program.chmod(0o755)
+    _git("-C", str(clone), "config", "remote.origin.uploadpack", str(program))
+    _fresh(clone / "a.md")
+    run = subprocess.run
+
+    def without_one_guard(*args, **kwargs):
+        if kwargs.get("env"):
+            kwargs["env"].pop(too_old, None)
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", without_one_guard)
+
+    assert _scan(clone) == []
+    assert not marker.exists()
+    run(["git", "-C", str(clone), "ls-tree", "-r", "HEAD"], capture_output=True, check=False)
+    assert marker.exists(), "the lazy fetch must be able to run the program, or this proves nothing"
+
+
+def test_a_committed_doc_is_found_once_edited_staged_or_not_and_from_a_subdirectory(tmp_path):
+    _git("init", "-q", str(tmp_path))
+    edited, staged = _fresh(tmp_path / "docs" / "edited.md"), _fresh(tmp_path / "docs" / "staged.md")
+    _fresh(tmp_path / "docs" / "same.md")
+    _fresh(tmp_path / "other.md")
+    _commit(tmp_path)
+    for doc in (edited, staged, tmp_path / "other.md"):
+        doc.write_text("y\n", encoding="utf-8")
+    _git("-C", str(tmp_path), "add", str(staged))
+
+    assert sorted(_scan(tmp_path / "docs")) == sorted([str(edited), str(staged)])
+
+
+def test_a_staged_new_doc_is_found_in_a_checkout_with_history(tmp_path):
+    _git("init", "-q", str(tmp_path))
+    _fresh(tmp_path / "old.md")
+    _commit(tmp_path)
+    staged = _fresh(tmp_path / "new.md")
+    _git("-C", str(tmp_path), "add", str(staged))
+
+    assert _scan(tmp_path) == [str(staged)]
+
+
+def test_a_renamed_doc_does_not_drag_an_unrelated_one_in(tmp_path):
+    """The new name is not in the last commit, so it counts as written; its neighbour does not."""
+    _git("init", "-q", str(tmp_path))
+    (tmp_path / "abcother.md").write_text("a doc long enough to be seen as renamed\n", encoding="utf-8")
+    _fresh(tmp_path / "other.md")
+    _commit(tmp_path)
+    _git("-C", str(tmp_path), "mv", "abcother.md", "new.md")
+
+    assert _scan(tmp_path) == [str(tmp_path / "new.md")]
+
+
+def test_staged_docs_are_found_before_the_first_commit(tmp_path):
+    """Without a HEAD every staged doc differs from it."""
     _git("init", "-q", str(tmp_path))
     tracked = _fresh(tmp_path / "docs" / "tracked.md")
     staged = _fresh(tmp_path / "docs" / "staged.md")
@@ -595,7 +767,6 @@ def test_a_global_opt_out_switches_the_scan_off_outside_any_checkout(tmp_path, m
 
 
 def test_the_walk_stops_when_its_budget_runs_out(tmp_path):
-    import time
 
     _fresh(tmp_path / "a" / "doc.md")
 
@@ -607,7 +778,6 @@ def test_the_walk_stops_when_its_budget_runs_out(tmp_path):
 
 def _fake_git(tmp_path, monkeypatch, body):
     """Put a `git` that runs `body` first on PATH (POSIX only: a shebang script)."""
-    import os
 
     if os.name == "nt":
         pytest.skip("a shebang stand-in for git needs a POSIX shell")
@@ -627,6 +797,14 @@ def test_a_git_failure_inside_a_checkout_restyles_nothing_and_does_not_walk(tmp_
     assert _scan(work) == []
 
 
+def test_a_commit_git_cannot_list_restyles_nothing(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    _fresh(work / "doc.md")
+    _fake_git(tmp_path, monkeypatch, """case "$*" in *ls-files*) printf 'doc.md\\0';; *ls-tree*) exit 1;; esac""")
+
+    assert _scan(work) == []
+
+
 def test_without_git_the_walk_still_finds_the_doc(tmp_path, monkeypatch):
     work = tmp_path / "work"
     doc = _fresh(work / "doc.md")
@@ -638,12 +816,13 @@ def test_without_git_the_walk_still_finds_the_doc(tmp_path, monkeypatch):
 def test_a_checkout_s_fsmonitor_program_is_never_run_by_the_scan(tmp_path):
     """core.fsmonitor in a checkout's own config names a program; the scan lists files after every
     shell command, so it must not start whatever that config names."""
-    import os
 
     if os.name == "nt":
         pytest.skip("a shebang stand-in for the fsmonitor program needs a POSIX shell")
     repo = tmp_path / "repo"
     _git("init", "-q", str(repo))
+    _fresh(repo / "old.md")
+    _commit(repo)
     marker = tmp_path / "fsmonitor-ran"
     program = tmp_path / "fsmonitor.sh"
     program.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")

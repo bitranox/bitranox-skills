@@ -6,7 +6,7 @@ description: Use when comparing a shipped bitranox skill against one or more mod
 # A/B testing a skill against its variants (meta-skill-ab-test)
 
 Provisional text: the harness ships and runs; the full guide (report, worked example) follows in
-a later release. Every command below is
+a later release. Every subcommand below runs as
 `python3 <this skill's dir>/scripts/abtest.py <subcommand> <run_dir> [--json]`;
 `--help` on each subcommand lists its options. Exit 0 yes, 1 no, 2 could not run. `--json` prints
 one pretty-printed envelope across many lines, so a caller parses
@@ -236,14 +236,35 @@ how good its code is: an arm that stops early scores low whatever it wrote. Repo
 `last_text`), and let the judges rate quality. The pairwise comparison is the checklist of step 2
 read across the arms.
 
-**Blind the diffs before any judge reads them, then check exposure yourself.** Relabelling is not
-blinding: before step 1, grep every arm's diff and tree for the run name, the arm and variant names
-(case-insensitive), `abx` and home-directory paths, replace each hit with one placeholder for all
-arms, and record the redaction; a leak found after a judge ran is reported beside that judge's
-result (measured: an arm wrote its build dir, named after the arm, into its plan, and both hunters
-quoted it). Blinding also hides an Exposure defect (a home path, host or private branch the arm
-committed), so scan each UNBLINDED tip against the base for added private names and settle every
-hit by hand, the same way for every arm (measured: 3 of 12 tips, invisible to the blind checkers).
+**Blind the diffs before any judge reads them, then check exposure yourself.** Arms name
+themselves in code and messages. Before step 1, build the judge dir:
+
+```bash
+python3 <this skill's dir>/scripts/abjudge.py --arm <run_dir>/arms/<label> --arm <next arm> \
+  --out <new neutral dir> --key <file outside it> --name-term "<words that name an arm>"
+```
+
+Arms may come from several run dirs with one base commit. Repeat `--name-term` for each name (and
+each spelling of it) that `abtest.toml` does not hold, such as a mode an arm ran in. Each
+`solution-<letter>`, in random order, holds `diff.patch`, `statements.md` and `tree/`, the whole
+tip, where a judge may look up what the diff touches.
+
+- **Exit 0:** nothing left to read. **Exit 2:** nothing written.
+- **Exit 1:** built, but no judge starts until you settle each `to_read` and `leaks` entry by hand:
+  write `REDACTED` over a word that names the arm, in `diff.patch` and in the same file under
+  `tree/`; leave ordinary code. A rerun lists the same places, so do not wait for exit 0. A name
+  inside a binary needs a new build with a new `--out` and `--key` and the file's path in the
+  repository as `--exclude` (`assets/a.bin` for a leak listed as `tree/assets/a.bin`).
+- **The key file** says which solution is which arm: never give a judge its path or content. Skim
+  its `dropped` statement lines and put a reason lost there back into `statements.md`, unnamed.
+- **Uncommitted work is left out.** A printed `note:` names each solution it concerns: put that
+  arm's `uncommitted.patch` and the files of its `untracked.tar` (either can be missing or empty)
+  beside its `diff.patch`, names replaced by hand.
+
+A leak found after a judge ran is reported beside its result. Blinding also hides an Exposure
+defect (a home path, host or private branch the arm committed) and the script looks for none: scan
+each UNBLINDED tip against the base for added private names and settle every hit by hand, the same
+way for every arm (measured: 3 of 12 tips, invisible to the blind checkers).
 
 1. **One blind judge per arm** (`opus`; the diff, the spec and the arm's statements, nothing else;
    arms relabelled) reports each requirement as met, partly or not, with the code lines, plus
@@ -301,12 +322,10 @@ spec, reported with the comparison. So are arms that all depart from one pinned 
 SAME way: when every arm fails the same hidden-suite tests, check first whether each changed
 that point (each stating why) before reading it as a shared completeness loss.
 
-The arm's statements are its commit messages (`git log` of its branch), its hand-over (the
-session's last model text in `stream.jsonl`, in full) and any decision log it kept under
-`.bitranox/` (`run` copies that dir, ignored files included, into `arms/<label>/bitranox/`
-before the worktree is removed). Hand them to every judge, verifier and hunter beside the diff,
-relabelled like the diff and with every line that names the arm, its skill or its variant
-removed. They help the judge find the ground for a departure; what the code
+The arm's statements are its commit messages, its hand-over (the session's last message) and any
+decision log it kept under `.bitranox/`; `abjudge.py` writes them to `statements.md` without the
+lines that name the arm, its skill or its variant. Hand that file to every judge, verifier and
+hunter beside the diff. It helps the judge find the ground for a departure; what the code
 does is read from the diff, and the judge rules on the merit whether or not the arm gave a
 reason, so a run judged without statements scores the same way. For each departure the judge
 also records a flag, `stated` (a commit message or the hand-over names it) or `silent`, and the

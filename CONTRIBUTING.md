@@ -253,7 +253,7 @@ for one change only, and only when it can PROVE it against `origin/master`: whit
 re-padding (the same line count, every changed line a table row on both sides with the same
 indentation and blockquote prefix, every cell equal after stripping, every separator keeping its
 alignment, and the tables canonical per `reformat_tables`), which is what the reformat-md-tables
-hook writes into a fresh worktree for a skill nobody edited. The checklist also carries one
+hook writes when a file with unaligned tables is edited anywhere. The checklist also carries one
 `Decisions:` line, naming the ids of the ledger entries the change recorded in
 `skills/<name>/.skillwriter/decisions.jsonl` or saying `Decisions: none - <reason>`. The line
 may be indented and may stand in a list item, ticked or not (`- [x] Decisions: ...`); one inside

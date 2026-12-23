@@ -1685,8 +1685,8 @@ def table_repad_problem(root: Path, rel: str, shipped: bytes | None,
                         read_original: Callable[[str], str | None] | None = None) -> str | None:
     """Why the changed SKILL.md `rel` is NOT a waivable table re-pad, or None when it is.
 
-    The waiver exists because the reformat-md-tables hook rewrites a non-canonical table in every
-    fresh worktree, and the checklist requirement then fires for a skill nobody edited. It is
+    The waiver exists because the reformat-md-tables hook rewrites every non-canonical
+    table of a file it judges edited, so a skill's text can change in its padding alone. It is
     granted on a proof, never on a judgement: padding only against the merge-base text (see
     `table_padding_problem`, `_merge_base_text`), and canonical per the shipped formatter, so the
     hook will not rewrite it again. Both halves judge ``shipped``, the bytes the change carries

@@ -35,15 +35,21 @@ Decisions:
 
 - After a command, a file whose content equals the last commit is not realigned. Why: mtime says a
   file was written, never that it changed, so a `touch`, a copy or a formatter that rewrote a file
-  with the same bytes left a table diff in a document the session never edited. Evidence: reproduced
-  with one committed document and a `touch`. Consequence: a table written AND committed by the same
+  with the same bytes left a table diff in a document the session never edited. git also stamps
+  every file it checks out with the current time, and the record of git writes is kept per working
+  directory, so it cannot see `git worktree add` or `git -C` run from another one. Evidence:
+  reproduced with one committed document and a `touch`, and (2026-12-23) with `git worktree add` run
+  from another repo and from the main checkout. Consequence: a table written AND committed by the same
   command is not realigned either. Write and Edit name their file, so they realign it as before.
   Reopen if: misaligned tables reach commits by that route often enough to matter. Pinned by
-  `test_a_committed_file_only_restamped_by_a_command_is_left_alone` and
+  `test_a_committed_file_only_restamped_by_a_command_is_left_alone`,
+  `test_a_doc_git_checked_out_into_a_new_worktree_is_left_alone` and
   `test_the_edit_tools_still_realign_a_file_equal_to_its_commit`.
+- Rejected: recording the git write against the target directory too. It needs every way of naming a
+  target parsed, and misses git run by a script or by the harness.
 - Rejected: asking `git diff` or `git status` which files changed. Both run the clean filters the
-  checkout's config names, and `status` may write the index, after every shell command. No test can
-  pin an alternative that is absent.
+  checkout's config names, and `status` may write the index, after every shell command. Pinned by
+  `test_a_checkout_s_clean_filter_is_never_run_by_the_scan`.
 - No git call here fetches a missing object. Why: in a partial clone git gets one on demand, and
   that starts the transport program the checkout's own config names (core.sshCommand, a remote
   helper), here after every shell command. Evidence: with git 2.53 a marker program ran for
