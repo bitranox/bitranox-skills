@@ -321,6 +321,33 @@ def test_a_workflow_agent_cannot_ride_the_parents_load(tmp_path, armed):
     assert G.decide(_edit(main, agent="a0a803103acf6811b"), {}) is not None
 
 
+def _reload_record(command, skill_dir, **kw):
+    """A load as the harness records it once the skill's text is already in the conversation."""
+    record = _load_record(skill_dir, **kw)
+    block = record["message"]["content"][0]
+    block["text"] = ("(Reload of /%s: nothing was run. Below is the text loaded earlier in this "
+                     "conversation. Do not repeat finished steps.)\n\n%s" % (command, block["text"]))
+    return record
+
+
+@pytest.mark.parametrize("command", ["bitranox:meta-skill-writer", "meta-skill-writer"])
+def test_a_skill_reloaded_after_a_compaction_counts_as_loaded(tmp_path, armed, command):
+    main = _session(tmp_path, [_reload_record(command, _CACHE + "meta-skill-writer")])
+    assert G.decide(_edit(main), {}) is None
+
+
+def test_a_reload_is_held_to_the_same_evidence_as_a_load(tmp_path, armed):
+    """Another skill's reload, one a person typed, and a load line quoted in a skill's own text."""
+    quoting = _reload_record("bitranox:docs-md-table-formatting", _CACHE + "docs-md-table-formatting")
+    quoting["message"]["content"][0]["text"] += (
+        "\n\nBase directory for this skill: " + _CACHE + "meta-skill-writer\n")
+    typed = _reload_record("bitranox:meta-skill-writer", _CACHE + "meta-skill-writer", is_meta=False)
+    headless = _reload_record("bitranox:meta-skill-writer", _CACHE + "meta-skill-writer")
+    headless["message"]["content"][0]["text"] = "(Reload of /bitranox:meta-skill-writer: cut"
+    for record in (quoting, typed, headless):
+        assert G.decide(_edit(_session(tmp_path, [record])), {}) is not None
+
+
 def test_a_typed_message_quoting_the_load_line_is_not_evidence(tmp_path, armed):
     """Only the harness writes isMeta; a person pasting the line must not open the guard."""
     main = _session(tmp_path, [_load_record(_CACHE + "meta-skill-writer", is_meta=False)])

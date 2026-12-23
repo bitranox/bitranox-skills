@@ -29,7 +29,7 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
-## [13.9.0]
+## [13.10.0]
 
 ### Added
 
@@ -84,6 +84,55 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - `coding-bash-clean-architecture`: the script-mode template keeps its cleanup variable at script
   level. An `EXIT` trap that reads a `local` of `main` ends a successful run with exit code 1 under
   `set -u` and never cleans up.
+
+## [13.9.0]
+
+### Added
+
+- **Backlog**: an `OPEN-WORK.md` line can end in `| due: <time>`, a date (`2026-08-31`, from the
+  start of that day, local time) or a UTC instant (`2026-08-31T22:15Z`), for a check that cannot be
+  done before then. Once the time has passed, session start and `backlog_list` print
+  `[N] check due since <time>` above the ranked items. `backlog_add` takes it as `due` and refuses
+  any other form; one written by hand that cannot be read is named in the same line. A time that
+  stands only in `open:` or `next:` is not announced.
+- **compuse-toolbox `backlogview`** prints the `due:` field of an item.
+- **meta-context-watcher**: when to give an item a `due:`, and what to do when the check has to be
+  repeated later.
+
+### Fixed
+
+- **SKILL.md edit guard**: a skill that is invoked a second time, usually after a compaction cut its
+  text, counts as loaded. Claude Code marks such a load with a "Reload of" paragraph the guard did
+  not know, so it refused the edit and advised loading the skill again, however often that was done.
+
+## [13.8.2]
+
+### Added
+
+- **compuse-toolbox `gate.py`**: `--timeout MINUTES`, default 60, 0 for no limit. A gate still
+  running at the limit is killed with the processes below it and reported as
+  `[FAIL] <gate> (rc=124, timed out after 60 min)`, so a hung gate ends by itself. A gate that needs
+  longer than an hour now needs `--timeout`.
+
+### Fixed
+
+- **compuse-toolbox `gate.py`**: a `--gate` string with a redirection (`< /dev/null`, `>out.log`,
+  `2>&1`) or a lone `&` is refused with a usage error. A gate runs without a shell, so
+  `--gate "bash githooks/pre-push < /dev/null"` passed `<` and `/dev/null` to the script as
+  arguments, and the script waited on the real stdin without running a test. A shell that runs a
+  script file (`bash run.sh ...`) no longer exempts the words after it from this check or from the
+  `&&`, `|`, `;` and `$(...)` ones; only a shell given command text (`bash -c '...'`) does. For a
+  redirection use `--gate "bash -c 'bash githooks/pre-push < /dev/null'"`.
+
+## [13.8.1]
+
+### Changed
+
+- **coding-consistency: an earlier decision of the spec's owner that a later spec contradicts goes
+  back to the owner.** A change that follows such a recorded decision gets the new verdict
+  `DEPARTED (owner)`: neither a defect nor accepted, not rated, and listed under "departures for the
+  owner's decision" with both statements and their dates. The author states it the same way. A
+  request nobody recorded, or one from somebody other than the owner, stays a defect.
 
 ## [13.8.0]
 

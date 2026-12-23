@@ -12,7 +12,7 @@ const TOOLS = [
   {
     name: "backlog_list",
     description:
-      "List the OPEN-WORK.md backlog items of the repo at `repo` (default: the session's cwd), open by default. Read it before backlog_add to choose a rank. Lines with no [rank] are not in `items`: they come back under `unranked` with a `note`, so an empty `items` alone does not mean an empty backlog.",
+      "List the OPEN-WORK.md backlog items of the repo at `repo` (default: the session's cwd), open by default. Read it before backlog_add to choose a rank. Lines with no [rank] are not in `items`: they come back under `unranked` with a `note`, so an empty `items` alone does not mean an empty backlog. A `due` line, when there is one, names the items whose time-gated check has come due and can be done now.",
     inputSchema: {
       type: "object",
       properties: { state: { type: "string", enum: ["open", "closed", "all"] }, repo: REPO },
@@ -21,7 +21,7 @@ const TOOLS = [
   {
     name: "backlog_add",
     description:
-      "Add one item to the OPEN-WORK.md backlog at the git top level of `repo` (default: the session's cwd); when the work is in another repo than the cwd, pass that repo, or the item lands in the cwd's backlog. YOU choose the rank: USER items above FOUND ones, a USER item the user deferred below the live USER items but above every FOUND one, bigger size first within an origin. The tool refuses a rank any line already holds or cites as [N] (closed lines included) or a commit message in the repo's history cites as [N], and suggests free tens, and refuses a FOUND item ranked above an open USER item. Until a planned item is added, refer to it by position, not by the rank you mean to give it: that citation would take the rank. Omit `raised` unless you know when it was first raised: the tool then writes today's date with '?', never a guessed one. The result's `path` names the file written; in a linked worktree its `note` says the main checkout's copy lacks the line until the commit reaches it, so say where the line is before telling the user it was added. When this repo has no backlog yet the result says `created`, and the call is refused if a directory above it holds an OPEN-WORK.md (the session's cwd may have drifted into a nested repo) unless you pass create_new. A claim that the user approved, agreed or accepted something must quote the user's own words (or carry a decision-check: \"<term>\" marker that resolves in USER-DECISIONS.jsonl), or the call is refused.",
+      "Add one item to the OPEN-WORK.md backlog at the git top level of `repo` (default: the session's cwd); when the work is in another repo than the cwd, pass that repo, or the item lands in the cwd's backlog. YOU choose the rank: USER items above FOUND ones, a USER item the user deferred below the live USER items but above every FOUND one, bigger size first within an origin. The tool refuses a rank any line already holds or cites as [N] (closed lines included) or a commit message in the repo's history cites as [N], and suggests free tens, and refuses a FOUND item ranked above an open USER item. Until a planned item is added, refer to it by position, not by the rank you mean to give it: that citation would take the rank. Omit `raised` unless you know when it was first raised: the tool then writes today's date with '?', never a guessed one. When the item is a check that cannot be done before a certain time (a cooldown, an expiry, a scheduled run), pass that time as `due`: session start and backlog_list announce the item once it has passed, while a time written only in the text is never announced. The result's `path` names the file written; in a linked worktree its `note` says the main checkout's copy lacks the line until the commit reaches it, so say where the line is before telling the user it was added. When this repo has no backlog yet the result says `created`, and the call is refused if a directory above it holds an OPEN-WORK.md (the session's cwd may have drifted into a nested repo) unless you pass create_new. A claim that the user approved, agreed or accepted something must quote the user's own words (or carry a decision-check: \"<term>\" marker that resolves in USER-DECISIONS.jsonl), or the call is refused.",
     inputSchema: {
       type: "object",
       required: ["rank", "origin", "what", "size", "open", "next"],
@@ -33,6 +33,7 @@ const TOOLS = [
         open: str("why it is still open"),
         next: str("the concrete next action"),
         raised: str("YYYY-MM-DD, YYYY-MM-DD? or unknown; omit for today with '?'"),
+        due: str("YYYY-MM-DD, or a UTC instant YYYY-MM-DDTHH:MMZ, before which the check cannot be done; omit when nothing is time-gated"),
         create_new: { type: "boolean", description: "start a separate backlog here even though a directory above holds one" },
         repo: REPO,
       },

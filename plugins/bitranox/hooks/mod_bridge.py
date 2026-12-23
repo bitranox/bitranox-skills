@@ -112,7 +112,12 @@ def _repo(inp, cwd):
 def _backlog_list(inp, caller):
     path = ow.backlog_path(_repo(inp, caller.cwd))
     state = inp.get("state", "open")
-    data = {"path": str(path), "items": [it.to_data() for it in ow.list_items(path, state=state)]}
+    items = ow.list_items(path, state=state)
+    data = {"path": str(path)}
+    due = ow.due_notice(items)
+    if due:
+        data["due"] = due       # before the items, so a long list does not bury it
+    data["items"] = [it.to_data() for it in items]
     if not path.is_file():
         data["note"] = "no OPEN-WORK.md at %s yet; backlog_add creates it" % path.parent
     unranked = ow.unranked_lines(path, state=state)
@@ -179,7 +184,7 @@ def _backlog_add(inp, caller):
         _refuse_a_second_backlog(path, inp)
     data = _where(ow.add_item(path, inp.get("rank"), inp.get("origin"), inp.get("what"),
                               inp.get("size"), inp.get("open"), inp.get("next"),
-                              raised=inp.get("raised")).to_data(), path, where)
+                              raised=inp.get("raised"), due=inp.get("due")).to_data(), path, where)
     if created:
         data["created"] = True
     if advice:

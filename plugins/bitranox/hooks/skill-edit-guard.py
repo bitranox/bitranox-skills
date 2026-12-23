@@ -18,7 +18,9 @@ after backslashes become `/` and `.`/`..` segments collapse:
     2. the EDITING AGENT loaded meta-skill-writer: its own transcript holds the record the harness
        writes when a skill loads - a `type: user`, `isMeta: true` message whose text starts
        `Base directory for this skill: <dir>`, with `<dir>`'s last segment `meta-skill-writer`.
-       Written the same way for a Skill tool call and a typed slash command.
+       Written the same way for a Skill tool call and a typed slash command. When the skill's text
+       is already in the conversation (a second Skill call, typically after a compaction cut it),
+       one paragraph `(Reload of /<plugin>:<skill>: nothing was run. ...)` stands before that line.
     The receipt alone is not proof, because it is keyed by session and a subagent shares its
     parent's: probed on Claude Code 2.1.295, a subagent's PreToolUse event carries the MAIN
     session's `session_id` and `transcript_path` plus its own `agent_id`, and its Bash sees the
@@ -56,6 +58,13 @@ Decisions:
   a refuse-once nudge, accepted as such: an agent that wants to dodge one refusal can, and the
   commit gate, not this guard, is what holds the recorded decisions.
 
+- A reload counts as a load: it puts the skill's whole text into the agent's context, which is what
+  the check stands for. Refused, an agent whose skill text a compaction had cut could not make the
+  edit however often it followed the refusal's own advice (measured 2026-12-23). Only the ONE
+  paragraph the harness writes may precede the load line, so a skill text quoting such a line is
+  no evidence. Pinned by test_a_skill_reloaded_after_a_compaction_counts_as_loaded and
+  test_a_reload_is_held_to_the_same_evidence_as_a_load.
+
 A Bash call that writes a SKILL.md is held to the same rule: a redirect (`> .../SKILL.md`, `tee`),
 `sed -i`, or `cp`/`mv`/`install` onto one is refused without the receipt and the skill load. A
 Python program that names a SKILL.md path and calls a write only gets a NUDGE, because replaying
@@ -90,6 +99,7 @@ _TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 _BYPASS_ENV = "BITRANOX_SKILL_WRITER"
 _SKILL = "meta-skill-writer"
 _LOAD_PREFIX = "Base directory for this skill:"
+_RELOAD_PREFIX = "(Reload of /"
 
 
 def _agent_transcript(event):
@@ -116,6 +126,8 @@ def _is_load_of(record, skill):
     if not isinstance(record, dict) or record.get("type") != "user" or record.get("isMeta") is not True:
         return False
     for text in _texts(record):
+        if text.startswith(_RELOAD_PREFIX):
+            text = text.partition("\n\n")[2]
         if not text.startswith(_LOAD_PREFIX):
             continue
         skill_dir = text[len(_LOAD_PREFIX):].split("\n", 1)[0].strip().replace("\\", "/").rstrip("/")

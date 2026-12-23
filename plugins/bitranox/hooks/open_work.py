@@ -26,13 +26,21 @@ Decisions:
     is that origin, the parenthetical kept as the start of `what`. Why: read as no origin, such an
     item was listed with origin None, and the FOUND-above-USER refusal did not see it as a USER
     item. Pinned by test_an_origin_with_a_parenthetical_is_still_that_origin.
+    A time-gated check is announced from an explicit `due:` field only (user decision 2026-12-14).
+    - Rejected: finding dates in the free text of open:/next:. Measured 2026-12-14: 536 of 1,015
+      open items carried a past date there, nearly all of them history, so it would name half the
+      backlog as due. Reopen if those fields stop carrying history.
+    A `due:` value that is neither a date nor a UTC instant is refused by add_item, and one written
+    by hand is NAMED by due_notice as unreadable. Why: read as "not due", the check never comes up,
+    which is the silent failure the field exists to stop. Pinned by
+    test_a_hand_written_due_value_nobody_can_read_is_named.
 """
 import datetime
 import os
 import re
 import subprocess
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -70,6 +78,8 @@ HEADER = (
     "- [ ] (YYYY-MM-DD) [rank] ORIGIN: what it is | size: how much is left | open: why it is "
     "still open | next: the concrete next action\n"
     "```\n\n"
+    "A check that cannot be done before a certain time ends with `| due: YYYY-MM-DD` or\n"
+    "`| due: YYYY-MM-DDTHH:MMZ` (UTC); once that has passed it is announced above the ranked list.\n\n"
     "A solved item's line is deleted. Delete it in the commit that records the solving work and\n"
     "put the reason in that commit message: git history keeps the old line.\n\n"
 )
@@ -78,7 +88,7 @@ HEADER = (
 #: still an item. Read as no item, close reported its rank "not found" while the line stood there.
 _ITEM_RX = re.compile(r"-\s*\[([ xX])\]\s*(?:\(([^)]*)\)\s*)?\[(\d+)\]\s*(.*)$")
 _ORIGIN_RX = re.compile(r"(USER|FOUND)(?:\s*(\([^()]*\)))?:\s*(.*)$")
-_FIELD_RX = re.compile(r"(?<!\s)\s+\|\s+(size|open|next|closed):\s*")
+_FIELD_RX = re.compile(r"(?<!\s)\s+\|\s+(size|open|next|closed|due):\s*")
 _FENCE_RX = re.compile(r" {0,3}(`{3,}|~{3,})")
 _CHECKBOX_RX = re.compile(r"-\s*\[([ xX])\]\s")
 #: a list marker and the indent before it; an entry ends at one no deeper than its own line
@@ -104,12 +114,14 @@ class Item:
     open: str | None
     next: str | None
     closed: str | None
+    due: str | None
 
     def to_data(self) -> dict[str, object]:
         """The item as the backlog_list JSON carries it: keys in this order, enum values as strings."""
         return {"rank": self.rank, "raised": self.raised, "state": self.state.value,
                 "origin": None if self.origin is None else self.origin.value, "what": self.what,
-                "size": self.size, "open": self.open, "next": self.next, "closed": self.closed}
+                "size": self.size, "open": self.open, "next": self.next, "closed": self.closed,
+                "due": self.due}
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,7 +217,7 @@ def parse_line(line: str) -> Item | None:
                 origin=Origin(om.group(1)) if om else None,
                 what=what.strip(),
                 size=fields.get("size"), open=fields.get("open"), next=fields.get("next"),
-                closed=fields.get("closed"))
+                closed=fields.get("closed"), due=fields.get("due"))
 
 
 def item_text(line: str) -> str:
@@ -293,6 +305,49 @@ def list_items(path: PathArg, state: str = "open") -> list[Item]:
         return []
     lines = backlog.read_text(encoding="utf-8").split("\n")
     return [it for _, it in iter_items(lines) if state == "all" or it.state == state]
+
+
+_DUE_RX = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(?::\d{2})?Z)?", re.ASCII)
+#: due_notice sits above a listing with a byte budget, so what it may name is bounded
+_DUE_SHOWN = 5
+_DUE_TEXT_CHARS = 24
+
+
+def _due_start(due: str, zone: datetime.tzinfo | None) -> datetime.datetime | None:
+    """The instant a `due:` value names, or None when it is neither a date nor a UTC instant.
+
+    A bare date starts at midnight in `zone`, the reader's own: `raised` dates are local too."""
+    m = _DUE_RX.fullmatch(due)
+    if m is None:
+        return None
+    try:
+        start = datetime.datetime.fromisoformat(due)
+    except ValueError:
+        return None
+    return start if m.group(1) else start.replace(tzinfo=zone)
+
+
+def due_notice(items: Iterable[Item], now: datetime.datetime | None = None) -> str:
+    """One line naming the open items whose `due:` has passed at `now`, or "" when none has.
+
+    The longest overdue comes first; past _DUE_SHOWN the rest is counted. A value nobody can read
+    is named too, after them. `now` is timezone-aware and defaults to the local clock."""
+    now = now or datetime.datetime.now().astimezone()
+    passed: list[tuple[datetime.datetime, str]] = []
+    unreadable: list[str] = []
+    for item in items:
+        if item.state != ItemState.OPEN or item.due is None:
+            continue
+        start = _due_start(item.due, now.tzinfo)
+        if start is None:
+            unreadable.append("[%d] has a due: value that cannot be read (%s)"
+                              % (item.rank, item.due[:_DUE_TEXT_CHARS]))
+        elif start <= now:
+            passed.append((start, "[%d] check due since %s" % (item.rank, item.due)))
+    passed.sort(key=lambda entry: entry[0])
+    named = [text for _start, text in passed] + unreadable
+    more = len(named) - _DUE_SHOWN
+    return "; ".join(named[:_DUE_SHOWN]) + ("; and %d more" % more if more > 0 else "")
 
 
 def unranked_lines(path: PathArg, state: str = "open") -> list[str]:
@@ -437,6 +492,14 @@ def _require_raised(raised: object, today: datetime.date | None) -> str:
     return m.group(0)
 
 
+def _require_due(due: object) -> str:
+    text = due if isinstance(due, str) else ""
+    if _due_start(text, None) is None:
+        raise MalformedField("due must be YYYY-MM-DD or a UTC instant YYYY-MM-DDTHH:MMZ, got %r"
+                             % (due,))
+    return text
+
+
 def _free_tens_near(rank: int, taken: set[int]) -> list[int]:
     base = rank - rank % 10
     below = next((r for r in range(base, 0, -10) if r not in taken and r != rank), None)
@@ -478,7 +541,7 @@ def _write(path: Path, lines: list[str], eol: str = "\n") -> None:
 
 def add_item(path: PathArg, rank: object, origin: object, what: object, size: object,
              open_: object, next_: object, raised: object = None,
-             today: datetime.date | None = None) -> Added:
+             today: datetime.date | None = None, due: object = None) -> Added:
     """Insert one open item and report what was written. Refuses before writing anything.
 
     The fields are `object` because they arrive from a tool call's JSON unchecked: each is
@@ -491,6 +554,8 @@ def add_item(path: PathArg, rank: object, origin: object, what: object, size: ob
                                               (open_, "open"), (next_, "next"))]
     line = "- [ ] (%s) [%d] %s: %s | size: %s | open: %s | next: %s" % (
         (_require_raised(raised, today), number, who) + tuple(fields))
+    if due is not None:
+        line += " | due: " + _require_due(due)
     backlog = Path(path)
     in_history = history_cited_ranks(backlog.parent)
     with sig.memory_lock(backlog):

@@ -70,7 +70,7 @@ _REFDEF = re.compile(r" {0,3}\[\d{1,6}[a-z]?\]:")
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 _ITEM = re.compile(r"-\s*\[([ xX])\]\s*(?:\([^)]*\)\s*)?\[(\d{1,6}[a-z]?)\]\s*(.*)$")
 _ORIGIN = re.compile(r"(?:USER|FOUND)\b\s*(?:\([^)]*\))?\s*:?\s*")
-_FIELD = re.compile(r"\s+\|\s+(?:size|open|next|closed):")
+_FIELD = re.compile(r"\s+\|\s+(?:size|open|next|closed|due):")
 _SESSION = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 

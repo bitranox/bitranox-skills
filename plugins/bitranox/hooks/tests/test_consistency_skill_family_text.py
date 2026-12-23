@@ -103,7 +103,7 @@ def test_the_review_rules_on_an_added_condition_by_its_merit():
     assert "you rule on the merit of the addition whether or not one was given" in text
     assert "An `ADDED (unsound)` row is a defect, stated or not." in text
     assert "An `ADDED (sound)` row is not: list it under \"departures for the owner's decision\"" in text
-    assert "A `silent` row of either kind also goes in a list of missing notes" in text
+    assert "A `silent` row of any of these kinds also goes in a list of missing notes" in text
     assert "An `ADDED (sound)` row carries no rating, `stated` or `silent`" in text
 
 
@@ -146,4 +146,20 @@ def test_the_review_rules_on_a_departure_by_its_merit_and_flags_stated_or_silent
     assert "A `DEPARTED (sound)` row is no defect either: list it there too" in text
     assert "list of missing notes for the author to add, which is not a rated defect" in text
     assert "A `DEPARTED (sound)` row carries no rating either, `stated` or `silent`" in text
-    assert "is not `AGREE`, `ADDED (sound)` or `DEPARTED (sound)`" in text
+    assert "is not `AGREE`, `ADDED (sound)`, `DEPARTED (sound)` or `DEPARTED (owner)`" in text
+
+
+def test_a_departure_on_an_earlier_owner_decision_goes_to_the_owner_unrated():
+    rule = _rule_four()
+    assert "a recorded decision of the spec's owner that the spec, written later, narrows or contradicts" in rule
+    assert "neither a defect nor accepted: state it in the same four parts" in rule
+    assert "quote both statements with their dates" in rule
+    assert "Code that follows the spec instead needs no statement" in rule
+    assert "or one that follows such a decision, that you left unstated" in rule
+    assert "A request nobody recorded, or one from somebody other than the owner, is no such decision" in rule
+    text = " ".join(_text(GENERIC).split())
+    assert "- `DEPARTED (owner)` - the code changes a fixed point of the spec" in text
+    assert "where you cannot find it, the change is `DISAGREE`" in text
+    assert "A `DEPARTED (owner)` row is neither a defect nor accepted: list it there too" in text
+    assert "A `DEPARTED (owner)` row carries no rating until the owner has answered" in text
+    assert "A `silent` row of any of these kinds also goes in a list of missing notes" in text
