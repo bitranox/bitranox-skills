@@ -943,6 +943,23 @@
   "per-function",
   "config-key"
  ],
+ "docs-write-readme": [
+  "readme",
+  "readme.md",
+  "install.md",
+  "installation",
+  "guide",
+  "github",
+  "topics",
+  "badges",
+  "writing",
+  "shortening",
+  "repair",
+  "badge",
+  "codecov",
+  "coverage",
+  "command-line"
+ ],
  "files-edit-json": [
   "creating",
   "generating",

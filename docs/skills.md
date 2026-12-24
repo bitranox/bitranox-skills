@@ -3,7 +3,7 @@
 
 # Skill catalog
 
-All 105 skills shipped by the `bitranox` plugin, grouped by taxonomy category
+All 106 skills shipped by the `bitranox` plugin, grouped by taxonomy category
 ([`skill-taxonomy.json`](../plugins/bitranox/skill-taxonomy.json)). Invoke any of them as
 `/bitranox:<skill>`; Claude also picks one up automatically when a task matches its
 description. Each description below is the skill's own trigger description - it states WHEN
@@ -110,6 +110,7 @@ Technical writing and doc generation, markdown authoring/conversion.
 - [`docs-generate-schematics`](../plugins/bitranox/skills/docs-generate-schematics/SKILL.md) - Use when a document, paper, poster, or README needs a scientific schematic, flowchart, block diagram, or architecture figure GENERATED as an image from a text description via an AI image model - CONSORT participant flows, neural-network architectures, pipeline diagrams - using OpenRouter (OPENROUTER_API_KEY) with an automated quality-review loop. Not for converting existing documents (bitranox:docs-convert-markitdown) or code-rendered graphs (graphviz/matplotlib).
 - [`docs-md-table-formatting`](../plugins/bitranox/skills/docs-md-table-formatting/SKILL.md) - Use when creating, editing, or reformatting markdown tables in any document, when table columns look misaligned, or when reviewing markdown files that contain tables
 - [`docs-write-architecture`](../plugins/bitranox/skills/docs-write-architecture/SKILL.md) - Use when writing or reviewing a project's architecture documentation or its code comments - docs/systemdesign/module_reference.md, a design doc, an ADR, the architecture part of a README, a Quickstart notebook (notebooks/*.ipynb) - or when a doc restates the code (per-function input/output tables, file paths with line numbers, config-key dumps, test steps in prose), tells the history of the code, or a comment says WHAT a line does instead of WHY.
+- [`docs-write-readme`](../plugins/bitranox/skills/docs-write-readme/SKILL.md) - Use when a README (README.md), an INSTALL.md or installation guide, GitHub topics or badges need writing, shortening or repair - a badge or Codecov coverage page that shows "unknown", "no status", "not found" or an old figure, a README that opens with installation instead of why the program exists, a README grown long with option tables or API listings, a missing page for command-line parameters or the Python API, a repo description that is missing or wrong, a dead link in the docs, or user documentation and a shipped skill that no longer match the program.
 
 ## files
 

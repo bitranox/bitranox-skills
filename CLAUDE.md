@@ -189,8 +189,9 @@ adding the stem to the `_HOOK_MODULES` map in `hooks/tests/conftest.py`, or the 
 the module and collection fails.
 
 **Run them with CI's dependency set, never a bare `pytest`.** The list lives in
-`.github/workflows/ci.yml`: `pytest PyYAML lxml defusedxml ruamel.yaml httpx2`. Anything less
-produces failures that read exactly like real defects but are artifacts of the environment:
+`.github/workflows/ci.yml`: `pytest PyYAML lxml defusedxml ruamel.yaml httpx2 mdit_py_plugins`.
+Anything less produces failures that read exactly like real defects but are artifacts of the
+environment:
 
 - without `lxml`, `validate_xml()` falls back to defusedxml, which skips an entity-declaring
   document instead of rejecting it, failing `test_validate_xml_entities_not_expanded`; without
@@ -210,7 +211,7 @@ produces failures that read exactly like real defects but are artifacts of the e
 
 ```bash
 env -u VIRTUAL_ENV uv run --with pytest --with PyYAML --with lxml --with defusedxml \
-  --with ruamel.yaml --with httpx2 python -m pytest plugins/bitranox/hooks/tests/ -q
+  --with ruamel.yaml --with httpx2 --with mdit_py_plugins python -m pytest plugins/bitranox/hooks/tests/ -q
 ```
 
 Before believing any failure here, check the dependency set first, then confirm it is pre-existing

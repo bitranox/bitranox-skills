@@ -64,9 +64,11 @@ jobs:
         # in exactly one place; the pre-push hook builds its `uv run --with ...` from it. Keep it
         # a single literal `pip install <packages>` line. markitdown is intentionally omitted:
         # its tests pytest.importorskip and so skip cleanly, keeping CI lean.
+        # mdit_py_plugins stands for markdown-it-py, which it brings along: installed gates whose
+        # name table lacks markdown-it-py look for a module of that name and refuse every commit.
         run: |
           python -m pip install --upgrade pip
-          pip install pytest PyYAML lxml defusedxml ruamel.yaml httpx2
+          pip install pytest PyYAML lxml defusedxml ruamel.yaml httpx2 mdit_py_plugins
 
       - name: Run tests
         run: python plugins/bitranox/hooks/repo-gate.py --pytest-only

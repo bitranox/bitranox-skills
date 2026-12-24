@@ -1,0 +1,268 @@
+---
+name: docs-write-readme
+description: Use when a README (README.md), an INSTALL.md or installation guide, GitHub topics or badges need writing, shortening or repair - a badge or Codecov coverage page that shows "unknown", "no status", "not found" or an old figure, a README that opens with installation instead of why the program exists, a README grown long with option tables or API listings, a missing page for command-line parameters or the Python API, a repo description that is missing or wrong, a dead link in the docs, or user documentation and a shipped skill that no longer match the program.
+---
+
+# Write a README and check the documentation behind it
+
+## Overview
+
+A README answers one question fast: why would I want this? It says why the program exists, what it
+does and what you can do with it, shows one quick start, and links to subpages for everything
+else. The job ends only when the WHOLE documentation, the repo's shipped skill included, matches
+the program.
+
+Use the Read tool to load referenced files identified as relevant for full details.
+
+| Topic                                                                                                                        | File                       |
+|------------------------------------------------------------------------------------------------------------------------------|----------------------------|
+| Installation page: uv first, cooldown, Python version, library use, binaries and packages, checksum, update, uninstall, Windows | references/install-page.md |
+| Badges: repair table, Codecov "unknown" or old figure, what the link checker cannot judge                                    | references/badges.md       |
+
+## Must-hold rules
+
+1. **Why comes first.** Directly under the badges, before any install line.
+2. **Short.** A README holds the most important facts only. Option tables, exit codes, API
+   listings, configuration keys and installation variants go to subpages. When you shorten an
+   existing README, map each old section to its new page first, so nothing is lost.
+3. **The Python package is installed with uv only**, with a cooldown and uv's own Python in the
+   highest version `pyproject.toml` declares, after installing or updating uv (which version
+   that is, and when to ask: "Quick start install line"). No pip, no pipx, no Poetry, also where the
+   old page had them.
+4. **Programs shipped as files get their own instructions:** every binary, compiled or packed
+   program a release carries is described on the installation page.
+5. **Badges stay.** Repair a broken badge; never remove it, and never hide it until it works.
+   A badge that works keeps its URL.
+6. **Look at what a badge shows, not at its HTTP status.** A broken badge answers 200 with the
+   text "unknown". Each badge's link target must show the data too.
+7. **Never write a claim you did not check** against the program: run it, read the code, or leave
+   the claim out and say so in your report.
+
+## Steps
+
+1. **Read the program.** Its `--help` and that of every subcommand, its public exports,
+   `pyproject.toml` (name, scripts, declared Python versions), the latest release and its assets
+   (`gh release view --json tagName,assets`), the shipped skill, and the existing docs.
+2. **Write the README** in the order below.
+3. **Write the subpages.** Keep the file names a repo already has; for a new page use these:
+
+   | Page                    | File              | Write it when                                     |
+   |-------------------------|-------------------|---------------------------------------------------|
+   | Installation            | `INSTALL.md`      | always, when there is something to install        |
+   | Command-line parameters | `docs/usage.md`   | the program has a command line                    |
+   | Python API              | `docs/library.md` | the package has a public API meant to be imported |
+   | Configuration           | `CONFIG.md`       | the program reads a configuration file            |
+
+   The command-line page covers every command, option, default, environment variable and exit
+   code. The API page covers every public name with signature, return value, exceptions and one
+   example that runs.
+4. **Set the description and the topics** on GitHub (section below).
+5. **Check every badge and link** with the bundled checker (section below) and repair what it
+   finds.
+6. **Check the whole documentation** (section below).
+7. **Report** what you changed, what you checked and how, and what is still open.
+
+## README order
+
+````markdown
+# <name>
+
+<badges>
+
+<Why: 1-2 short paragraphs. The problem the reader has, then what the program does about it.>
+
+## What you can use it for
+
+- <one concrete use per bullet, with a link to the subpage that shows it>
+
+## What it does
+
+<the main abilities and the limits a reader must know before trying it>
+
+## Quick start
+
+<the install line, one command, and the output it prints>
+
+## Claude Code skill
+
+<only when the repo ships one: what the skill is for, and the two lines
+/plugin marketplace add OWNER/REPO
+/plugin install PLUGIN@MARKETPLACE>
+
+## Documentation
+
+- [Installation](https://github.com/OWNER/REPO/blob/main/INSTALL.md)
+- [Command line](https://github.com/OWNER/REPO/blob/main/docs/usage.md)
+- [Python API](https://github.com/OWNER/REPO/blob/main/docs/library.md)
+- [Configuration](https://github.com/OWNER/REPO/blob/main/CONFIG.md)
+
+## License
+
+<one line with a link>
+````
+
+- **Start with the reader's problem**, not with "X is a Python library that ...".
+
+  Bad: "`disk-report` is a modern, powerful CLI built on rich-click."
+
+  Good: "A disk fills up over months, and when it is full nobody knows what grew. `disk-report`
+  records the size of every folder once a day and shows which ones grew since last week."
+- **Absolute GitHub links everywhere** in the README, the LICENSE badge included. PyPI shows the
+  same README and does not resolve relative links. Put the repo's own default branch in them.
+  Links from one subpage to another may stay relative.
+- **Run the quick start as written** in an empty directory and paste the real output. When you
+  cannot run it, show the command without output and say so in the report; never invent output.
+  Prefer a command that needs no input file. When every useful one needs one, let the quick start
+  create a small sample first, so the reader can paste the whole block.
+- PLUGIN and MARKETPLACE are the `name` fields of `.claude-plugin/plugin.json` and
+  `.claude-plugin/marketplace.json`. A repo with a `SKILL.md` but without those files cannot be
+  installed that way: leave the section out and report it.
+- Contributor pages (`CONTRIBUTING.md`, `DEVELOPMENT.md`) come last in the documentation list.
+- A repo without a Python package (a skill, a browser add-on, a snippet collection) keeps the same
+  order; its quick start is its own real install step instead of uv.
+- Never write the current version number into prose, commands or file names; it is wrong after the
+  next release. Read it at run time.
+
+## Quick start install line
+
+```bash
+uv tool install --managed-python --python PYVER --exclude-newer "7 days" --exclude-newer-package "NAME=false" NAME
+```
+
+One line, because a line break with `\` does not work in PowerShell.
+
+`--exclude-newer "7 days"` is the cooldown: releases younger than a week are skipped, so a
+hijacked dependency that is pulled within that time never arrives.
+`--exclude-newer-package "NAME=false"` exempts the project's own package. Repeat the option for
+every dependency from the same owner, also one that comes in through another dependency: NAME's
+version floors can name a release younger than a week, and uv then installs an OLDER NAME without
+an error. Explain the cooldown in one sentence in the README and link the installation page for the
+rest. README and installation page carry exactly the same install line.
+
+**Python versions come from `pyproject.toml`, never from memory.** The declared versions are its
+`Programming Language :: Python :: X.Y` classifiers. The docs name exactly these, so a sentence
+such as "Python 3.8 or newer" is replaced by them, and PYVER is the highest of them (3.13 is higher
+than 3.9): `--managed-python --python PYVER` makes uv bring that Python itself. When there is no
+such classifier, or `requires-python` excludes one of them, do not pick a version: tell the user
+and ask.
+
+Run the line yourself before you publish it, or name it in the report as not executed. Compare the
+installed `--version` with the latest release: an older one means an exemption is missing. If the
+line does not resolve or build on PYVER, stop and do not write another version on your own: tell the
+user which package blocks it (uv's error names it) and ask.
+
+## Description and topics
+
+Derive both from what the program does for its user, not from how it is built.
+
+- Description: one sentence, what it does, no marketing words.
+- Topics: 8 to 20, lowercase with hyphens. The task, the thing it works on (device, protocol, file
+  format), the platforms, `cli` or `python-library`, the language, `claude-code` when it ships a
+  skill. Remove topics that are not true.
+
+```bash
+gh repo edit OWNER/REPO --description "..." --add-topic TOPIC --remove-topic OLD
+gh repo view OWNER/REPO --json description,repositoryTopics
+```
+
+Setting them changes the public page at once. When the user asked for the repo page, its
+description or its topics, set them; otherwise show the text and ask first. Read both back
+afterwards.
+
+## Badge and link check
+
+`<skill dir>` is this skill's base directory, printed when the skill loads.
+
+```bash
+uv run --script <skill dir>/scripts/check_links.py
+```
+
+Run it in the repo root: it reads every Markdown page below the folder it starts in, new files that
+git does not track yet included. To check only some pages, name them as arguments.
+
+It fetches every badge and every link a reader can click (not those inside code or HTML comments),
+checks each `#section` in this repo's pages, reads the text a badge shows, asks Codecov which
+branch it reports and how old the figure is, and prints one line per problem. Exit 0: no problem
+found. Exit 1: at least one line to handle. Exit 2: it could not run, or found no link at all.
+
+| Result      | Meaning                                    | Do                                   |
+|-------------|--------------------------------------------|--------------------------------------|
+| `broken`    | dead target, or a badge without data       | badge: badges.md; link: see below    |
+| `relative`  | works on GitHub, dead on the PyPI page     | make it absolute                     |
+| `failing`   | the badge works and reports a red build    | the badge is right: report the build |
+| `stale`     | the coverage figure is older than the code | find the refused upload: badges.md   |
+| `unchecked` | not proven either way, reason printed      | act on the reason, see below         |
+
+A `broken` link that is no badge: point it at the page's new address. If the page is gone for good,
+take the link out and keep the sentence only if it is still true without it.
+
+For `unchecked`, act on the reason:
+
+- refused, limited or no answer: run it again after a minute, then open the link yourself. Dead
+  there too: treat it as `broken`;
+- `not a public address`: open the link yourself first, because a proxy or VPN on your machine can
+  cause this for a good public page. If your readers cannot reach it, link a public page, show it as
+  code when it is an example, or take the link out and name the page in words;
+- links of another kind (`htps:`, `ftp:`): correct a typo, open a real one yourself.
+
+You may finish on exit 1 when only these lines remain, each named in the report with its reason:
+
+- a link to a page that is not merged yet;
+- a `failing` build;
+- an `unchecked` link that you opened yourself and that your readers can open too;
+- a repair that needs something only the user has, such as access to an account.
+
+Repair every other line first, on pages you did not touch as well.
+
+An absolute link to a page you have just created is `broken` until that page is on the default
+branch. Check that the file exists under that path in your working tree, and run the checker again
+after the merge; until then name these links in the report.
+
+Then open the coverage page itself in a browser: it is built by JavaScript, so no script sees
+whether it shows a chart or "No coverage reports found". Without a browser, say in the report that
+it was not looked at.
+
+PyPI shows the README of the latest RELEASE, so a repaired README appears there only after the
+next one: say so in the report. Before that release, build the package and check that PyPI can
+render it, in an empty temporary folder DIR:
+`uv build --out-dir DIR && uvx twine check --strict DIR/*`.
+
+## Check the whole documentation
+
+Do this after every README job, a small repair included. Check in both directions: everything the
+program has is documented, and everything documented exists.
+
+| Compare                                              | With                                                    |
+|------------------------------------------------------|---------------------------------------------------------|
+| every command and option in `--help`, all levels     | the command-line page                                   |
+| defaults, environment variables, exit codes          | the code; provoke each exit code you can                |
+| the public names (`__all__`) and their signatures    | the API page                                            |
+| every example in every page                          | its real output: run it                                 |
+| the shipped skill (`skills/*/SKILL.md`)              | `--help`, the exports, and the pages                    |
+| installation page                                    | Python classifiers, release assets, a real install      |
+| configuration page                                   | the default config file                                 |
+| links between pages, text naming a page or a section | the files as they are now                               |
+
+Fix what is wrong in the same job, not as a follow-up. That includes the shipped skill: correct
+every command, option and default in it that the program does not have. Load
+`bitranox:meta-skill-writer` BEFORE you edit it: a skill has its own test and version rules. When
+the program itself is wrong, do not bend the docs around it: report the defect. A command you
+cannot run (it needs hardware, an account, another operating system) is compared with the code and
+named in the report as not executed.
+
+## Common mistakes
+
+| Mistake                                                         | Instead                                                           |
+|-----------------------------------------------------------------|-------------------------------------------------------------------|
+| Removing the coverage badge because it reads "unknown"          | Name the branch in badge and link; see references/badges.md       |
+| Taking HTTP 200 as proof that a badge works                     | Read the text it shows                                            |
+| Finding a percentage by searching the raw SVG for `%`           | Strip the tags first: colour gradients contain `100%`             |
+| The full command table in the README "for convenience"          | One command in the quick start, the rest on the command-line page |
+| Keeping pip or pipx "for people without uv"                     | The page starts by installing uv                                  |
+| `name-1.4.0-linux` in the download command                      | Look the latest tag up in the command                             |
+| Exempting only NAME from the cooldown                           | Exempt the same owner's libraries too, compare `--version`        |
+| Checking only the pages you edited                              | The whole documentation and the shipped skill                     |
+| An HTML comment or TODO left in the README for the user to fill | Leave it out, and name it in the report                           |
+
+For prose, `bitranox:write-humanize-en` or `bitranox:write-humanize-de`; for architecture pages
+`bitranox:docs-write-architecture`.

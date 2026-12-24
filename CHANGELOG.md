@@ -29,6 +29,26 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.12.0]
+
+### Added
+
+- New skill `docs-write-readme`: writes or repairs a repository's README and checks the
+  documentation behind it. The README opens with why the program exists and stays short;
+  installation, command-line parameters, Python API and configuration get their own pages. The
+  installation page uses uv only, with a cooldown and uv's own Python in the highest version
+  `pyproject.toml` declares, and covers programs shipped as release files. Badges are kept and repaired, GitHub description and topics are set,
+  and the whole documentation, the repo's own skill included, is compared with the program.
+- `docs-write-readme/scripts/check_links.py`: fetches every badge and link in Markdown files and
+  reads what a badge shows, since a broken badge answers HTTP 200. It reports badges without data,
+  dead targets and sections, links that are dead on PyPI, red builds, and coverage figures older
+  than the code. It runs with `uv run --script`, which brings the Markdown reader it needs.
+
+### Fixed
+
+- The commit gate looks for `markdown-it-py` by its module name `markdown_it`, so a CI package list
+  that names it can be met.
+
 ## [13.11.0]
 
 ### Added

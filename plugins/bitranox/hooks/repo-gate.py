@@ -1108,7 +1108,7 @@ def check_secrets(root: Path, stage: Stage | None = None) -> list[str]:
 # not on the import - so a missing dependency reads as a code defect. Measured: no lxml in the
 # interpreter running the gate turned a green tree into a convincing red one, and the reported
 # failure named an XML entity assertion, pointing at code nobody had touched in months.
-_PIP_TO_IMPORT = {"pyyaml": "yaml"}
+_PIP_TO_IMPORT = {"pyyaml": "yaml", "markdown-it-py": "markdown_it"}
 
 
 def ci_test_dependencies(root: Path) -> list[str]:

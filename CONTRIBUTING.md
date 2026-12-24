@@ -85,8 +85,8 @@ Keep the registry in sync, or the local pre-commit gate and CI (`hooks/repo-gate
   count there.
 - **Bump the version** per semver above (a rename is MAJOR; a new skill is MINOR).
 - **Ship tests** for any script the skill bundles (a `tests/` dir with passing pytest) - also gated.
-  Run them with CI's dependency set (`pytest PyYAML lxml defusedxml ruamel.yaml httpx2`, per
-  `.github/workflows/ci.yml`); a bare `pytest` reports failures that come from missing
+  Run them with CI's dependency set (`pytest PyYAML lxml defusedxml ruamel.yaml httpx2 mdit_py_plugins`,
+  per `.github/workflows/ci.yml`); a bare `pytest` reports failures that come from missing
   dependencies, not from real defects. Detail: "Every shipped Python script needs sibling tests"
   in `CLAUDE.md`.
 - **Verify before pushing.** Let the pre-push hook gate the push (see "Enable the pre-push hook" in

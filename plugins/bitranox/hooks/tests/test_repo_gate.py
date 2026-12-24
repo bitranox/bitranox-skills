@@ -3365,9 +3365,10 @@ def test_all_dependencies_present_reports_nothing(tmp_path):
     assert RG.check_test_dependencies(root, is_installed=lambda mod: True) == []
 
 
-def test_pyyaml_is_probed_by_its_import_name(tmp_path):
-    """PyYAML installs under one name and imports under another; probing the pip name always misses."""
-    root = _workflow(tmp_path, "pip install PyYAML")
+@pytest.mark.parametrize("package, module", [("PyYAML", "yaml"), ("markdown-it-py", "markdown_it")])
+def test_a_package_is_probed_by_its_import_name(tmp_path, package, module):
+    """Some install under one name and import under another; probing the pip name always misses."""
+    root = _workflow(tmp_path, f"pip install {package}")
     probed = []
 
     def record(mod):
@@ -3375,7 +3376,7 @@ def test_pyyaml_is_probed_by_its_import_name(tmp_path):
         return True
 
     RG.check_test_dependencies(root, is_installed=record)
-    assert probed == ["yaml"]
+    assert probed == [module]
 
 
 def test_a_workflow_that_cannot_be_read_reports_nothing(tmp_path):
@@ -3701,7 +3702,7 @@ def test_the_real_ci_workflow_still_declares_the_dependency_set():
     root = Path(__file__).resolve().parents[4]
     assert (root / ".github" / "workflows" / "ci.yml").exists(), root
     deps = RG.ci_test_dependencies(root)
-    assert deps == ["pytest", "PyYAML", "lxml", "defusedxml", "ruamel.yaml", "httpx2"], deps
+    assert deps == ["pytest", "PyYAML", "lxml", "defusedxml", "ruamel.yaml", "httpx2", "mdit_py_plugins"], deps
     assert len(deps) == len(set(deps)), "duplicated pip install lines double the dependency set"
 
 
