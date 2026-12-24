@@ -16,7 +16,23 @@ that names the step (config, ssh, share mapping, sync or timeout).
 
 - A project that lists Windows while no `[windows]` config exists fails with exit 2 naming the
   section. `BMK_SKIP_WINDOWS=1 make test` skips the stage for one run, and
-  `BMK_SKIP_WINDOWS=1 make push` pushes without it; the Linux stages run as usual.
+  `BMK_SKIP_WINDOWS=1 make push` pushes without it; the Linux stages run as usual. The next bullet
+  is the exception.
+- **A project tested only on Windows** lists nothing but `windows-*` runners in `[tool.ci].os`
+  (`os = ["windows-latest"]`). Run from Linux or macOS, its tests run on the Windows host and not
+  here:
+  - `make test`: lint, security and type checks here, pytest only on Windows. The coverage floor is
+    enforced in that Windows run; a `fail_under` above 0 needs pytest-cov in the `dev` extra and no
+    `--no-cov` in the project's own pytest options, or the stage refuses with exit 2.
+  - `make testintegration`: on Windows. `make test-all`: each version's pytest on Windows, its
+    pyright here. Neither checks the coverage floor.
+  - `make codecov` is unchanged: it runs the suite here, so tests that need Windows fail in it.
+  - `BMK_SKIP_WINDOWS=1` is refused (bmk exits 2) by `make test`, `make testintegration`,
+    `make test-all` and `make push`, which then pushes nothing: no test would run. While the host is
+    down `make push` cannot pass.
+  - Run on Windows itself, bmk tests locally and needs no `[windows]` config.
+  - A pipeline overlay that removes or replaces `windows_tests` moves the suite back to this machine,
+    where tests that need Windows fail. It never turns testing off.
 - `make push` runs it too, as part of its gate. `make test-windows` runs it alone, no Linux stage
   first, ignoring `[tool.ci].os` and the skip; `make test-windows FRESH=1` rebuilds the Windows
   venv first.
@@ -50,11 +66,13 @@ that names the step (config, ssh, share mapping, sync or timeout).
   `BMK___WINDOWS__<KEY>` environment variables or `--set windows.<key>=...`.
 - Only pytest runs there, with the same worker and marker decision as `make test`'s pytest stage.
   pyright already type-checks for every OS in `[tool.ci].os` on Linux, and coverage is measured on
-  Linux only.
+  Linux only, except for a project tested only on Windows (above).
 - It runs on ONE Python, the newest your classifiers declare, and has no option for another;
-  `make test-all` covers the other declared Pythons on Linux only. So a fault that only an older
-  Python shows on Windows (a child started with a fresh `env` dict on 3.10, say) passes the local
-  gate. To prove a fix for one, run the suite on the host under that interpreter by hand.
+  `make test-all` covers the other declared Pythons on Linux only, except for a project tested only
+  on Windows (above), whose `test-all` runs each of them there. So in every other project a fault
+  that only an older Python shows on Windows (a child started with a fresh `env` dict on 3.10, say)
+  passes the local gate. To prove a fix for one, run the suite on the host under that interpreter
+  by hand.
 - The checkout must lie below `local_share_root`, or the stage stops with
   `Windows gate could not run: <path> is not below windows.local_share_root (<root>)` (exit 2),
   after the Linux stages already rewrote the tree. Put a worktree you gate inside the share (the
@@ -181,7 +199,8 @@ include-package-data = true # optional (default): ship the entry package's data 
   A project with no table and no `TARGET` also exits 78 (`no targets`), so never call `build-exe`
   from another pipeline of a project that may lack the table.
   Through `make` every failure reads 2, so run `bmk build-exe` when the code matters.
-- `make release` on such a project also needs `gh`, a clean tree (untracked files count) and the
-  `test-all` pass; one failed target stops it before anything is pushed. When the upload fails after
-  the tag is pushed, release exits 1: run `make release` again, it takes the executables from the
-  cache and uploads them.
+- `make release` on such a project also needs a server for the release entry (`gh` for GitHub, a
+  usable `[gitea.<host>]` table for a Gitea; `release-and-push.md`), a clean tree (untracked files
+  count) and the `test-all` pass; one failed target stops it before anything is pushed. When the
+  upload fails after the tag is pushed, release exits 1: run `make release` again, it takes the
+  executables from the cache and uploads them.

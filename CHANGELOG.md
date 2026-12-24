@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.12.1]
+
+### Changed
+
+- `devops-bmk`: `make release` and `make ship` for a project on a self-hosted Gitea: the
+  `[gitea.<host>]` table, what happens in each case (what is pushed, the exit code), and how to get
+  the release entry for a tag that was pushed without one. Also projects whose `[tool.ci].os` lists
+  only Windows runners: which checks run on the Windows host, and that `BMK_SKIP_WINDOWS=1` is
+  refused there. The text describes bmk 3.42.0.
+
 ## [13.12.0]
 
 ### Added

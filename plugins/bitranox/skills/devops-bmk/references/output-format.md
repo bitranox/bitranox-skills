@@ -25,7 +25,9 @@ lines can land out
 of order. The independent control is the coverage report: bmk deletes `coverage.xml` (the
 `[tool.scripts.test] coverage-report-file` setting, which defaults to it) before pytest runs and
 writes it again only after the tests AND the `fail_under` floor passed, so an mtime inside the run's
-window (`ls -la --time-style=full-iso coverage.xml` against `date`) proves both. Re-run only if
+window (`ls -la --time-style=full-iso coverage.xml` against `date`) proves both. (Not for a project
+tested only on Windows: its `make test` leaves `coverage.xml` alone, so an old file says nothing;
+prove that run with `--human`, whose log has `Windows tests PASSED on <host>`.) Re-run only if
 either check fails, and then in the FOREGROUND, whose exit status is the gate's own (a backgrounded
 compound's completion notice is not). A failed run prints a `[<stage>] (exit code: N)` block per
 failing stage (next paragraph): read those blocks before re-running anything. A failing `pytest`
@@ -39,7 +41,9 @@ writes `bmk: Windows tests skipped (BMK_SKIP_WINDOWS=1)` on stderr), so a skippe
 that tested on Windows end with the same `{"result":"pass","stages":N,"scripts":M}`, and JSON mode
 prints no `Windows tests PASSED on <host>` line. To prove the Windows half ran, run the gate in
 text mode and require that line, or run `make test-windows` alone, whose verdict covers only the
-Windows run.
+Windows run. A project whose `[tool.ci].os` lists only Windows runners is the exception: bmk refuses
+the skip there, so its passing verdict includes the Windows run, unless a pipeline overlay removed or
+replaced `windows_tests`: the suite then ran on this machine.
 
 **A stage missing from a failed run is not a stage that passed.** Order groups run one after
 another and the first group with a failure ends the run, so no stage of a LATER group ran at all.
