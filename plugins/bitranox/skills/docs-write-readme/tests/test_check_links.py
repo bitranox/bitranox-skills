@@ -1,5 +1,6 @@
 """Tests for check_links.py: pages go in as files, the network is a table of replies."""
 
+import contextlib
 import datetime as dt
 import http.client
 import http.server
@@ -622,13 +623,36 @@ def test_the_script_can_be_imported_without_its_package():
 # ---- hostile pages -----------------------------------------------------------------------------
 
 
+@contextlib.contextmanager
+def _one_core():
+    """Keep this process on one core while it is timed: fast and slow cores differ up to 3x."""
+    if not hasattr(os, "sched_setaffinity"):
+        yield
+        return
+    allowed = os.sched_getaffinity(0)
+    # Chosen by process id: parallel test workers all on one core would only queue up there.
+    os.sched_setaffinity(0, {sorted(allowed)[os.getpid() % len(allowed)]})
+    try:
+        yield
+    finally:
+        os.sched_setaffinity(0, allowed)
+
+
 def _seconds(work, text):
-    best = float("inf")
-    for _ in range(3):
-        start = time.process_time()
-        work(text)
-        best = min(best, time.process_time() - start)
-    return best
+    start = time.process_time()
+    work(text)
+    return time.process_time() - start
+
+
+def _arm_times(work, small, large):
+    """CPU seconds for both texts, from the round with the middle ratio.
+
+    The arms take turns: a machine that changes speed once spoils one round of three, while the
+    best time of each arm on its own would pair a fast small arm with a slow large one."""
+    with _one_core():
+        rounds = [(_seconds(work, small), _seconds(work, large)) for _ in range(3)]
+    rounds.sort(key=lambda arms: arms[1] / arms[0] if arms[0] > 0 else float("inf"))
+    return rounds[1]
 
 
 def _links(text):
@@ -647,8 +671,16 @@ def _links(text):
     (cl.badge_text, "", "<title>", ""),
 ])
 def test_time_grows_linearly(work, head, unit, tail):
-    small, large = (_seconds(work, head + unit * count + tail) for count in (4000, 32000))
+    small, large = _arm_times(work, *(head + unit * count + tail for count in (4000, 32000)))
     assert large < 0.05 or large < 25 * small
+
+
+def test_the_growth_check_sees_a_quadratic_scan():
+    def scan(text):
+        return [sum(1 for _ in text) for _ in range(len(text) // 200)]
+
+    small, large = _arm_times(scan, "a" * 4000, "a" * 32000)
+    assert large >= 0.05 and large >= 25 * small
 
 
 @pytest.mark.parametrize("url", ["http://[bad/x", "//[x", "http:///x", "http://h:99999/"])

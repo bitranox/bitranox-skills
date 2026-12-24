@@ -40,6 +40,11 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   no such statement, and the owner is told. Every statement on the page is checked against its source
   (Python versions, test files, CI workflows, commands), and the page is checked for what is missing.
 
+### Fixed
+
+- `docs-write-readme`: the test that checks the link checker's linear run time no longer fails on a
+  heavily loaded machine.
+
 ## [13.12.1]
 
 ### Changed

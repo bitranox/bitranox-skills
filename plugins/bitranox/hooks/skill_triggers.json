@@ -958,7 +958,9 @@
   "badge",
   "codecov",
   "coverage",
-  "command-line"
+  "command-line",
+  "ai-stance.md",
+  "ai-transparency.md"
  ],
  "files-edit-json": [
   "creating",
