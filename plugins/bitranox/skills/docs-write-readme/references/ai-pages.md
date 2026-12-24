@@ -39,7 +39,8 @@ keeps its own structure: add what is missing from the list and correct the rest.
    since the page was last touched (`git log -1 --format=%cs -- ai-transparency.md`, then the
    changelog from that date). A decision that is already on the page and that only the code supports
    stays: correct it to what the code does and ask the owner about it in the report.
-3. **Where AI was used** in this project.
+3. **Where AI was used** in this project. Do not point out that the commits have no AI co-author
+   line, and remove such a remark from an existing page.
 4. **What has been checked:** the checks as they run now, see below.
 5. **Checking it yourself:** links to the source, the tests and the documents a reader can open.
 6. **License.**

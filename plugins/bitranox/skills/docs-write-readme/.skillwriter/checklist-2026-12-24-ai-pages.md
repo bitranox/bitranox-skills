@@ -53,9 +53,14 @@ second is updated in every README job, with the review by hand and the end-to-en
 - [x] Declined, the probe had no tools: sources it could not open.
 - [x] Declined, covered by step 7 of SKILL.md: faults of the project found on the way.
 
+## No remark about a missing co-author line
+
+- [x] RED (opus and haiku, 2 cells): both keep "with no AI co-author line" on the page.
+- [x] GREEN (opus and haiku, 2 cells): both remove it and keep the rest of the sentence.
+
 ## Quality
 - [x] Text test passes; line width, fences and code spans of the added lines are clean. The one long
       line is the `curl` command.
 - [x] Description measured under 1024 characters; the body stays under 20,000 characters.
 - [x] Present tense, no version history, no real address.
-Decisions: d-20261224-f9bb52eb, d-20261224-e7667616, d-20261224-42ee7fa8, d-20261224-6087783e, d-20261224-09298f64, d-20261224-0790557c
+Decisions: d-20261224-f9bb52eb, d-20261224-e7667616, d-20261224-42ee7fa8, d-20261224-6087783e, d-20261224-09298f64, d-20261224-0790557c, d-20261224-ec2b5530

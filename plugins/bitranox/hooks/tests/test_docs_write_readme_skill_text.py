@@ -110,6 +110,7 @@ def test_readme_template_links_both_ai_pages():
         "When a repository has no end-to-end tests, leave that statement out of the page",
         "### Check every statement, in both directions",
         "**Complete:** then go the other way",
+        "Do not point out that the commits have no AI co-author line",
     ),
 )
 def test_ai_page_reference_states_what_each_statement_rests_on(statement):
