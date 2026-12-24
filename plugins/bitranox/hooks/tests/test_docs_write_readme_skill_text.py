@@ -17,7 +17,8 @@ SKILL_DIR = Path(__file__).resolve().parents[2] / "skills" / "docs-write-readme"
 SKILL = SKILL_DIR / "SKILL.md"
 INSTALL_PAGE = SKILL_DIR / "references" / "install-page.md"
 BADGES = SKILL_DIR / "references" / "badges.md"
-PAGES = (SKILL, INSTALL_PAGE, BADGES)
+AI_PAGES = SKILL_DIR / "references" / "ai-pages.md"
+PAGES = (SKILL, INSTALL_PAGE, BADGES, AI_PAGES)
 KEPT_AFTER_COMPACTION = 20_000 - 200  # characters of the body, less the "Base directory" line
 MUST_HOLD = (
     "**Why comes first.** Directly under the badges, before any install line",
@@ -32,6 +33,9 @@ MUST_HOLD = (
     "The API page covers every public name",
     "everything the program has is documented, and everything documented exists",
     "That includes the shipped skill",
+    "**`ai-stance.md` is never edited**, not even to repair a link the checker calls `broken`",
+    "**`ai-transparency.md` is updated in every README job** and describes this project, with the review by hand and the end-to-end tests",
+    "Never leave out an AI page the repo has",
 )
 README_HEADINGS = (
     "## What you can use it for",
@@ -91,6 +95,27 @@ def test_readme_template_keeps_its_sections_in_order():
     assert positions == sorted(positions)
 
 
+def test_readme_template_links_both_ai_pages():
+    lines = _read(SKILL).split("\n")
+    documentation = lines[lines.index("## Documentation") : lines.index("## License")]
+    assert [line for line in documentation if line.endswith("/ai-stance.md)")] != []
+    assert [line for line in documentation if line.endswith("/ai-transparency.md)")] != []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    (
+        "Do not change a word, a link or the formatting",
+        "all code is always reviewed by hand",
+        "When a repository has no end-to-end tests, leave that statement out of the page",
+        "### Check every statement, in both directions",
+        "**Complete:** then go the other way",
+    ),
+)
+def test_ai_page_reference_states_what_each_statement_rests_on(statement):
+    assert statement in _flat(_read(AI_PAGES))
+
+
 def test_every_install_command_carries_every_option():
     commands = _install_commands()
     assert len(commands) == 3
@@ -116,7 +141,7 @@ def test_codecov_form_names_the_branch_in_badge_and_link():
     assert "app.codecov.io/gh/OWNER/REPO/tree/BRANCH" in text
 
 
-@pytest.mark.parametrize("page", ("references/install-page.md", "references/badges.md"))
+@pytest.mark.parametrize("page", ("references/install-page.md", "references/badges.md", "references/ai-pages.md"))
 def test_skill_routes_to_each_reference_page(page):
     assert page in _read(SKILL)
     assert (SKILL_DIR / page).is_file()

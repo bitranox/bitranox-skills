@@ -29,6 +29,17 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.13.0]
+
+### Added
+
+- `docs-write-readme`: the README's documentation list links `ai-stance.md` and
+  `ai-transparency.md`. `ai-stance.md` is never edited. `ai-transparency.md` is brought up to date in
+  every README job and describes its own project, with the review by hand and the end-to-end tests:
+  which files, what they run against and when they run. A repository without end-to-end tests makes
+  no such statement, and the owner is told. Every statement on the page is checked against its source
+  (Python versions, test files, CI workflows, commands), and the page is checked for what is missing.
+
 ## [13.12.1]
 
 ### Changed

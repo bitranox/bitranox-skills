@@ -1,6 +1,6 @@
 ---
 name: docs-write-readme
-description: Use when a README (README.md), an INSTALL.md or installation guide, GitHub topics or badges need writing, shortening or repair - a badge or Codecov coverage page that shows "unknown", "no status", "not found" or an old figure, a README that opens with installation instead of why the program exists, a README grown long with option tables or API listings, a missing page for command-line parameters or the Python API, a repo description that is missing or wrong, a dead link in the docs, or user documentation and a shipped skill that no longer match the program.
+description: Use when a README (README.md), an INSTALL.md or installation guide, GitHub topics or badges need writing, shortening or repair - a badge or Codecov coverage page that shows "unknown", "no status", "not found" or an old figure, a README that opens with installation instead of why the program exists, a README grown long with option tables or API listings, a missing page for command-line parameters or the Python API, a repo description that is missing or wrong, a dead link in the docs, user documentation and a shipped skill that no longer match the program, or an ai-stance.md or ai-transparency.md page that is not linked or out of date.
 ---
 
 # Write a README and check the documentation behind it
@@ -14,10 +14,11 @@ the program.
 
 Use the Read tool to load referenced files identified as relevant for full details.
 
-| Topic                                                                                                                        | File                       |
-|------------------------------------------------------------------------------------------------------------------------------|----------------------------|
+| Topic                                                                                                                           | File                       |
+|---------------------------------------------------------------------------------------------------------------------------------|----------------------------|
 | Installation page: uv first, cooldown, Python version, library use, binaries and packages, checksum, update, uninstall, Windows | references/install-page.md |
-| Badges: repair table, Codecov "unknown" or old figure, what the link checker cannot judge                                    | references/badges.md       |
+| Badges: repair table, Codecov "unknown" or old figure, what the link checker cannot judge                                       | references/badges.md       |
+| AI pages: `ai-stance.md` never edited, `ai-transparency.md` per project, review by hand, end-to-end tests                       | references/ai-pages.md     |
 
 ## Must-hold rules
 
@@ -37,6 +38,12 @@ Use the Read tool to load referenced files identified as relevant for full detai
    text "unknown". Each badge's link target must show the data too.
 7. **Never write a claim you did not check** against the program: run it, read the code, or leave
    the claim out and say so in your report.
+8. **`ai-stance.md` is never edited**, not even to repair a link the checker calls `broken`: it is
+   one text for all repositories of its owner. Report what is wrong with it.
+9. **`ai-transparency.md` is updated in every README job** and describes this project, with
+   the review by hand and the end-to-end tests. Check every statement on it for correctness and
+   the page for completeness: Python versions, tests, CI, decisions. Read references/ai-pages.md
+   first: it names the source for each statement and says when one stays out.
 
 ## Steps
 
@@ -46,12 +53,14 @@ Use the Read tool to load referenced files identified as relevant for full detai
 2. **Write the README** in the order below.
 3. **Write the subpages.** Keep the file names a repo already has; for a new page use these:
 
-   | Page                    | File              | Write it when                                     |
-   |-------------------------|-------------------|---------------------------------------------------|
-   | Installation            | `INSTALL.md`      | always, when there is something to install        |
-   | Command-line parameters | `docs/usage.md`   | the program has a command line                    |
-   | Python API              | `docs/library.md` | the package has a public API meant to be imported |
-   | Configuration           | `CONFIG.md`       | the program reads a configuration file            |
+   | Page                    | File                 | Write it when                                                     |
+   |-------------------------|----------------------|-------------------------------------------------------------------|
+   | Installation            | `INSTALL.md`         | always, when there is something to install                        |
+   | Command-line parameters | `docs/usage.md`      | the program has a command line                                    |
+   | Python API              | `docs/library.md`    | the package has a public API meant to be imported                 |
+   | Configuration           | `CONFIG.md`          | the program reads a configuration file                            |
+   | AI transparency         | `ai-transparency.md` | see references/ai-pages.md                                        |
+   | AI stance               | `ai-stance.md`       | never written or edited; when missing, see references/ai-pages.md |
 
    The command-line page covers every command, option, default, environment variable and exit
    code. The API page covers every public name with signature, return value, exceptions and one
@@ -95,6 +104,8 @@ Use the Read tool to load referenced files identified as relevant for full detai
 - [Command line](https://github.com/OWNER/REPO/blob/main/docs/usage.md)
 - [Python API](https://github.com/OWNER/REPO/blob/main/docs/library.md)
 - [Configuration](https://github.com/OWNER/REPO/blob/main/CONFIG.md)
+- [AI stance](https://github.com/OWNER/REPO/blob/main/ai-stance.md)
+- [AI transparency](https://github.com/OWNER/REPO/blob/main/ai-transparency.md)
 
 ## License
 
@@ -117,7 +128,10 @@ Use the Read tool to load referenced files identified as relevant for full detai
 - PLUGIN and MARKETPLACE are the `name` fields of `.claude-plugin/plugin.json` and
   `.claude-plugin/marketplace.json`. A repo with a `SKILL.md` but without those files cannot be
   installed that way: leave the section out and report it.
-- Contributor pages (`CONTRIBUTING.md`, `DEVELOPMENT.md`) come last in the documentation list.
+- The documentation list names the pages the repo has, in this order: the user pages, further
+  pages such as the changelog, the two AI pages, and the contributor pages (`CONTRIBUTING.md`,
+  `DEVELOPMENT.md`) last. Never leave out an AI page the repo has; what to do when one is missing
+  is in references/ai-pages.md. Link no page that does not exist.
 - A repo without a Python package (a skill, a browser add-on, a snippet collection) keeps the same
   order; its quick start is its own real install step instead of uv.
 - Never write the current version number into prose, commands or file names; it is wrong after the
@@ -209,6 +223,7 @@ You may finish on exit 1 when only these lines remain, each named in the report 
 
 - a link to a page that is not merged yet;
 - a `failing` build;
+- a `broken` link in `ai-stance.md`, which you do not edit;
 - an `unchecked` link that you opened yourself and that your readers can open too;
 - a repair that needs something only the user has, such as access to an account.
 
@@ -232,23 +247,24 @@ render it, in an empty temporary folder DIR:
 Do this after every README job, a small repair included. Check in both directions: everything the
 program has is documented, and everything documented exists.
 
-| Compare                                              | With                                                    |
-|------------------------------------------------------|---------------------------------------------------------|
-| every command and option in `--help`, all levels     | the command-line page                                   |
-| defaults, environment variables, exit codes          | the code; provoke each exit code you can                |
-| the public names (`__all__`) and their signatures    | the API page                                            |
-| every example in every page                          | its real output: run it                                 |
-| the shipped skill (`skills/*/SKILL.md`)              | `--help`, the exports, and the pages                    |
-| installation page                                    | Python classifiers, release assets, a real install      |
-| configuration page                                   | the default config file                                 |
-| links between pages, text naming a page or a section | the files as they are now                               |
+| Compare                                              | With                                                                |
+|------------------------------------------------------|---------------------------------------------------------------------|
+| every command and option in `--help`, all levels     | the command-line page                                               |
+| defaults, environment variables, exit codes          | the code; provoke each exit code you can                            |
+| the public names (`__all__`) and their signatures    | the API page                                                        |
+| every example in every page                          | its real output: run it                                             |
+| the shipped skill (`skills/*/SKILL.md`)              | `--help`, the exports, and the pages                                |
+| installation page                                    | Python classifiers, release assets, a real install                  |
+| configuration page                                   | the default config file                                             |
+| links between pages, text naming a page or a section | the files as they are now                                           |
+| `ai-transparency.md`                                 | test files, test gate, CI workflow, Python classifiers, git history |
 
-Fix what is wrong in the same job, not as a follow-up. That includes the shipped skill: correct
-every command, option and default in it that the program does not have. Load
-`bitranox:meta-skill-writer` BEFORE you edit it: a skill has its own test and version rules. When
-the program itself is wrong, do not bend the docs around it: report the defect. A command you
-cannot run (it needs hardware, an account, another operating system) is compared with the code and
-named in the report as not executed.
+Fix what is wrong in the same job, not as a follow-up; `ai-stance.md` is the one exception, see rule
+8. That includes the shipped skill: correct every command, option and default in it that the program
+does not have. Load `bitranox:meta-skill-writer` BEFORE you edit it: a skill has its own test and
+version rules. When the program itself is wrong, do not bend the docs around it: report the defect.
+A command you cannot run (it needs hardware, an account, another operating system) is compared with
+the code and named in the report as not executed.
 
 ## Common mistakes
 
@@ -262,6 +278,8 @@ named in the report as not executed.
 | `name-1.4.0-linux` in the download command                      | Look the latest tag up in the command                             |
 | Exempting only NAME from the cooldown                           | Exempt the same owner's libraries too, compare `--version`        |
 | Checking only the pages you edited                              | The whole documentation and the shipped skill                     |
+| Repairing a dead link or a clumsy sentence in `ai-stance.md`    | Leave the file as it is and report it                             |
+| "Has end-to-end tests" without naming a test file               | Name the files and when they run, or leave it out                 |
 | An HTML comment or TODO left in the README for the user to fill | Leave it out, and name it in the report                           |
 
 For prose, `bitranox:write-humanize-en` or `bitranox:write-humanize-de`; for architecture pages
