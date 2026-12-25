@@ -12,6 +12,14 @@ does and what you can do with it, shows one quick start, and links to subpages f
 else. The job ends only when the WHOLE documentation, the repo's shipped skill included, matches
 the program.
 
+**A README job is for the user's own repos.** In a repo that is not ours, or a pull request to one,
+its README stays as it is, also when it is their only page: document your change on the other pages
+where that project does, in its own form, and report what it makes false or incomplete in the
+README. Which repo counts as ours: references/review.md.
+
+**When you review a change** (reviewer 10 of `bitranox:coding-full-review`), references/review.md
+replaces the steps below: you report, and edit nothing.
+
 Use the Read tool to load referenced files identified as relevant for full details.
 
 | Topic                                                                                                                | File                           |
@@ -21,6 +29,7 @@ Use the Read tool to load referenced files identified as relevant for full detai
 | AI pages: `ai-stance.md` never edited, `ai-transparency.md` per project, review by hand, end-to-end tests            | references/ai-pages.md         |
 | Licences: third-party parts we ship, licences of dependencies, GPL, no licence, notices in a binary                  | references/licences.md         |
 | Explore the code: GitDiagram, DeepWiki link and badge, first indexing, "Not Indexed", a wrong arrow                  | references/explore-the-code.md |
+| Review documentation without editing it: scope (whose repo, fork, pull request), what to check, the report           | references/review.md           |
 | The repo ships a Claude Code skill: is it in the public catalogue, new row, wrong row, pull request                  | references/skill-catalogue.md  |
 
 ## Must-hold rules
@@ -234,29 +243,14 @@ found. Exit 1: at least one line to handle. Exit 2: it could not run, or found n
 | `relative`  | works on GitHub, dead on the PyPI page     | make it absolute                     |
 | `failing`   | the badge works and reports a red build    | the badge is right: report the build |
 | `stale`     | the coverage figure is older than the code | find the refused upload: badges.md   |
-| `unchecked` | not proven either way, reason printed      | act on the reason, see below         |
+| `unchecked` | not proven either way, reason printed      | act on the reason: badges.md         |
 
 A `broken` link that is no badge: point it at the page's new address. If the page is gone for good,
 take the link out and keep the sentence only if it is still true without it.
 
-For `unchecked`, act on the reason:
-
-- refused, limited or no answer: run it again after a minute, then open the link yourself. Dead
-  there too: treat it as `broken`;
-- `not a public address`: open the link yourself first, because a proxy or VPN on your machine can
-  cause this for a good public page. If your readers cannot reach it, link a public page, show it as
-  code when it is an example, or take the link out and name the page in words;
-- links of another kind (`htps:`, `ftp:`): correct a typo, open a real one yourself.
-
-You may finish on exit 1 when only these lines remain, each named in the report with its reason:
-
-- a link to a page that is not merged yet;
-- a `failing` build;
-- a `broken` link in `ai-stance.md`, which you do not edit;
-- an `unchecked` link that you opened yourself and that your readers can open too;
-- a repair that needs something only the user has, such as access to an account.
-
-Repair every other line first, on pages you did not touch as well.
+What to do with `unchecked` lines, and which lines may stay when you finish on exit 1, is in
+references/badges.md, "Finish the check". Repair every other line, on pages you did not touch as
+well.
 
 An absolute link to a page you have just created is `broken` until that page is on the default
 branch. Check that the file exists under that path in your working tree, and run the checker again

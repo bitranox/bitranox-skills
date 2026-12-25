@@ -139,7 +139,9 @@ such file:
 - **A part from section 5 inside it** is the first point of your report, with the question from
   section 5.
 
-When notices are missing, report it with a proposed fix: the change belongs to the build.
+When notices are missing, report it with a proposed fix: the change belongs to the build. **Missing
+notices do not hold back a release** the user has approved: it goes out with every part in it, and
+the report says which texts are still missing in it.
 
 ## 5. When the user decides
 

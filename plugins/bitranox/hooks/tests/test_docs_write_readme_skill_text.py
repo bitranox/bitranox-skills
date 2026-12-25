@@ -23,9 +23,12 @@ AI_PAGES = SKILL_DIR / "references" / "ai-pages.md"
 LICENCES = SKILL_DIR / "references" / "licences.md"
 EXPLORE = SKILL_DIR / "references" / "explore-the-code.md"
 CATALOGUE = SKILL_DIR / "references" / "skill-catalogue.md"
-PAGES = (SKILL, INSTALL_PAGE, BADGES, AI_PAGES, LICENCES, EXPLORE, CATALOGUE)
+REVIEW = SKILL_DIR / "references" / "review.md"
+PAGES = (SKILL, INSTALL_PAGE, BADGES, AI_PAGES, LICENCES, EXPLORE, CATALOGUE, REVIEW)
 KEPT_AFTER_COMPACTION = 20_000 - 200  # characters of the body, less the "Base directory" line
 MUST_HOLD = (
+    "**A README job is for the user's own repos.** In a repo that is not ours, or a pull request to one, its README stays as it is",
+    "**When you review a change** (reviewer 10 of `bitranox:coding-full-review`), references/review.md replaces the steps below: you report, and edit nothing.",
     "**Why comes first.** Directly under the badges, before any install line",
     "**The Python package is installed with uv only**, with a cooldown and uv's own Python in the"
     " highest version `pyproject.toml` declares",
@@ -67,7 +70,28 @@ EXPLORE_RULES = (
     "the user named for this (none named: ask; never take the account's)",
     "Until you see the wiki, add neither badge nor link, keep a badge that is already there",
 )
+REVIEW_RULES = (
+    "Where SKILL.md or another page of this skill says write, fix, set, add or ask, you write a finding or an open question instead",
+    "no edit in the checkout",
+    "no `gh repo edit`, no `gh workflow run`, no fork, pull request, comment or DeepWiki form",
+    "OWNER/REPO is the repo the change goes INTO",
+    "Always name it, because without a name `gh` can answer for the repo a fork came from",
+    "do not ask it about a GitHub repo of the same name",
+    "A fork under the user's own account is not ours, and neither is a pull request to another project",
+    'write "not ours, because <command> failed"',
+    "The scope is the first line of your report",
+    "appear nowhere in your report, not as a predating defect",
+    "Not ours: the README is not edited; what the change makes false in it is for the user to raise",
+    "The range caused it when the page was right at the base",
+    "a silent page that leads its reader into the new refusal misleads like a wrong one",
+    "A shipped part whose licence text is missing from the built package is a finding",
+    "Neither holds back a release",
+    "**The README's form is ONE finding,** however many rules it breaks",
+    "**For the user** is a section of your report, not a finding",
+    "leave `uv self update` out",
+)
 LICENCE_RULES = (
+    "**Missing notices do not hold back a release** the user has approved",
     "The licence text with its copyright line lies beside the part and is in the BUILT wheel and sdist",
     '**"Unmodified" needs proof:** the checksum of our file equals the checksum of the upstream file',
     "When we ship nothing of others, the first sentence is the whole section",
@@ -209,6 +233,24 @@ def test_licence_page_states_each_rule(rule):
 @pytest.mark.parametrize("rule", CATALOGUE_RULES)
 def test_catalogue_page_states_each_rule(rule):
     assert _flat(rule) in _flat(_read(CATALOGUE))
+
+
+@pytest.mark.parametrize("rule", REVIEW_RULES)
+def test_review_page_states_each_rule(rule):
+    assert rule in _flat(_read(REVIEW))
+
+
+def test_review_page_tries_the_install_line_only_with_directories_of_its_own():
+    snippet = _read(REVIEW).split("T=$(mktemp -d)", 1)[1].split("```", 1)[0]
+    for name in ("HOME", "UV_CACHE_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_PYTHON_INSTALL_DIR"):
+        assert re.search(rf'\b{name}="\$T', snippet), f"{name} still points at the user's own"
+
+
+def test_the_checker_lines_that_may_stay_are_on_the_badge_page():
+    assert 'references/badges.md, "Finish the check"' in _flat(_read(SKILL))
+    page = _flat(_read(BADGES).split("## Finish the check", 1)[1].split("\n## ", 1)[0])
+    assert "For `unchecked`, act on the reason:" in page
+    assert "You may finish on exit 1 when only these lines remain" in page
 
 
 def test_body_fits_into_what_a_compaction_keeps():

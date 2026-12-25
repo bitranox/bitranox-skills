@@ -66,6 +66,27 @@ README shows a broken picture. Keep the link and take the picture from shields.i
 DeepWiki refuses scripts too, so the checker reports the link as `unchecked`: open the page in a
 browser.
 
+## Finish the check
+
+For `unchecked`, act on the reason:
+
+- refused, limited or no answer: run it again after a minute, then open the link yourself. Dead
+  there too: treat it as `broken`;
+- `not a public address`: open the link yourself first, because a proxy or VPN on your machine can
+  cause this for a good public page. If your readers cannot reach it, link a public page, show it as
+  code when it is an example, or take the link out and name the page in words;
+- links of another kind (`htps:`, `ftp:`): correct a typo, open a real one yourself.
+
+You may finish on exit 1 when only these lines remain, each named in the report with its reason:
+
+- a link to a page that is not merged yet;
+- a `failing` build;
+- a `broken` link in `ai-stance.md`, which you do not edit;
+- an `unchecked` link that you opened yourself and that your readers can open too;
+- a repair that needs something only the user has, such as access to an account.
+
+Repair every other line first, on pages you did not touch as well.
+
 ## What the checker cannot judge
 
 - Whether the coverage PAGE shows data. It is built in the browser, and the server answers 200 for

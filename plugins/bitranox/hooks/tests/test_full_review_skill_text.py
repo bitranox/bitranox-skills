@@ -3,7 +3,8 @@
 The skill is a fixed reviewer table, two stages and an order. Each test pins one of them, so an
 edit that drops a reviewer, moves consistency or documentation back into the first stage, lets the
 documentation reviewer take its pages from the diff or drop the packaging text fields from its
-list, stops fixing a pre-existing documentation defect in a commit of its own, points at a script
+list, stops fixing a pre-existing documentation defect of the user's own repo in a commit of its
+own, lets a fixer edit the README of a repo that is not the user's, points at a script
 or rubric that no longer exists, or stops the requesting skill from proposing the full review
 fails here instead of reaching readers. The router test checks that a user's review request surfaces
 the skill from the shipped trigger map.
@@ -25,10 +26,6 @@ SKILL = "coding-full-review"
 REQUESTING = "process-review-requesting-code-review"
 REFERENCE = re.compile(r"bitranox:([a-z0-9][a-z0-9-]*[a-z0-9])")
 TABLE_ROW = re.compile(r"^\| ([0-9]+) +\| ([0-9]+) +\| `bitranox:([a-z0-9-]+)` +\|", re.MULTILINE)
-DOCS_ROW = re.compile(
-    r"^\| 10 +\| 2 +\| no skill; follows \"The documentation reviewer \(10\)\" below +\|",
-    re.MULTILINE,
-)
 PLUGIN_PATH = re.compile(r"\$CLAUDE_PLUGIN_ROOT/(skills/[A-Za-z0-9_./-]+)")
 
 EXPECTED_ORDER = [
@@ -41,7 +38,9 @@ EXPECTED_ORDER = [
     (7, 1, "coding-refactoring"),
     (8, 1, "coding-performance-review"),
     (9, 2, "coding-consistency"),
+    (10, 2, "docs-write-readme"),
 ]
+DOCS_REVIEW = SKILLS_DIR / "docs-write-readme" / "references" / "review.md"
 
 
 def _raw(skill=SKILL):
@@ -66,7 +65,7 @@ def test_front_matter_parses_to_name_and_description_only():
     assert len(meta["description"]) <= 1024
 
 
-def test_the_reviewer_table_lists_the_nine_skills_in_order_and_stage():
+def test_the_reviewer_table_lists_the_ten_skills_in_order_and_stage():
     rows = [(int(n), int(stage), skill) for n, stage, skill in TABLE_ROW.findall(_raw())]
     assert rows == EXPECTED_ORDER
 
@@ -88,8 +87,7 @@ def test_data_architecture_architecture_and_performance_run_only_when_code_outsi
 
 def test_stage_two_runs_consistency_and_documentation_over_the_stage_one_fix_commits():
     stage_two = [skill for _, stage, skill in EXPECTED_ORDER if stage == 2]
-    assert stage_two == ["coding-consistency"]
-    assert len(DOCS_ROW.findall(_raw())) == 1, "row 10, the documentation reviewer, is not stage 2"
+    assert stage_two == ["coding-consistency", "docs-write-readme"]
     flat = _flat()
     assert "over the whole range including the stage 1 fix commits" in flat
     assert (
@@ -99,10 +97,7 @@ def test_stage_two_runs_consistency_and_documentation_over_the_stage_one_fix_com
 
 
 def test_the_documentation_reviewer_lists_pages_from_the_repo_and_executes_examples():
-    raw = _raw()
-    assert re.search(r"^## The documentation reviewer \(10\)$", raw, re.MULTILINE)
-    section = raw.split("## The documentation reviewer (10)", 1)[1].split("\n## ", 1)[0]
-    flat = " ".join(section.split())
+    flat = " ".join(_docs_section().split())
     assert "List the pages from the repo at HEAD, never from the diff." in flat
     for kind in ("README", "CHANGELOG", "`docs/`", "`--help`", "`SKILL.md`"):
         assert kind in flat, f"the page list does not name {kind}"
@@ -112,7 +107,42 @@ def test_the_documentation_reviewer_lists_pages_from_the_repo_and_executes_examp
 
 
 def _docs_section():
-    return _raw().split("## The documentation reviewer (10)", 1)[1].split("\n## ", 1)[0]
+    page = DOCS_REVIEW.read_text(encoding="utf-8")
+    return page.split("## 2. Pages, completeness, correctness", 1)[1].split("\n## ", 1)[0]
+
+
+def test_the_documentation_reviewer_is_dispatched_with_its_skill_and_its_review_page():
+    stage_two = " ".join(_raw().split("## Stage 2", 1)[1].split("\n## ", 1)[0].split())
+    for path in ("SKILL.md", "references/review.md"):
+        assert f"`$CLAUDE_PLUGIN_ROOT/skills/docs-write-readme/{path}`" in stage_two
+    assert "the second one is what it follows, beginning with the scope check" in stage_two
+    row = next(line for line in _raw().split("\n") if "`bitranox:docs-write-readme`" in line)
+    assert "always, its references/review.md" in row
+    assert "each dispatched as its stage below says" in _flat(), "report only names no dispatch"
+
+
+def test_the_scope_reaches_every_fixer_before_the_first_stage():
+    before = _raw().split("## Before the first dispatch", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(before.split())
+    assert "settle whose repo it is" in flat
+    assert "Every fixer's dispatch names the result." in flat
+    assert "**In a repo that is not ours no fixer edits the README,**" in flat
+    assert "also when its own fix makes the README false" in flat
+
+
+def test_outside_the_users_repos_the_fixer_leaves_older_defects_and_the_readme_alone():
+    stage_two = " ".join(_raw().split("## Stage 2", 1)[1].split("\n## ", 1)[0].split())
+    assert (
+        "In the user's own repo a confirmed Critical or Important documentation defect"
+        in stage_two
+    )
+    assert (
+        "In a repo that is not ours a defect that predates the change is only reported"
+        in stage_two
+    )
+    assert "on every page but the README" in stage_two
+    assert "never edits `ai-stance.md` and changes nothing on GitHub" in stage_two
+    assert "A licence text missing beside a shipped part is no question" in stage_two
 
 
 def test_the_page_list_takes_packaging_text_fields_and_leaves_technical_fields_out():
@@ -127,7 +157,7 @@ def test_a_pre_existing_documentation_defect_is_fixed_in_a_commit_of_its_own():
     stage_two = _raw().split("## Stage 2", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(stage_two.split())
     assert (
-        "A confirmed Critical or Important documentation defect the change did not cause is fixed"
+        "a confirmed Critical or Important documentation defect the change did not cause is fixed"
         " by this fixer too, in a commit of its own" in flat
     )
     assert "that commit's message says the defect predates the change" in flat

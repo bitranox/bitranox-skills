@@ -8,10 +8,9 @@ description: Use when the user asks for a review, code review or full review of 
 ## Overview
 
 One review run over one change that puts every review skill of this plugin on it, each in its own
-reviewer, in a fixed order, plus a documentation reviewer that checks every page of the repo
-for what is wrong or missing. A single generic reviewer reads the change for many things at once
-and loads none of these skills. A reviewer that loads one skill and reviews with nothing else
-finds what that skill teaches.
+reviewer, in a fixed order. The last one checks the documentation of the repo for what is wrong or
+missing. A single generic reviewer reads the change for many things at once and loads none of these
+skills. A reviewer that loads one skill and reviews with nothing else finds what that skill teaches.
 
 **Core principle: the concern that every fix round degrades is reviewed last, over the fixes.**
 Fixes are where new inconsistencies come from: a stale docstring, a sibling path left unchanged,
@@ -34,26 +33,29 @@ built-in `/code-review`); a 0-10 rating of a whole project
 
 ## The reviewers, in order
 
-| #  | Stage | Reviewer loads                                            | Runs                                                                                                      |
-|----|-------|-----------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| 1  | 1     | `bitranox:coding-input-sanitization`                      | when the change reads untrusted input or writes into a sink (SQL, HTML, a shell, a path)                  |
-| 2  | 1     | `bitranox:coding-failure-modes`                           | always, its "When you review the change" steps                                                            |
-| 3  | 1     | `bitranox:coding-resilience`                              | when the change depends on a network, a service, a database, a mount or the disk                          |
-| 4  | 1     | `bitranox:coding-data-architecture`                       | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it  |
-| 5  | 1     | `bitranox:process-test-design`                            | when the change adds or edits tests                                                                       |
-| 6  | 1     | `bitranox:coding-clean-architecture`                      | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it  |
-| 7  | 1     | `bitranox:coding-refactoring`                             | always; each finding names the change and says it keeps behaviour                                         |
-| 8  | 1     | `bitranox:coding-performance-review`                      | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it  |
-| 9  | 2     | `bitranox:coding-consistency`                             | always, its "When you review the change" steps, over the whole range including the stage 1 fix commits    |
-| 10 | 2     | no skill; follows "The documentation reviewer (10)" below | always, over every documentation page of the repo, every `SKILL.md` included, and the stage 1 fix commits |
+| #  | Stage | Reviewer loads                       | Runs                                                                                                     |
+|----|-------|--------------------------------------|----------------------------------------------------------------------------------------------------------|
+| 1  | 1     | `bitranox:coding-input-sanitization` | when the change reads untrusted input or writes into a sink (SQL, HTML, a shell, a path)                 |
+| 2  | 1     | `bitranox:coding-failure-modes`      | always, its "When you review the change" steps                                                           |
+| 3  | 1     | `bitranox:coding-resilience`         | when the change depends on a network, a service, a database, a mount or the disk                         |
+| 4  | 1     | `bitranox:coding-data-architecture`  | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it |
+| 5  | 1     | `bitranox:process-test-design`       | when the change adds or edits tests                                                                      |
+| 6  | 1     | `bitranox:coding-clean-architecture` | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it |
+| 7  | 1     | `bitranox:coding-refactoring`        | always; each finding names the change and says it keeps behaviour                                        |
+| 8  | 1     | `bitranox:coding-performance-review` | when the change adds or edits code outside its tests; a change of only prose, Markdown or tests skips it |
+| 9  | 2     | `bitranox:coding-consistency`        | always, its "When you review the change" steps, over the whole range including the stage 1 fix commits   |
+| 10 | 2     | `bitranox:docs-write-readme`         | always, its references/review.md, over every documentation page of the repo and the stage 1 fix commits  |
 
 A conditional reviewer that does not run is named in the report with its reason, in one line
-("no untrusted input: the change reads only its own config file"). Each review skill in rows 1-9
-routes to its companion for the change's language where it has one (Python or Rust, and Bash
-for architecture); the reviewer loads that one too. Data architecture and performance judge code
-that ships, and so does architecture, so a range of only prose, Markdown or tests gives them
-nothing to read; refactoring, consistency and documentation still run on it, since a move, a
-duplicated paragraph or a stale sentence is theirs.
+("no untrusted input: the change reads only its own config file"). Reviewer 10 follows the page
+`references/review.md` of its skill, "When you review the change", and nothing else of it unless
+that page sends it there: the skill itself is for writing. In a repo that is not the user's own it
+checks only the parts that page names. Each review skill in rows 1-9 routes to
+its companion for the change's language where it has one (Python or Rust, and Bash for
+architecture); the reviewer loads that one too. Data architecture and performance judge code that
+ships, and so does architecture, so a range of only prose, Markdown or tests gives them nothing to
+read; refactoring, consistency and documentation still run on it, since a move, a duplicated
+paragraph or a stale sentence is theirs.
 
 **Why this order.** The number is the priority when two stage 1 findings touch the same lines,
 and the order the fixer applies them in.
@@ -74,9 +76,9 @@ and the order the fixer applies them in.
 Report only is the default: nothing is fixed unless the user asked for fixes, and on a pull
 request someone else wrote, only on the user's explicit request. With nothing fixed, the order
 has nothing to protect: dispatch all applicable reviewers, consistency and documentation
-included, at once, and report. When the user asked for fixes, run the two stages below. When the
-request leaves it open, ask in the same question that proposes this review (see
-`bitranox:process-review-requesting-code-review`), never in a second one.
+included, at once, each dispatched as its stage below says, and report. When the user asked for
+fixes, run the two stages below. When the request leaves it open, ask in the same question that
+proposes this review (see `bitranox:process-review-requesting-code-review`), never in a second one.
 
 ## Before the first dispatch
 
@@ -98,6 +100,11 @@ request leaves it open, ask in the same question that proposes this review (see
    dispatch copies from `process-agents-subagent-driven-development/implementer-prompt.md`, its
    "Load These Skills First" and "Committing" sections and, under "Your Job", the gate.py
    paragraph and the scratch-output paragraph after it.
+5. Before you fix anything, settle whose repo it is: section 1 of
+   `$CLAUDE_PLUGIN_ROOT/skills/docs-write-readme/references/review.md`, the scope check. Every
+   fixer's dispatch names the result. **In a repo that is not ours no fixer edits the README,**
+   whichever reviewer found the defect and also when its own fix makes the README false: that
+   sentence goes into the report, for the user to raise with the maintainers.
 
 ## Stage 1
 
@@ -137,64 +144,28 @@ request leaves it open, ask in the same question that proposes this review (see
 2. Dispatch the consistency reviewer (9) and the documentation reviewer (10) together, and tell
    both also to read each stage 1 fix commit against the finding it answers (the findings file
    by path): did the fix drop an outcome, leave a sibling path unchanged, add a literal for a
-   configured value, or leave prose that now says something false or nothing at all? Reviewer 9
-   is dispatched as in stage 1. Reviewer 10 gets the same dispatch except that it loads no skill:
-   paste the section "The documentation reviewer (10)" below into its dispatch in full, as the
-   steps it follows and its only concern.
-3. Confirm, merge, then ONE fixer for the confirmed Critical and Important findings, as in stage 1.
-   A confirmed Critical or Important documentation defect the change did not cause is fixed by this
-   fixer too, in a commit of its own, separate from the commits that answer the change's own
-   findings, and that commit's message says the defect predates the change; a Minor one is reported,
-   like every Minor finding. Accept a documentation fix only when the finding's example, run again,
-   now gives what the page says, or the page now matches the code line the finding cited; one that
-   does not is reverted like any other.
-
-## The documentation reviewer (10)
-
-No review skill of this plugin checks documentation, so reviewer 10 follows these steps. It judges
-every page a person or an agent reads to use the project, for what is wrong AND for what is
-missing, over the whole repo and not only the files the range touches: a change that edits no page
-leaves silent every page it should have changed, and a silent page says nothing false, so no other
-reviewer reports it. A wrong or missing item the change did not cause is reported like any other.
-
-1. **List the pages from the repo at HEAD, never from the diff.** From `git ls-files`: README,
-   CHANGELOG, everything under `docs/`, every other tracked Markdown, reST or text page outside
-   the tests, man pages, example and sample configs (`*.example`, `.env.example`, configs under
-   `docs/` or `examples/`), and every `SKILL.md` with the files beside it (`references/`). Add
-   the `--help` output of every command and subcommand, and the docstrings of every public name
-   (a name callers outside its module use), changed or not. Add the human-readable text fields
-   of the packaging metadata: the description, keywords and project URL labels in
-   `pyproject.toml` (or `package.json`, `Cargo.toml`), each classifier that states a feature, the
-   descriptions in `plugin.json` and `marketplace.json`, and any other text a package listing
-   shows. Its technical fields (versions, build configuration, dependency pins) stay out: their
-   own tools check them. Read every listed page; with none found, report the patterns searched
-   and the count 0.
-2. **List what the change does**, from the whole range including the stage 1 fix commits: each
-   added or changed option, config key, default, exit code, refusal and its message, output
-   field, file it reads or writes, public name, and rule (what is kept, cached, skipped,
-   retried), one line each with file and line.
-3. **Completeness: place each behaviour on every page that covers its kind.** A page that lists
-   its siblings (the other options, keys or exit codes) and not it misses it; so does a CHANGELOG
-   with no entry for it, and a `SKILL.md` page whose commands, examples or rules it changes. Quote
-   the sibling line that shows the page covers that kind.
-4. **Correctness: execute, do not read.** Run every example on the listed pages (command, config
-   file, code snippet, docstring example, a claim about `--help`) against the code at HEAD, in a
-   `mktemp -d` copy, and compare the output and exit code with what the page says. A wrong option
-   or key name can be accepted and fall back to a default without a word, so compare the RESULT,
-   not only that it ran. An example that writes to the home or config directory runs with
-   `HOME` (and `XDG_CONFIG_HOME`, `APPDATA`) pointed into the temporary directory. One that needs
-   a network, a remote host or credentials, or still writes outside the temporary directory, is
-   listed as not run, with that reason.
-5. **Each finding gives**, in the stage 1 form, the page and line, the behaviour it misses or states
-   wrongly, and as its evidence the command run with its output and exit code, or the code line, and
-   whether the range caused it or it predates the range. The range caused it when the page was right
-   at the base and the range's code made it wrong or incomplete, a page the range never touched
-   included; it predates the range when the page was already wrong or missing at the base. Rate it
-   on the Severity rubric by what a reader who follows the page then does, not by whether the page
-   is silent or false: a silent page that leads its reader into the new refusal misleads like a
-   wrong one.
-6. **End with the counts:** pages listed and read, examples run, and examples not run with their
-   reasons.
+   configured value, or leave prose that now says something false or nothing at all? Both are
+   dispatched as in stage 1. Reviewer 10's dispatch names two paths,
+   `$CLAUDE_PLUGIN_ROOT/skills/docs-write-readme/SKILL.md` and
+   `$CLAUDE_PLUGIN_ROOT/skills/docs-write-readme/references/review.md`, and says that the second
+   one is what it follows, beginning with the scope check. It settles the scope itself; where it
+   differs from yours, find out why before the fixer starts. It may read over the network.
+3. Confirm, merge, then ONE fixer for the confirmed Critical and Important findings, as in stage
+   1. For a documentation finding it loads `bitranox:docs-write-readme` as well. It never edits
+   `ai-stance.md` and changes nothing on GitHub: topics, the repository's description, a badge
+   that needs the user's account, a catalogue row, a licence question and a recommended README
+   job go into the report. A licence text missing beside a shipped part is no question: the
+   fixer takes it from the part's source at the shipped version, and without that source, or
+   where the licence fields or build settings of `pyproject.toml` would have to change, it goes
+   into the report. In the user's own repo a confirmed Critical or Important documentation
+   defect the change did not cause is fixed by this fixer too, in a commit of its own, separate
+   from the commits that answer the change's own findings, and that commit's message says the
+   defect predates the change; a Minor one is reported, like every Minor finding. In a repo that
+   is not ours a defect that predates the change is only reported, and the fixer corrects what
+   the change itself made wrong or incomplete, on every page but the README. Accept a
+   documentation fix only when the finding's example, run again, now gives what the page says,
+   or the page now matches the code line the finding cited, and a licence text only when it
+   equals the one at its source; one that does not is reverted like any other.
 
 ## The report
 
@@ -204,7 +175,12 @@ reviewer reports it. A wrong or missing item the change did not cause is reporte
   fixed.
 - Every reviewer that did not run, with its reason: no matching content, or stopped by the
   platform (named as such).
-- The documentation reviewer's counts: pages listed and read, examples run, examples not run.
+- The documentation reviewer's scope (own public, own private, not ours) and the answers it rests
+  on, its counts (pages listed and read, examples run, examples not run), its "For the user" list
+  and its open questions. An open licence question or a missing licence notice does not hold back a
+  release the user approved.
+- In a repo that is not ours: what the change makes false in its README, for the user to raise with
+  the maintainers.
 - That nothing reviewed the stage 2 fixer's commits, when there were any, so the user can decide
   whether they need another look.
 
@@ -223,7 +199,8 @@ cost has not been measured, so quote no figure.
 | "The diff touches no page, so the docs are fine"        | A page the change should have changed is silent. Only a list taken from the repo finds it. |
 | "The page is silent, not false, so it is Minor"         | Rate by what its reader then does; one led into the new refusal is misled.                 |
 | "The example reads right"                               | A wrong option name can be accepted and fall back to a default. Run it.                    |
-| "The page was wrong before this change, leave it"       | Critical or Important: fix it in a commit of its own that says it predates the change.     |
+| "The page was wrong before this change, leave it"       | In the user's own repo, Critical or Important: a commit of its own that says it predates.  |
+| "The pull request makes their README wrong, so fix it"  | Not our README. Report the sentence; the user raises it with the maintainers.              |
 
 ## See also
 

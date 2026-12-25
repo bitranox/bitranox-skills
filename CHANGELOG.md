@@ -29,6 +29,26 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.17.0]
+
+### Added
+
+- `docs-write-readme`: a review mode (`references/review.md`). It checks the documentation of a
+  change without editing anything, settles first whose repo it is, and names that in its report.
+
+### Changed
+
+- `coding-full-review`: the documentation reviewer loads `docs-write-readme` and follows its review
+  mode instead of a section of its own. In the user's own public repos it also checks badges, links,
+  the install line, licences, the README's form, AI pages, topics and the skill catalogue.
+- `coding-full-review`: in a repo that is not the user's own, a fork or a pull request to another
+  project included, only what the change makes wrong is checked, no fixer edits the README, and
+  documentation defects older than the change are reported instead of fixed.
+- `coding-full-review`: the fixer adds a licence text missing beside a shipped part from the part's
+  source, and reports it when the source is gone or `pyproject.toml` would have to change.
+- `docs-write-readme`: a README job is for the user's own repos. Licence notices missing in a program
+  file are reported and do not hold back a release the user approved.
+
 ## [13.16.0]
 
 ### Added
