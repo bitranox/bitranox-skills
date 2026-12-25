@@ -2,6 +2,7 @@
 
 import contextlib
 import datetime as dt
+import gc
 import http.client
 import http.server
 import io
@@ -639,9 +640,21 @@ def _one_core():
 
 
 def _seconds(work, text):
-    start = time.process_time()
-    work(text)
-    return time.process_time() - start
+    """CPU seconds of one call, without Python's garbage collector.
+
+    The collector also walks the objects the rest of the test run keeps alive, and the large text
+    triggers it more often than the small one: with a million objects in memory a linear scan
+    measured 12 to 19 times the time for 8 times the text, and 8 to 10 times without it."""
+    was_enabled = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        start = time.process_time()
+        work(text)
+        return time.process_time() - start
+    finally:
+        if was_enabled:
+            gc.enable()
 
 
 def _arm_times(work, small, large):
