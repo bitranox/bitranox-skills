@@ -14,13 +14,14 @@ the program.
 
 Use the Read tool to load referenced files identified as relevant for full details.
 
-| Topic                                                                                                                           | File                           |
-|---------------------------------------------------------------------------------------------------------------------------------|--------------------------------|
-| Installation page: uv first, cooldown, Python version, library use, binaries and packages, checksum, update, uninstall, Windows | references/install-page.md     |
-| Badges: repair table, Codecov "unknown" or old figure, what the link checker cannot judge                                       | references/badges.md           |
-| AI pages: `ai-stance.md` never edited, `ai-transparency.md` per project, review by hand, end-to-end tests                       | references/ai-pages.md         |
-| Licences: License section, third-party parts we ship, licences of dependencies, GPL, no licence, notices in a binary            | references/licences.md         |
-| Explore the code: GitDiagram, DeepWiki link and badge, first indexing, "Not Indexed", a wrong arrow                             | references/explore-the-code.md |
+| Topic                                                                                                                | File                           |
+|----------------------------------------------------------------------------------------------------------------------|--------------------------------|
+| Installation page: uv first, cooldown, Python, library use, binaries, packages, checksum, update, uninstall, Windows | references/install-page.md     |
+| Badges: repair table, Codecov "unknown" or old figure, what the link checker cannot judge                            | references/badges.md           |
+| AI pages: `ai-stance.md` never edited, `ai-transparency.md` per project, review by hand, end-to-end tests            | references/ai-pages.md         |
+| Licences: third-party parts we ship, licences of dependencies, GPL, no licence, notices in a binary                  | references/licences.md         |
+| Explore the code: GitDiagram, DeepWiki link and badge, first indexing, "Not Indexed", a wrong arrow                  | references/explore-the-code.md |
+| The repo ships a Claude Code skill: is it in the public catalogue, new row, wrong row, pull request                  | references/skill-catalogue.md  |
 
 ## Must-hold rules
 
@@ -50,6 +51,10 @@ Use the Read tool to load referenced files identified as relevant for full detai
     third-party part in the repo, the package or a release file, and each part's licence text
     travels with it. In every README job, also check the licences of the modules the program uses.
     Copyleft, a limit on use, or no licence: the user decides. Read references/licences.md first.
+11. **A shipped Claude Code skill can be found.** The README gets the "Claude Code skill" section
+    when it lacks it, the repo has its topics, and every README job of a public repo looks it up in
+    the public catalogue. Read references/skill-catalogue.md first. Fork, push or post nothing there
+    before the user said yes to the shown text, also after "register it".
 
 ## Steps
 
@@ -71,7 +76,8 @@ Use the Read tool to load referenced files identified as relevant for full detai
    The command-line page covers every command, option, default, environment variable and exit
    code. The API page covers every public name with signature, return value, exceptions and one
    example that runs.
-4. **Set the description and the topics** on GitHub (section below).
+4. **Set the description and the topics** on GitHub (section below), and look a shipped skill up in
+   the catalogue (rule 11).
 5. **Check every badge and link** with the bundled checker (section below) and repair what it
    finds.
 6. **Check the whole documentation** (section below).
@@ -137,6 +143,8 @@ we ship: name, author, licence, unmodified or what changed, link to its licence 
   cannot run it, show the command without output and say so in the report; never invent output.
   Prefer a command that needs no input file. When every useful one needs one, let the quick start
   create a small sample first, so the reader can paste the whole block.
+- A skill is shipped when it is in `skills/*/SKILL.md`. One in `.claude/skills/` serves the repo's
+  own developers: no section, no topic, no catalogue.
 - PLUGIN and MARKETPLACE are the `name` fields of `.claude-plugin/plugin.json` and
   `.claude-plugin/marketplace.json`. A repo with a `SKILL.md` but without those files cannot be
   installed that way: leave the section out and report it.
@@ -187,8 +195,12 @@ Derive both from what the program does for its user, not from how it is built.
 
 - Description: one sentence, what it does, no marketing words.
 - Topics: 8 to 20, lowercase with hyphens. The task, the thing it works on (device, protocol, file
-  format), the platforms, `cli` or `python-library`, the language, `claude-code` when it ships a
-  skill. Remove topics that are not true.
+  format), the platforms, `cli` or `python-library`, the language. Remove topics that are not true.
+- **A repo that ships a skill has the topic `claude-code`**, and with a `.claude-plugin/plugin.json`
+  also `claude-code-plugin`.
+- Read the topics in every README job; `null` means none. GitHub takes 20 at most: in a full repo
+  take one out for each one you add, in the same command. First an untrue one, then a repetition
+  (`claude` beside `claude-code`), then the most general, never the task or the thing it works on.
 
 ```bash
 gh repo edit OWNER/REPO --description "..." --add-topic TOPIC --remove-topic OLD
@@ -276,6 +288,7 @@ program has is documented, and everything documented exists.
 | `ai-transparency.md`                                 | test files, test gate, CI workflow, Python classifiers, git history |
 | the License section and the licence texts            | the files in the repo, the built package and the release files      |
 | licences of the modules the program uses             | `uv.lock`, see references/licences.md                               |
+| section, topics and catalogue row of a shipped skill | `skills/`, `.claude-plugin/`, references/skill-catalogue.md         |
 
 Fix what is wrong in the same job, not as a follow-up. That includes the shipped skill: correct
 every command, option and default in it that the program does not have. Load
@@ -287,19 +300,11 @@ operating system) is compared with the code and named in the report as not execu
 
 ## Common mistakes
 
-| Mistake                                                         | Instead                                                           |
-|-----------------------------------------------------------------|-------------------------------------------------------------------|
-| Removing the coverage badge because it reads "unknown"          | Name the branch in badge and link; see references/badges.md       |
-| Taking HTTP 200 as proof that a badge works                     | Read the text it shows                                            |
-| Finding a percentage by searching the raw SVG for `%`           | Strip the tags first: colour gradients contain `100%`             |
-| The full command table in the README "for convenience"          | One command in the quick start, the rest on the command-line page |
-| Keeping pip or pipx "for people without uv"                     | The page starts by installing uv                                  |
-| `name-1.4.0-linux` in the download command                      | Look the latest tag up in the command                             |
-| Exempting only NAME from the cooldown                           | Exempt the same owner's libraries too, compare `--version`        |
-| Checking only the pages you edited                              | The whole documentation and the shipped skill                     |
-| Repairing a dead link or a clumsy sentence in `ai-stance.md`    | Leave the file as it is and report it                             |
-| "Has end-to-end tests" without naming a test file               | Name the files and when they run, or leave it out                 |
-| An HTML comment or TODO left in the README for the user to fill | Leave it out, and name it in the report                           |
+| Mistake                                                         | Instead                                               |
+|-----------------------------------------------------------------|-------------------------------------------------------|
+| Finding a percentage by searching the raw SVG for `%`           | Strip the tags first: colour gradients contain `100%` |
+| "Has end-to-end tests" without naming a test file               | Name the files and when they run, or leave it out     |
+| An HTML comment or TODO left in the README for the user to fill | Leave it out, and name it in the report               |
 
 For prose, `bitranox:write-humanize-en` or `bitranox:write-humanize-de`; for architecture pages
 `bitranox:docs-write-architecture`.

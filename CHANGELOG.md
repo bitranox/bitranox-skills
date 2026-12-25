@@ -39,6 +39,11 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   command that reads them from `uv.lock` and PyPI. Copyleft, a limit on use and a missing licence are
   put to the user. The new page `references/licences.md` holds the checks, also for compiled programs,
   whose download carries the notices of everything inside.
+- `docs-write-readme` makes a shipped Claude Code skill findable. The README gets its section, the
+  repository gets the topics `claude-code` and `claude-code-plugin`, and every README job looks the
+  repository up in the catalogue `rohitg00/awesome-claude-code-toolkit`. The new page
+  `references/skill-catalogue.md` says what to do with a right row, a wrong one, an open or closed
+  pull request and no row at all. Nothing is published there before the user saw the text and agreed.
 
 ### Changed
 

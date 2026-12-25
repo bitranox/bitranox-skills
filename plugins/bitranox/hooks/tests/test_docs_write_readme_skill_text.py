@@ -22,7 +22,8 @@ BADGES = SKILL_DIR / "references" / "badges.md"
 AI_PAGES = SKILL_DIR / "references" / "ai-pages.md"
 LICENCES = SKILL_DIR / "references" / "licences.md"
 EXPLORE = SKILL_DIR / "references" / "explore-the-code.md"
-PAGES = (SKILL, INSTALL_PAGE, BADGES, AI_PAGES, LICENCES, EXPLORE)
+CATALOGUE = SKILL_DIR / "references" / "skill-catalogue.md"
+PAGES = (SKILL, INSTALL_PAGE, BADGES, AI_PAGES, LICENCES, EXPLORE, CATALOGUE)
 KEPT_AFTER_COMPACTION = 20_000 - 200  # characters of the body, less the "Base directory" line
 MUST_HOLD = (
     "**Why comes first.** Directly under the badges, before any install line",
@@ -48,6 +49,12 @@ MUST_HOLD = (
     '**"Explore the code" and the DeepWiki badge are for a public repo only.**',
     "Name a service only when you saw its page showing this repo's content in a browser",
     "Keep a DeepWiki badge that is already there while its wiki is missing",
+    '**A shipped Claude Code skill can be found.** The README gets the "Claude Code skill" section when it lacks it',
+    "every README job of a public repo looks it up in the public catalogue",
+    'Fork, push or post nothing there before the user said yes to the shown text, also after "register it"',
+    "A skill is shipped when it is in `skills/*/SKILL.md`. One in `.claude/skills/` serves the repo's own developers",
+    "**A repo that ships a skill has the topic `claude-code`**, and with a `.claude-plugin/plugin.json` also `claude-code-plugin`",
+    "Read the topics in every README job; `null` means none. GitHub takes 20 at most",
 )
 EXPLORE_RULES = (
     "**\"Explore the code\" is a paragraph of its own below the README's documentation list, for a public repo only.**",
@@ -71,6 +78,21 @@ LICENCE_RULES = (
     "Never change them without the user's yes: they are the published licence statement",
     "It is not legal advice",
     "**Name every part, also when a fact about it is missing:**",
+)
+CATALOGUE_RULES = (
+    "**Listed means a row of its own:** the link in the row's FIRST cell leads to this repo",
+    "is open, for a new row or a correction:** open no second one",
+    '**Its row is right:** do nothing; the report says "listed"',
+    "Never add a second row, and leave the count as it is",
+    "tell the user the reason given there",
+    "propose a row, also when nobody asked for one",
+    "A repair that is not merged yet comes first: propose the row after the merge",
+    "`isPrivate` from section 1 has to be `false`",
+    "**Several repos in one pull request are refused.**",
+    "tell the user about the risk when you ask",
+    "Add no footer or remark about the tool that wrote the row, the commit or the text",
+    "**Show the user the row, its place, the title and the text, and ask.",
+    "Fork, push and open only after the yes",
 )
 README_HEADINGS = (
     "## What you can use it for",
@@ -176,6 +198,15 @@ def test_explore_page_states_when_paragraph_and_badge_go_in(rule):
 @pytest.mark.parametrize("rule", LICENCE_RULES)
 def test_licence_page_states_each_rule(rule):
     assert _flat(rule) in _flat(_read(LICENCES))
+
+
+@pytest.mark.parametrize("rule", CATALOGUE_RULES)
+def test_catalogue_page_states_each_rule(rule):
+    assert _flat(rule) in _flat(_read(CATALOGUE))
+
+
+def test_body_fits_into_what_a_compaction_keeps():
+    assert len(_body()) <= KEPT_AFTER_COMPACTION
 
 
 def test_licence_listing_needs_no_new_python_and_refuses_an_empty_list():
