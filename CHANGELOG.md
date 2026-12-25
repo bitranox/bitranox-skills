@@ -29,6 +29,21 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.15.0]
+
+### Added
+
+- `meta-skill-writer` ships `scripts/skill_probe.py`, which runs a text-only probe of a skill on
+  `opus` and `haiku` in one call. It cuts named sections out of a file at a git ref (RED) or in the
+  working tree (GREEN), adds the quote-or-NONE and `Skill gaps` rules to your questions, and runs
+  each tier with no tools, MCP servers, hooks, CLAUDE.md files or memory. A run that was not clean
+  is marked `VOID`, and a quote that is not in the shown text is named.
+
+### Changed
+
+- `meta-skill-writer` sends text-only probes through that script. The hand-built `claude -p` line
+  stays for a scenario that needs a tool or a project skill.
+
 ## [13.14.0]
 
 ### Added

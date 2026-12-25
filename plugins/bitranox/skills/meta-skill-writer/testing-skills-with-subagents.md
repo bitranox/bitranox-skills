@@ -102,14 +102,17 @@ rule that happens to match your intuition is not proof the gap is absent - it is
 way, and it will land the other way for a reader. Either result means re-run isolated, never ship
 on it.
 
-Isolate it before you trust a passing baseline, cheapest first:
+Isolate it before you trust a passing baseline. A scenario the probe can answer from text alone goes
+through `scripts/skill_probe.py` (SKILL.md, under GREEN): its run has no tools, no Skill tool, no
+hooks, no CLAUDE.md files, no memory and no repo around it, which closes all four routes. For a
+subagent, or a scenario that needs tools, cheapest first:
 
 1. Wall the retrieval to a scope your clean room is outside of, run there, then RESTORE the setting
    and verify the restored value. One key, no data at risk.
 2. If the clean room must sit inside that scope, move the ONE entry aside, not the whole corpus.
-3. Blanket switches that disable hooks and plugins wholesale (for this CLI, `--bare` and
-   `CLAUDE_CONFIG_DIR`) do isolate it - and both take AUTH with them, so neither runs. Check that
-   before planning around one.
+3. Of the blanket switches that disable hooks and plugins wholesale, `--safe-mode` keeps the login;
+   `--bare` and `CLAUDE_CONFIG_DIR` take AUTH with them, so neither runs. Check that before planning
+   around one.
 
 A baseline you cannot isolate is not evidence. Say so in the review artifact rather than counting
 it as a pass.

@@ -18,6 +18,10 @@ behavioural arm into a domain that text does not teach - and state in the review
 route you took. A RED that does not flip is a reportable outcome, not a reason to escalate the
 scenario until something fails.
 
+A question that can be answered from text alone needs no subagent: `scripts/skill_probe.py`
+(SKILL.md, under GREEN) runs it in a session that carries neither the cascade nor the memory index,
+and that has no Skill tool to fetch the installed skill with.
+
 **The probe can also fetch the skill under test.** The `baseline-probe` agent drops Bash, Read,
 Write and Edit but keeps the Skill tool, so when the skill is installed a "no skill" arm can load it
 and answer from the shipped text. For a NEW skill, test a draft that is not installed yet. For an
@@ -68,16 +72,27 @@ last message), before anything else. A probe whose report you
 cannot find is missing: do not count it as a pass or a failure, do not fill its cell from a
 summary, and re-run it.
 
-**A headless probe runs the user's hooks.** A `claude -p` run loads the user's settings and plugins
-by default, so their SessionStart, Stop and capture hooks run inside the probe: a self-improve or
-Stop gate can turn the probe into a capture session that writes memory files and answers that
-instead of the question, and SessionStart hooks write files such as `CLAUDE.md`, `CLAUDE.local.md`
-and `.remember/` into the probe directory. Run probes with `--setting-sources project` from a
-probe directory with no `.claude/settings.json`: the user's plugins and hooks then do not load,
-while the subscription login still works. Measured on haiku: 8 SessionStart hook events and 30
-plugins without the flag, 0 hook events and only the built-in plugins with it, both answering.
-`--bare` also skips hooks, but it accepts only an API key (`ANTHROPIC_API_KEY` or an
-`apiKeyHelper`), never the login. Use a fresh probe directory per arm: a reused one keeps the
-`.remember/` notes of the earlier run, which the next run's SessionStart feeds back in, so a GREEN
-arm can see what the RED arm wrote. Before and after each arm, check that the probe directory and
-`~/.claude/projects/<probe dir's dashkey>/memory/` hold no files the arm wrote.
+**A hand-built headless probe runs the user's hooks by default.** A plain `claude -p` run loads the
+user's settings and plugins, so their SessionStart, Stop and capture hooks run inside the probe: a
+self-improve or Stop gate can turn the probe into a capture session that writes memory files and
+answers that instead of the question, and SessionStart hooks write files such as `CLAUDE.md`,
+`CLAUDE.local.md` and `.remember/` into the probe directory. Three switches differ in what they
+leave in:
+
+| Switch                      | Hooks, plugins | CLAUDE.md files, memory | Login   | Use it for                                   |
+|-----------------------------|----------------|-------------------------|---------|----------------------------------------------|
+| `--safe-mode`               | out            | out                     | kept    | a text-only probe (`skill_probe.py` sets it) |
+| `--setting-sources project` | out            | **still read**          | kept    | a probe that needs a tool or project skill   |
+| `--bare`                    | out            | out                     | API key | nothing here: it refuses the login           |
+
+`--tools ''` removes the built-in tools and leaves MCP tools; `--safe-mode` removes those too.
+Measured on haiku with a CLAUDE.md planted in the probe directory: `--setting-sources project`
+answered from it and carried the memory instructions, `--safe-mode` did neither. So run a text-only
+probe with `scripts/skill_probe.py` (SKILL.md, under GREEN), which reports a session that shows a
+tool, an MCP server, a hook or memory as VOID.
+
+For a hand-built run with `--setting-sources project`, use a probe directory with no
+`.claude/settings.json` and no CLAUDE.md in it or above it, and a fresh one per arm: a reused one
+keeps the `.remember/` notes of the earlier run, which the next run's SessionStart feeds back in, so
+a GREEN arm can see what the RED arm wrote. Before and after each arm, check that the probe
+directory and `~/.claude/projects/<probe dir's dashkey>/memory/` hold no files the arm wrote.

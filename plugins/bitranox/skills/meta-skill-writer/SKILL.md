@@ -35,7 +35,7 @@ You write test cases (pressure scenarios with subagents), watch them fail (basel
 | Worked example - full test campaign testing CLAUDE.md variants | examples/CLAUDE_MD_TESTING.md |
 | Bundled scripts and hooks - cross-platform (Windows, Git Bash, LF not CRLF, UTF-8, run-python.sh, --hook, exec bit), library preference order, Python sub-skills, decisions in the module docstring, required tests, bare-environment imports (a stdlib fallback when a third-party import raises ModuleNotFoundError) | references/bundled-scripts.md |
 | Decision ledger detail - entry fields, kinds (rule, removed, rejected, void: withdrawing an entry written in error), evidence tiers, origin, picking an anchor, baseline pass, how add counts anchors, old-base worktree with the installed skill_decisions.py | references/decision-ledger.md |
-| Probe arms that mislead - inherited CLAUDE.md cascade and memory (redcheck --corpus-cascade), a "no skill" arm loading the installed skill, guards per arm, arms that tie on the action, untestable description or routing rewrites, a probe report that reached nobody (lost arm), a headless probe running the user's hooks (--setting-sources project, .remember/ carry-over) | references/probe-validity.md |
+| Probe arms that mislead - inherited CLAUDE.md cascade and memory (redcheck --corpus-cascade), a "no skill" arm loading the installed skill, guards per arm, arms that tie on the action, untestable description or routing rewrites, a probe report that reached nobody (lost arm), a hand-built headless probe running the user's hooks (--safe-mode, --setting-sources project and --bare compared, MCP tools left in, .remember/ carry-over) | references/probe-validity.md |
 | Iron Law exceptions - syntax-only front-matter repair, whitespace-only table re-padding, their conditions | references/iron-law-exceptions.md |
 | Fix-round check script - line width over 100 columns, split code spans, unclosed fences in the added lines, reflowing a paragraph (mdwrap.py) | references/fix-round-checks.md |
 | Skill listing - description truncation (skillListingMaxDescChars), dropped descriptions (skillListingBudgetFraction), reading the skill_listing attachment from a transcript or a hook | references/skill-listing.md |
@@ -1125,12 +1125,13 @@ it; the tell is a quoted sentence you cannot find in the file you supplied. See
 testing-skills-with-subagents.md, "Watch for baseline contamination", before trusting a pass.
 
 **Six more ways a probe arm misleads; read `references/probe-validity.md` before trusting a
-RED or GREEN arm.** An inert probe still inherits the machine's CLAUDE.md cascade and memory
+RED or GREEN arm.** A probe subagent still inherits the machine's CLAUDE.md cascade and memory
 (check with `redcheck --corpus-cascade`); a "no skill" arm can load the installed skill
 through the Skill tool; arms that tie on the action can differ in their reasons; a
 description or routing rewrite cannot be A/B-tested where the skill is installed; a probe whose
-report reached nobody is a lost arm, not evidence; and a headless probe runs the user's hooks
-unless its setting sources leave them out.
+report reached nobody is a lost arm, not evidence; and a hand-built headless probe runs the user's
+hooks unless its setting sources leave them out. A text-only probe run with
+`scripts/skill_probe.py` avoids the first two and the last two (see GREEN below).
 
 ### GREEN: Write Minimal Skill
 
@@ -1192,25 +1193,54 @@ Agent should now comply. If agent still fails: skill is unclear or incomplete - 
   is an echo too: the probe can copy the example instead of applying the rule. Change the example
   or the question's value so they differ, and the right answer must come from the rule.
 
-**Run a headless `claude -p` subject with `--output-format stream-json --verbose`.** A Stop hook in
-the probe session can block the end of the turn, and plain `-p` then prints the model's reply to
-the hook instead of its answer. Read the first assistant text block in the stream.
-For a large text under test, prefer that headless run to pasting the text into an Agent prompt:
-pipe the questions and the text in, so the text never enters your own context:
+**Run a text-only probe with `scripts/skill_probe.py`, not with a hand-built `claude -p` line.** It
+cuts the named sections out of the file, asks `opus` and `haiku` in one call, and the text under
+test never enters your own context:
 
 ```bash
-cat questions.txt SKILL.md | claude -p --model <tier> --output-format stream-json --verbose \
-  --setting-sources project \
-  --disallowedTools "Bash Read Edit Write Glob Grep Skill Agent WebFetch WebSearch"
+P=<plugin>/skills/meta-skill-writer/scripts/skill_probe.py
+uv run $P --questions q.txt --excerpt path/to/SKILL.md::"Section title" --ref HEAD   # RED
+uv run $P --questions q.txt --excerpt path/to/SKILL.md::"Section title"              # GREEN
 ```
 
-`--setting-sources project` keeps the user's plugins and hooks out of the probe session, so a
-Stop or capture hook cannot turn it into a memory-writing session; run it from a fresh probe
-directory (`references/probe-validity.md`). Hooks and plugins aside, it still inherits the
-user-level cascade and memory (see "Watch for baseline contamination" in
-testing-skills-with-subagents.md). Measured: a 15 KB
-skill probed on two tiers over three rounds would have cost about 25k parent tokens as Agent
-prompts, and nothing run headless.
+- **RED reads the old text with `--ref`:** `HEAD` while the edit is uncommitted, else the commit
+  before the edit. Without `--ref` the script reads the working tree. `--ref` needs the file to be
+  in a git repository.
+- **An excerpt** is a whole file (`PATH`), one section with its subsections
+  (`PATH::Heading title`), or the lines from one line start up to another
+  (`PATH::**Bold lead::## Next heading`). `PATH` is relative to the current directory. Write the
+  heading as it stands in the version you read: after a rename, RED needs the old title, and for a
+  section the edit adds, both sides name the section around it. A marker that fits no place or
+  several is refused with exit 2, and the message lists the choices. Repeat `--excerpt` for every
+  file the reader would have open. `--dry-run` prints the prompt and starts nothing.
+- **Read each tier's reply on stdout,** under its own line `===== opus (<model id>) =====`.
+  `--out DIR` also writes each reply to `DIR/<tier>.txt`.
+- **`q.txt` holds only the questions.** The script adds the rules itself: answer from the shown text
+  alone, quote the governing sentence or write NONE, end with `Skill gaps`.
+- **Nothing of yours reaches the probe through the run:** no tools, MCP servers, hooks, plugins,
+  CLAUDE.md files or memory. Each tier runs in an empty directory the script makes, so the directory
+  you start the script from does not change what the probe sees.
+- **A tier marked `VOID` gave no answer.** Its line reads `===== opus: VOID, <reason> =====`: the
+  session was not clean (it had a tool, an MCP server, a hook or memory) or it failed. Fix the
+  stated cause and re-run that tier alone with `--model opus` (or `haiku`); never count it as RED
+  or GREEN.
+- **A line starting with `!`,** printed under the tier's reply, names a quote that is not in the
+  shown text, or a missing part of the reply. The script checks each quote for you, ignoring line
+  breaks, `*` and backticks; read the reply before you believe that answer.
+- **Exit 0 does not say an answer is right.** It says every tier answered with no `!` line; compare
+  each answer with what you expect. Exit 1 is a `VOID` tier or a `!` line, exit 2 is nothing asked
+  or every tier `VOID`.
+- **Do not commit a raw reply:** it can name your home directory or your account's address. Quote
+  the sentence that is the evidence.
+
+**Run a headless `claude -p` subject with `--output-format stream-json --verbose`** by hand only
+when the scenario needs a tool or a project skill, which the script leaves out. A Stop hook in the
+probe session can block the end of the turn, and plain `-p` then prints the model's reply to the
+hook instead of its answer: read the first assistant text block in the stream. Add
+`--setting-sources project`, which keeps the user's plugins and hooks out, and start it in a fresh
+probe directory. It still reads CLAUDE.md files and memory, and `--disallowedTools` naming the
+built-in tools leaves MCP tools in place (`references/probe-validity.md`). Nothing checks its
+quotes or its session for you.
 
 **Require a `Skill gaps` section from every test subagent, RED and GREEN.** End each dispatch
 prompt with:
