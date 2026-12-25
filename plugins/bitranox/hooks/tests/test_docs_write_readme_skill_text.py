@@ -7,6 +7,8 @@ part a compaction keeps, an install command loses one of its options, or pip ret
 """
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,7 +20,9 @@ SKILL = SKILL_DIR / "SKILL.md"
 INSTALL_PAGE = SKILL_DIR / "references" / "install-page.md"
 BADGES = SKILL_DIR / "references" / "badges.md"
 AI_PAGES = SKILL_DIR / "references" / "ai-pages.md"
-PAGES = (SKILL, INSTALL_PAGE, BADGES, AI_PAGES)
+LICENCES = SKILL_DIR / "references" / "licences.md"
+EXPLORE = SKILL_DIR / "references" / "explore-the-code.md"
+PAGES = (SKILL, INSTALL_PAGE, BADGES, AI_PAGES, LICENCES, EXPLORE)
 KEPT_AFTER_COMPACTION = 20_000 - 200  # characters of the body, less the "Base directory" line
 MUST_HOLD = (
     "**Why comes first.** Directly under the badges, before any install line",
@@ -36,7 +40,17 @@ MUST_HOLD = (
     "**`ai-stance.md` is never edited**, not even to repair a link the checker calls `broken`",
     "**`ai-transparency.md` is updated in every README job** and describes this project, with the review by hand and the end-to-end tests",
     "Never leave out an AI page the repo has",
-    '**"Explore the code" is a paragraph of its own below that list, for a public repo only.**',
+    "**Nothing we ship lacks its licence.** The License section names our own licence and every third-party part",
+    "each part's licence text travels with it",
+    "also check the licences of the modules the program uses",
+    "Copyleft, a limit on use, or no licence: the user decides",
+    "Two things are only reported: `ai-stance.md` (rule 8), and the licence fields and build settings of `pyproject.toml`",
+    '**"Explore the code" and the DeepWiki badge are for a public repo only.**',
+    "Name a service only when you saw its page showing this repo's content in a browser",
+    "Keep a DeepWiki badge that is already there while its wiki is missing",
+)
+EXPLORE_RULES = (
+    "**\"Explore the code\" is a paragraph of its own below the README's documentation list, for a public repo only.**",
     "Name only a service whose page you saw showing this repo's content",
     "with none, or without a browser, leave the whole paragraph out",
     "Add no picture and no badge of GitDiagram",
@@ -44,6 +58,19 @@ MUST_HOLD = (
     "Never do it from a script or CI, because a captcha guards the form",
     "the user named for this (none named: ask; never take the account's)",
     "Until you see the wiki, add neither badge nor link, keep a badge that is already there",
+)
+LICENCE_RULES = (
+    "The licence text with its copyright line lies beside the part and is in the BUILT wheel and sdist",
+    '**"Unmodified" needs proof:** the checksum of our file equals the checksum of the upstream file',
+    "When we ship nothing of others, the first sentence is the whole section",
+    "**The notices travel with that download:**",
+    "No licence means no permission",
+    "do not remove, replace or relicense anything",
+    "record counts:** follow it and do not ask again",
+    "A decision that does not mention that program does not cover it",
+    "Never change them without the user's yes: they are the published licence statement",
+    "It is not legal advice",
+    "**Name every part, also when a fact about it is missing:**",
 )
 README_HEADINGS = (
     "## What you can use it for",
@@ -141,6 +168,25 @@ def test_ai_page_reference_states_what_each_statement_rests_on(statement):
     assert statement in _flat(_read(AI_PAGES))
 
 
+@pytest.mark.parametrize("rule", EXPLORE_RULES)
+def test_explore_page_states_when_paragraph_and_badge_go_in(rule):
+    assert _flat(rule) in _flat(_read(EXPLORE))
+
+
+@pytest.mark.parametrize("rule", LICENCE_RULES)
+def test_licence_page_states_each_rule(rule):
+    assert _flat(rule) in _flat(_read(LICENCES))
+
+
+def test_licence_listing_needs_no_new_python_and_refuses_an_empty_list():
+    code = _read(LICENCES).split("python -c '\n")[1].split("\n'\n")[0]
+    # Python before 3.12 cannot reuse the outer quote inside an f-string, and ast.parse does not refuse it.
+    assert re.findall(r'f"[^"]*\{[^}"]*"[^}"]*"[^}]*\}', code) == []
+    empty = subprocess.run([sys.executable, "-c", code], input="", capture_output=True, encoding="utf-8", check=False)
+    assert empty.returncode == 1
+    assert "nothing listed" in empty.stderr
+
+
 def test_every_install_command_carries_every_option():
     commands = _install_commands()
     assert len(commands) == 3
@@ -166,7 +212,7 @@ def test_codecov_form_names_the_branch_in_badge_and_link():
     assert "app.codecov.io/gh/OWNER/REPO/tree/BRANCH" in text
 
 
-@pytest.mark.parametrize("page", ("references/install-page.md", "references/badges.md", "references/ai-pages.md"))
+@pytest.mark.parametrize("page", [f"references/{page.name}" for page in PAGES if page != SKILL])
 def test_skill_routes_to_each_reference_page(page):
     assert page in _read(SKILL)
     assert (SKILL_DIR / page).is_file()

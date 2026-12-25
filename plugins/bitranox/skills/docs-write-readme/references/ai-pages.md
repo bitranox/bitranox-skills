@@ -43,7 +43,7 @@ keeps its own structure: add what is missing from the list and correct the rest.
    line, and remove such a remark from an existing page.
 4. **What has been checked:** the checks as they run now, see below.
 5. **Checking it yourself:** links to the source, the tests and the documents a reader can open.
-6. **License.**
+6. **License.** It agrees with the README's License section, see references/licences.md.
 
 ### Check every statement, in both directions
 

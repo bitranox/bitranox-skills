@@ -14,11 +14,13 @@ the program.
 
 Use the Read tool to load referenced files identified as relevant for full details.
 
-| Topic                                                                                                                           | File                       |
-|---------------------------------------------------------------------------------------------------------------------------------|----------------------------|
-| Installation page: uv first, cooldown, Python version, library use, binaries and packages, checksum, update, uninstall, Windows | references/install-page.md |
-| Badges: repair table, Codecov "unknown" or old figure, what the link checker cannot judge                                       | references/badges.md       |
-| AI pages: `ai-stance.md` never edited, `ai-transparency.md` per project, review by hand, end-to-end tests                       | references/ai-pages.md     |
+| Topic                                                                                                                           | File                           |
+|---------------------------------------------------------------------------------------------------------------------------------|--------------------------------|
+| Installation page: uv first, cooldown, Python version, library use, binaries and packages, checksum, update, uninstall, Windows | references/install-page.md     |
+| Badges: repair table, Codecov "unknown" or old figure, what the link checker cannot judge                                       | references/badges.md           |
+| AI pages: `ai-stance.md` never edited, `ai-transparency.md` per project, review by hand, end-to-end tests                       | references/ai-pages.md         |
+| Licences: License section, third-party parts we ship, licences of dependencies, GPL, no licence, notices in a binary            | references/licences.md         |
+| Explore the code: GitDiagram, DeepWiki link and badge, first indexing, "Not Indexed", a wrong arrow                             | references/explore-the-code.md |
 
 ## Must-hold rules
 
@@ -44,6 +46,10 @@ Use the Read tool to load referenced files identified as relevant for full detai
    the review by hand and the end-to-end tests. Check every statement on it for correctness and
    the page for completeness: Python versions, tests, CI, decisions. Read references/ai-pages.md
    first: it names the source for each statement and says when one stays out.
+10. **Nothing we ship lacks its licence.** The License section names our own licence and every
+    third-party part in the repo, the package or a release file, and each part's licence text
+    travels with it. In every README job, also check the licences of the modules the program uses.
+    Copyleft, a limit on use, or no licence: the user decides. Read references/licences.md first.
 
 ## Steps
 
@@ -114,7 +120,8 @@ parties and may contain errors.
 
 ## License
 
-<one line with a link>
+<our own licence in one sentence, with a link to LICENSE; then one sentence for each third-party part
+we ship: name, author, licence, unmodified or what changed, link to its licence text>
 ````
 
 - **Start with the reader's problem**, not with "X is a Python library that ...".
@@ -137,25 +144,10 @@ parties and may contain errors.
   pages such as the changelog, the two AI pages, and the contributor pages (`CONTRIBUTING.md`,
   `DEVELOPMENT.md`) last. Never leave out an AI page the repo has; what to do when one is missing
   is in references/ai-pages.md. Link no page that does not exist.
-- **"Explore the code" is a paragraph of its own below that list, for a public repo only.** Open
-  both pages in a browser first: they load even when they have nothing about the repo ("Repository
-  Not Indexed"). Name only a service whose page you saw showing this repo's content. With one
-  service left, the paragraph ends "It is made by AI of a third party and may contain errors.";
-  with none, or without a browser, leave the whole paragraph out. Say in the report what each page
-  showed.
-- Compare the GitDiagram drawing with the code. A wrong arrow goes into the report and never into
-  your own text; the link stays, because the paragraph warns of errors. Add no picture and no badge
-  of GitDiagram.
-- **The DeepWiki badge goes into the badge row** under the same condition as the DeepWiki link: a
-  public repo, and you saw the wiki. Copy the badge line from the template: DeepWiki's own picture
-  is broken on GitHub (references/badges.md). DeepWiki says that it refreshes a wiki weekly when the
-  README has its badge, so set up nothing for that.
-- **A public repo that is "Not Indexed" is indexed once, in a browser:** enter the e-mail address
-  the user named for this (none named: ask; never take the account's) in the form on its DeepWiki
-  page, press "Index Repository", and open the page again until it shows the wiki. Never do it from
-  a script or CI, because a captcha guards the form; when it shows a puzzle, hand over to the user.
-  Until you see the wiki, add neither badge nor link, keep a badge that is already there, and say so
-  in the report.
+- **"Explore the code" and the DeepWiki badge are for a public repo only.** Name a service only when
+  you saw its page showing this repo's content in a browser; without a browser, add neither. Keep a
+  DeepWiki badge that is already there while its wiki is missing. Read
+  references/explore-the-code.md before you write either.
 - A repo without a Python package (a skill, a browser add-on, a snippet collection) keeps the same
   order; its quick start is its own real install step instead of uv.
 - Never write the current version number into prose, commands or file names; it is wrong after the
@@ -282,13 +274,16 @@ program has is documented, and everything documented exists.
 | configuration page                                   | the default config file                                             |
 | links between pages, text naming a page or a section | the files as they are now                                           |
 | `ai-transparency.md`                                 | test files, test gate, CI workflow, Python classifiers, git history |
+| the License section and the licence texts            | the files in the repo, the built package and the release files      |
+| licences of the modules the program uses             | `uv.lock`, see references/licences.md                               |
 
-Fix what is wrong in the same job, not as a follow-up; `ai-stance.md` is the one exception, see rule
-8. That includes the shipped skill: correct every command, option and default in it that the program
-does not have. Load `bitranox:meta-skill-writer` BEFORE you edit it: a skill has its own test and
-version rules. When the program itself is wrong, do not bend the docs around it: report the defect.
-A command you cannot run (it needs hardware, an account, another operating system) is compared with
-the code and named in the report as not executed.
+Fix what is wrong in the same job, not as a follow-up. That includes the shipped skill: correct
+every command, option and default in it that the program does not have. Load
+`bitranox:meta-skill-writer` BEFORE you edit it: a skill has its own test and version rules. Two
+things are only reported: `ai-stance.md` (rule 8), and the licence fields and build settings of
+`pyproject.toml` (references/licences.md). When the program itself is wrong, do not bend the docs
+around it: report the defect. A command you cannot run (it needs hardware, an account, another
+operating system) is compared with the code and named in the report as not executed.
 
 ## Common mistakes
 

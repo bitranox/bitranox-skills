@@ -29,6 +29,22 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.16.0]
+
+### Added
+
+- `docs-write-readme` has a licence rule. The README's License section names our own licence and every
+  third-party part the repository, the package or a release file ships, each with its licence text in
+  the built package. Every README job also lists the licences of the modules the program uses, with a
+  command that reads them from `uv.lock` and PyPI. Copyleft, a limit on use and a missing licence are
+  put to the user. The new page `references/licences.md` holds the checks, also for compiled programs,
+  whose download carries the notices of everything inside.
+
+### Changed
+
+- `docs-write-readme` keeps its text about GitDiagram and DeepWiki in
+  `references/explore-the-code.md`; the rules are the same.
+
 ## [13.15.1]
 
 ### Changed

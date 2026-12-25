@@ -134,6 +134,9 @@ For EVERY such file say who it is for (operating system, processor, and on Linux
 glibc), what must already be installed (often nothing, not even Python; test it on a machine
 without it, or say nothing), how to verify it, how to install, update and remove it.
 
+A compiled or packed program contains its modules, so their licence notices travel with the
+download: check that with references/licences.md, section 4.
+
 The oldest glibc a Linux binary runs on is in its file name, in the release workflow's build
 image, or in the highest version this prints:
 `objdump -T FILE | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1`. For a self-extracting binary
