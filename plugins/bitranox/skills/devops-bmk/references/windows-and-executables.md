@@ -40,6 +40,17 @@ that names the step (config, ssh, share mapping, sync or timeout).
   test on Windows at once: each checkout path has its own venv, and a second run of the same
   checkout takes the next free one (`<venv>.1`, `.2`) and says so; a run alone reuses the warm
   first one.
+- **Several Windows machines.** With `windows.hosts` set, bmk asks each machine whether its screen is
+  locked and how busy it is, and prints the one it takes and why
+  (`bmk: Windows machine <host> (locked, nobody works on it, CPU 4 %)`). Busy ones are passed over,
+  then locked ones win, then `workday_host` on a weekday, then list order. `WARNING: Windows machine
+  <host> is not available` names one that did not answer: tell the user. `windows.host` is the last
+  resort. A red suite is never repeated on another machine. To force one machine for one run:
+  `bmk --set 'windows.hosts=["<host>"]' test-windows`.
+- **Machines in `windows.copy_hosts` test from a copy** bmk sends (tracked and new files, uncommitted
+  edits, `uv.lock`, the root `.env`), not from the share. Its git directory has HEAD and the index
+  only, so a test that needs history, tags or a remote fails there; the linked-worktree problem
+  below does not occur.
 - **A linked worktree made with plain `git worktree add` breaks git on the Windows host.** Its
   `.git` is a one-line file, `gitdir: <absolute path>` (`cat .git` in the worktree shows it),
   naming a path on THIS machine that does not exist on Windows. Every git command a test runs

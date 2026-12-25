@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.15.1]
+
+### Changed
+
+- `devops-bmk` describes how bmk shares Windows test and build runs between several machines
+  (`windows.hosts`, `workday_host`, `busy_percent`) and tests from a sent copy instead of the
+  network share (`copy_hosts`).
+
 ## [13.15.0]
 
 ### Added
