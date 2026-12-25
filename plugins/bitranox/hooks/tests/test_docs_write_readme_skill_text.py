@@ -36,6 +36,14 @@ MUST_HOLD = (
     "**`ai-stance.md` is never edited**, not even to repair a link the checker calls `broken`",
     "**`ai-transparency.md` is updated in every README job** and describes this project, with the review by hand and the end-to-end tests",
     "Never leave out an AI page the repo has",
+    '**"Explore the code" is a paragraph of its own below that list, for a public repo only.**',
+    "Name only a service whose page you saw showing this repo's content",
+    "with none, or without a browser, leave the whole paragraph out",
+    "Add no picture and no badge of GitDiagram",
+    "**The DeepWiki badge goes into the badge row** under the same condition as the DeepWiki link",
+    "Never do it from a script or CI, because a captcha guards the form",
+    "the user named for this (none named: ask; never take the account's)",
+    "Until you see the wiki, add neither badge nor link, keep a badge that is already there",
 )
 README_HEADINGS = (
     "## What you can use it for",
@@ -100,6 +108,22 @@ def test_readme_template_links_both_ai_pages():
     documentation = lines[lines.index("## Documentation") : lines.index("## License")]
     assert [line for line in documentation if line.endswith("/ai-stance.md)")] != []
     assert [line for line in documentation if line.endswith("/ai-transparency.md)")] != []
+
+
+def test_readme_template_marks_the_outside_pages_as_made_by_ai():
+    lines = _read(SKILL).split("\n")
+    documentation = lines[lines.index("## Documentation") : lines.index("## License")]
+    paragraph = _flat("\n".join(documentation[documentation.index("") + 1 :]).split("Explore the code:")[1])
+    assert "(https://gitdiagram.com/OWNER/REPO)" in paragraph
+    assert "(https://deepwiki.com/OWNER/REPO)" in paragraph
+    assert paragraph.endswith("Both are made by AI of third parties and may contain errors.")
+
+
+def test_readme_template_has_the_deepwiki_badge_with_a_picture_that_loads_on_github():
+    lines = _read(SKILL).split("\n")
+    badge = "[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-blue.svg)](https://deepwiki.com/OWNER/REPO)"
+    assert lines.index("# <name>") < lines.index(badge) < lines.index(README_HEADINGS[0])
+    assert "deepwiki.com/badge.svg" not in _read(SKILL)
 
 
 @pytest.mark.parametrize(

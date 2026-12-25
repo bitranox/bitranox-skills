@@ -76,7 +76,8 @@ Use the Read tool to load referenced files identified as relevant for full detai
 ````markdown
 # <name>
 
-<badges>
+<badges, and in a public repo with a DeepWiki wiki as the last one:>
+[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-blue.svg)](https://deepwiki.com/OWNER/REPO)
 
 <Why: 1-2 short paragraphs. The problem the reader has, then what the program does about it.>
 
@@ -107,6 +108,10 @@ Use the Read tool to load referenced files identified as relevant for full detai
 - [AI stance](https://github.com/OWNER/REPO/blob/main/ai-stance.md)
 - [AI transparency](https://github.com/OWNER/REPO/blob/main/ai-transparency.md)
 
+Explore the code: [architecture diagram](https://gitdiagram.com/OWNER/REPO) (GitDiagram),
+[ask questions about it](https://deepwiki.com/OWNER/REPO) (DeepWiki). Both are made by AI of third
+parties and may contain errors.
+
 ## License
 
 <one line with a link>
@@ -132,6 +137,25 @@ Use the Read tool to load referenced files identified as relevant for full detai
   pages such as the changelog, the two AI pages, and the contributor pages (`CONTRIBUTING.md`,
   `DEVELOPMENT.md`) last. Never leave out an AI page the repo has; what to do when one is missing
   is in references/ai-pages.md. Link no page that does not exist.
+- **"Explore the code" is a paragraph of its own below that list, for a public repo only.** Open
+  both pages in a browser first: they load even when they have nothing about the repo ("Repository
+  Not Indexed"). Name only a service whose page you saw showing this repo's content. With one
+  service left, the paragraph ends "It is made by AI of a third party and may contain errors.";
+  with none, or without a browser, leave the whole paragraph out. Say in the report what each page
+  showed.
+- Compare the GitDiagram drawing with the code. A wrong arrow goes into the report and never into
+  your own text; the link stays, because the paragraph warns of errors. Add no picture and no badge
+  of GitDiagram.
+- **The DeepWiki badge goes into the badge row** under the same condition as the DeepWiki link: a
+  public repo, and you saw the wiki. Copy the badge line from the template: DeepWiki's own picture
+  is broken on GitHub (references/badges.md). DeepWiki says that it refreshes a wiki weekly when the
+  README has its badge, so set up nothing for that.
+- **A public repo that is "Not Indexed" is indexed once, in a browser:** enter the e-mail address
+  the user named for this (none named: ask; never take the account's) in the form on its DeepWiki
+  page, press "Index Repository", and open the page again until it shows the wiki. Never do it from
+  a script or CI, because a captcha guards the form; when it shows a puzzle, hand over to the user.
+  Until you see the wiki, add neither badge nor link, keep a badge that is already there, and say so
+  in the report.
 - A repo without a Python package (a skill, a browser add-on, a snippet collection) keeps the same
   order; its quick start is its own real install step instead of uv.
 - Never write the current version number into prose, commands or file names; it is wrong after the

@@ -29,6 +29,18 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.14.0]
+
+### Added
+
+- `docs-write-readme`: the README of a public repository gets a short "Explore the code" paragraph
+  that links GitDiagram and DeepWiki. A service is named only after its page was seen showing the
+  repository.
+- `docs-write-readme`: the DeepWiki badge stands last in the badge row. It uses the shields.io
+  picture, because GitHub does not show the picture that DeepWiki serves.
+- `docs-write-readme`: a new public repository is indexed at DeepWiki once, by hand in a browser,
+  with the address the user names, never by a script or a CI job.
+
 ## [13.13.0]
 
 ### Added

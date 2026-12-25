@@ -13,6 +13,7 @@ removed. Do not write a repaired badge from memory: fetch it afterwards and read
 | PyPI `not found`                   | wrong package name, or never published            | take the name from `pyproject.toml`                                                      |
 | `rate limited by upstream service` | the badge service, not you                        | look again later; leave the badge                                                        |
 | any other badge without a value    | wrong owner, package or repo name in its URL      | correct the name, then fetch it again                                                    |
+| DeepWiki badge, no picture         | GitHub cannot load DeepWiki's own picture         | put another picture in, see below                                                        |
 | LICENSE badge dead on PyPI         | relative link                                     | `https://github.com/OWNER/REPO/blob/BRANCH/LICENSE`                                      |
 
 When the cause cannot be repaired in the repo (an account setting, a red build), keep the badge
@@ -51,6 +52,19 @@ With `fail_ci_if_error: false` a refused upload ("Token required - not valid tok
 leaves the step green. The repair is in the CI workflow or the repo's `CODECOV_TOKEN` secret, not
 in the README. In a repo whose `.github/` comes from a template, change the template, never the
 copy.
+
+## DeepWiki
+
+The badge line DeepWiki offers takes its picture from `https://deepwiki.com/badge.svg`. The picture
+loads on DeepWiki's own site, but GitHub fetches it through a proxy that DeepWiki refuses, so the
+README shows a broken picture. Keep the link and take the picture from shields.io:
+
+```markdown
+[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-blue.svg)](https://deepwiki.com/OWNER/REPO)
+```
+
+DeepWiki refuses scripts too, so the checker reports the link as `unchecked`: open the page in a
+browser.
 
 ## What the checker cannot judge
 
