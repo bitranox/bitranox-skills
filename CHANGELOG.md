@@ -37,8 +37,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   third-party part the repository, the package or a release file ships, each with its licence text in
   the built package. Every README job also lists the licences of the modules the program uses, with a
   command that reads them from `uv.lock` and PyPI. Copyleft, a limit on use and a missing licence are
-  put to the user. The new page `references/licences.md` holds the checks, also for compiled programs,
-  whose download carries the notices of everything inside.
+  put to the user; an MPL or LGPL module that only uv installs is named in the report without a
+  question. An open question does not hold back a release the user approved. The new page
+  `references/licences.md` holds the checks, also for compiled programs, whose download carries the
+  notices of everything inside.
 - `docs-write-readme` makes a shipped Claude Code skill findable. The README gets its section, the
   repository gets the topics `claude-code` and `claude-code-plugin`, and every README job looks the
   repository up in the catalogue `rohitg00/awesome-claude-code-toolkit`. The new page

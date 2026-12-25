@@ -113,10 +113,13 @@ for pin in pins:
   `uv.lock`, run `uv lock` in a copy of the repo and list there.
 - `NONE`, `NOT FROM PYPI`, `NOT ON PYPI`, or a word that names no licence: look in the wheel or
   sdist, then in the source repository, for the version in the lock file.
-- `A OR B` is a choice: when one side is not in section 5, that side is enough, and the report names
-  it. Several licences with `;` between them can mean a choice or different parts: read the source.
+- `A OR B` is a choice: when one side needs no question by section 5, that side is enough, and the
+  report names it. Several licences with `;` between them can mean a choice or different parts:
+  read the source.
 
-The result goes in the report: how many modules, which licences, and every one from section 5.
+The result goes in the report: how many modules, which licences, and by name every MPL or LGPL
+module and every one from section 5. **An MPL or LGPL module that only uv installs needs no
+question:** the report names it with its licence, and that is all.
 
 ## 4. A compiled or packed program
 
@@ -142,11 +145,15 @@ When notices are missing, report it with a proposed fix: the change belongs to t
 
 Do not settle these yourself, and do not remove, replace or relicense anything:
 
-- **Copyleft:** GPL, AGPL, LGPL, MPL.
-- **A limit on use:** non-commercial, no-derivatives, or any other.
-- **No licence, or one you cannot identify.** No licence means no permission, so we may not ship it:
-  say that first in the question. An empty metadata field alone does not prove it. Read
-  `License-Expression`, `License` and the classifiers, then the sdist and the source repository.
+- **GPL, AGPL and any other copyleft licence, except MPL and LGPL** (others are EPL, EUPL and
+  CC BY-SA): whether we ship the part or only uv installs it.
+- **MPL or LGPL in a part we ship:** in the repo, wheel or sdist, or inside a program file. When uv
+  also installs the same module for other users, the question is about our file only.
+- **A limit on use:** non-commercial, no-derivatives, or any other, shipped or installed.
+- **No licence, or one you cannot identify,** shipped or installed. No licence means no permission
+  to pass the part on: say that first in the question about a part we ship. An empty metadata
+  field alone does not prove it. Read `License-Expression`, `License` and the classifiers, then
+  the sdist and the source repository.
 
 Finish the rest of the job and ask the user, one question for each part, with:
 
@@ -164,6 +171,12 @@ started as a separate process": look at every use)? Does it cover everything we 
 program included? A decision that does not mention that program does not cover it. The conditions of
 the licence, such as its text and the source, stay due in any case. When one of the two fails, show
 the user the place and ask about that.
+
+**An open question does not hold back a release,** also when the part has no licence. When the user
+has approved the release, it goes out complete, with the part in it: do not stop it, leave a file
+out or ask for the approval again. The question stays open and you still ask it. The report names
+the part, what is unclear, and that the release went out, or can go out, with the question open.
+This permits no release: each one needs the user's own go.
 
 ## 6. The licence fields of `pyproject.toml`
 

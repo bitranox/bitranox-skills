@@ -50,7 +50,8 @@ Use the Read tool to load referenced files identified as relevant for full detai
 10. **Nothing we ship lacks its licence.** The License section names our own licence and every
     third-party part in the repo, the package or a release file, and each part's licence text
     travels with it. In every README job, also check the licences of the modules the program uses.
-    Copyleft, a limit on use, or no licence: the user decides. Read references/licences.md first.
+    Copyleft (MPL and LGPL only in a part we ship), a limit on use, or no licence: the user decides,
+    and a release they approved does not wait for it. Read references/licences.md first.
 11. **A shipped Claude Code skill can be found.** The README gets the "Claude Code skill" section
     when it lacks it, the repo has its topics, and every README job of a public repo looks it up in
     the public catalogue. Read references/skill-catalogue.md first. Fork, push or post nothing there
@@ -64,14 +65,14 @@ Use the Read tool to load referenced files identified as relevant for full detai
 2. **Write the README** in the order below.
 3. **Write the subpages.** Keep the file names a repo already has; for a new page use these:
 
-   | Page                    | File                 | Write it when                                                     |
-   |-------------------------|----------------------|-------------------------------------------------------------------|
-   | Installation            | `INSTALL.md`         | always, when there is something to install                        |
-   | Command-line parameters | `docs/usage.md`      | the program has a command line                                    |
-   | Python API              | `docs/library.md`    | the package has a public API meant to be imported                 |
-   | Configuration           | `CONFIG.md`          | the program reads a configuration file                            |
-   | AI transparency         | `ai-transparency.md` | see references/ai-pages.md                                        |
-   | AI stance               | `ai-stance.md`       | never written or edited; when missing, see references/ai-pages.md |
+   | Page                    | File                 | Write it when                                       |
+   |-------------------------|----------------------|-----------------------------------------------------|
+   | Installation            | `INSTALL.md`         | always, when there is something to install          |
+   | Command-line parameters | `docs/usage.md`      | the program has a command line                      |
+   | Python API              | `docs/library.md`    | the package has a public API meant to be imported   |
+   | Configuration           | `CONFIG.md`          | the program reads a configuration file              |
+   | AI transparency         | `ai-transparency.md` | see references/ai-pages.md                          |
+   | AI stance               | `ai-stance.md`       | never written or edited, see references/ai-pages.md |
 
    The command-line page covers every command, option, default, environment variable and exit
    code. The API page covers every public name with signature, return value, exceptions and one
@@ -300,11 +301,11 @@ operating system) is compared with the code and named in the report as not execu
 
 ## Common mistakes
 
-| Mistake                                                         | Instead                                               |
-|-----------------------------------------------------------------|-------------------------------------------------------|
-| Finding a percentage by searching the raw SVG for `%`           | Strip the tags first: colour gradients contain `100%` |
-| "Has end-to-end tests" without naming a test file               | Name the files and when they run, or leave it out     |
-| An HTML comment or TODO left in the README for the user to fill | Leave it out, and name it in the report               |
+| Mistake                                               | Instead                                               |
+|-------------------------------------------------------|-------------------------------------------------------|
+| Finding a percentage by searching the raw SVG for `%` | Strip the tags first: colour gradients contain `100%` |
+| "Has end-to-end tests" without naming a test file     | Name the files and when they run, or leave it out     |
+| An HTML comment or TODO left for the user to fill     | Leave it out, and name it in the report               |
 
 For prose, `bitranox:write-humanize-en` or `bitranox:write-humanize-de`; for architecture pages
 `bitranox:docs-write-architecture`.
