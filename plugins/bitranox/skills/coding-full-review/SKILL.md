@@ -151,26 +151,35 @@ proposes this review (see `bitranox:process-review-requesting-code-review`), nev
    one is what it follows, beginning with the scope check. It settles the scope itself; where it
    differs from yours, find out why before the fixer starts. It may read over the network.
 3. Confirm, merge, then ONE fixer for the confirmed Critical and Important findings, as in stage
-   1. For a documentation finding it loads `bitranox:docs-write-readme` as well. It never edits
-   `ai-stance.md` and changes nothing on GitHub: topics, the repository's description, a badge
-   that needs the user's account, a catalogue row, a licence question and a recommended README
-   job go into the report. A licence text missing beside a shipped part is no question: the
-   fixer takes it from the part's source at the shipped version, and without that source, or
-   where the licence fields or build settings of `pyproject.toml` would have to change, it goes
-   into the report. In the user's own repo a confirmed Critical or Important documentation
-   defect the change did not cause is fixed by this fixer too, in a commit of its own, separate
-   from the commits that answer the change's own findings, and that commit's message says the
-   defect predates the change; a Minor one is reported, like every Minor finding. In a repo that
-   is not ours a defect that predates the change is only reported, and the fixer corrects what
-   the change itself made wrong or incomplete, on every page but the README. Accept a
-   documentation fix only when the finding's example, run again, now gives what the page says,
-   or the page now matches the code line the finding cited, and a licence text only when it
-   equals the one at its source; one that does not is reverted like any other.
+   1. For a documentation finding it loads `bitranox:docs-write-readme` as well, for how a page is
+   written and not for a README job: it corrects the sentence, row or entry **the change itself
+   made wrong or left out**, on every page, the README only in the user's own repo.
+   - **A documentation defect that predates the change is only reported, in every repo and
+     whatever its rating,** and in the user's own repo so is a README or page out of form. The user
+     decides about that rework; the notice in the report names it.
+   - It never edits `ai-stance.md` and changes nothing on GitHub: topics, the repository's
+     description, a badge that needs the user's account, a catalogue row and a licence question go
+     into the report.
+   - A licence text missing beside a part the change adds is no question: the fixer takes it from
+     the part's source at the shipped version. Without that source, where the licence fields or
+     build settings of `pyproject.toml` would have to change, and beside a part that was shipped
+     before the change, it goes into the report.
+   - Accept a documentation fix only when the finding's example, run again, now gives what the page
+     says, or the page now matches the code line the finding cited, and a licence text only when it
+     equals the one at its source; one that does not is reverted like any other. In a repo without
+     tests this is the whole check: the gate.py paragraph of the contract has nothing to run there.
 
 ## The report
 
-- Every finding fixed, with its commit, each documentation defect that predates the change marked
-  as such, and every fix reverted because it failed the check.
+- **The documentation notice, near the top,** in the user's own repo. It stands right after the result
+  of the review, above the scope, the fixed findings and every other list; at the end of the report
+  it is overlooked. It reads "The README and documentation need rework:" (or the one of the two that
+  does), then one short line for each thing that is wrong, however minor, in words that need no
+  finding number to be understood, then "I recommend a job with `docs-write-readme`; it starts when
+  you say so." It names what reviewer 10 found out of form and each documentation defect that stays
+  unfixed. Nothing wrong: one line that both were checked and need no rework. Never start that job
+  yourself, also when the user asked for fixes. In a repo that is not ours there is no notice.
+- Every finding fixed, with its commit, and every fix reverted because it failed the check.
 - Every Minor finding, and every finding that did not confirm, with what you found; neither is
   fixed.
 - Every reviewer that did not run, with its reason: no matching content, or stopped by the
@@ -199,7 +208,9 @@ cost has not been measured, so quote no figure.
 | "The diff touches no page, so the docs are fine"        | A page the change should have changed is silent. Only a list taken from the repo finds it. |
 | "The page is silent, not false, so it is Minor"         | Rate by what its reader then does; one led into the new refusal is misled.                 |
 | "The example reads right"                               | A wrong option name can be accepted and fall back to a default. Run it.                    |
-| "The page was wrong before this change, leave it"       | In the user's own repo, Critical or Important: a commit of its own that says it predates.  |
+| "The page was wrong before, I fix it along"             | Only reported, in every repo and at every rating. The notice names it; the user decides.   |
+| "They asked for fixes, so I rework the README too"      | Fixes answer the change's own findings. The rework is a job the user starts.               |
+| "The README items are all Minor, no notice needed"      | The notice has no threshold: one thing wrong is enough for it.                             |
 | "The pull request makes their README wrong, so fix it"  | Not our README. Report the sentence; the user raises it with the maintainers.              |
 
 ## See also

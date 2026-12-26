@@ -18,7 +18,8 @@ where that project does, in its own form, and report what it makes false or inco
 README. Which repo counts as ours: references/review.md.
 
 **When you review a change** (reviewer 10 of `bitranox:coding-full-review`), references/review.md
-replaces the steps below: you report, and edit nothing.
+replaces the steps below: you report, and edit nothing. A review recommends a README job; the user
+starts it.
 
 Use the Read tool to load referenced files identified as relevant for full details.
 

@@ -28,7 +28,7 @@ PAGES = (SKILL, INSTALL_PAGE, BADGES, AI_PAGES, LICENCES, EXPLORE, CATALOGUE, RE
 KEPT_AFTER_COMPACTION = 20_000 - 200  # characters of the body, less the "Base directory" line
 MUST_HOLD = (
     "**A README job is for the user's own repos.** In a repo that is not ours, or a pull request to one, its README stays as it is",
-    "**When you review a change** (reviewer 10 of `bitranox:coding-full-review`), references/review.md replaces the steps below: you report, and edit nothing.",
+    "**When you review a change** (reviewer 10 of `bitranox:coding-full-review`), references/review.md replaces the steps below: you report, and edit nothing. A review recommends a README job; the user starts it.",
     "**Why comes first.** Directly under the badges, before any install line",
     "**The Python package is installed with uv only**, with a cooldown and uv's own Python in the"
     " highest version `pyproject.toml` declares",
@@ -86,7 +86,12 @@ REVIEW_RULES = (
     "a silent page that leads its reader into the new refusal misleads like a wrong one",
     "A shipped part whose licence text is missing from the built package is a finding",
     "Neither holds back a release",
-    "**The README's form is ONE finding,** however many rules it breaks",
+    "Its age does not lower the rating either: a page silent since before the change is rated by the same question, and marked as predating.",
+    "**The README's form is no finding but part of the notice** (section 4): one short line for each rule it breaks, however minor.",
+    "In this order: the scope with its answers; the documentation notice; the findings;",
+    "**The documentation notice** is for the user's own repos, public and private.",
+    "It ends with the recommendation of a job with `docs-write-readme`, which the user starts.",
+    '"README and documentation checked, no rework needed." In a repo that is not ours leave it out.',
     "**For the user** is a section of your report, not a finding",
     "leave `uv self update` out",
 )

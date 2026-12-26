@@ -104,7 +104,8 @@ is for the user to raise with the maintainers."
    (section "Severity rubric" of `reviewer-prompts.md`, in the `references/` of the skill
    `process-agents-subagent-driven-development`) by what a reader who follows the page then does,
    not by whether the page is silent or false: a silent page that leads its reader into the new
-   refusal misleads like a wrong one.
+   refusal misleads like a wrong one. Its age does not lower the rating either: a page silent since
+   before the change is rated by the same question, and marked as predating.
    A defect of the PROGRAM that you meet while running an example is reported too, marked as one.
 6. **End with the counts:** pages listed and read, examples run, and examples not run with their
    reasons.
@@ -126,9 +127,9 @@ list in the temporary copy.
 | section and catalogue row of a shipped skill                      | references/skill-catalogue.md        |
 | "Explore the code" and the DeepWiki badge                         | references/explore-the-code.md       |
 
-- **The README's form is ONE finding,** however many rules it breaks: name them in one line each and
-  recommend a README job. It is Minor unless the form misleads the reader. A false sentence, a dead
-  link or a wrong install line in the same README is a finding of its own.
+- **The README's form is no finding but part of the notice** (section 4): one short line for each rule
+  it breaks, however minor. A false sentence, a dead link or a wrong install line in the same README
+  is a finding.
 - The checker only reads, and it needs the checkout: in a copy `origin` is another address.
 - Findings are: a badge without data, a dead link, a wrong install line, a false statement on
   `ai-transparency.md`.
@@ -155,5 +156,13 @@ the pages against HEAD. A line that names a package PyPI does not have is a find
 
 ## 4. The report
 
-In this order: the scope with its answers; the findings; "For the user"; the open questions; the
-counts of section 2, step 6, with the badges and links checked; what you could not check and why.
+In this order: the scope with its answers; the documentation notice; the findings; "For the user"; the
+open questions; the counts of section 2, step 6, with the badges and links checked; what you could
+not check and why.
+
+**The documentation notice** is for the user's own repos, public and private. When the README or
+another page needs rework, it says so in its first line, then names in one short line each what is
+wrong: each rule the README's form breaks (own public only), each missing page, each defect that
+predates the change. It ends with the recommendation of a job with `docs-write-readme`, which the user
+starts. When nothing is wrong, it is one line: "README and documentation checked, no rework needed."
+In a repo that is not ours leave it out.

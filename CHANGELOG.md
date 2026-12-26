@@ -41,11 +41,19 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 - `coding-full-review`: the documentation reviewer loads `docs-write-readme` and follows its review
   mode instead of a section of its own. In the user's own public repos it also checks badges, links,
   the install line, licences, the README's form, AI pages, topics and the skill catalogue.
+- `coding-full-review`: in the user's own repos the report has a notice near its top when the README
+  or the documentation needs rework. It names what is wrong and recommends a `docs-write-readme` job,
+  which only the user starts.
+- `coding-full-review`: a documentation defect older than the change is only reported, in every repo
+  and whatever its rating. When fixes were asked for, the fixer corrects what the change itself made
+  wrong or left out.
 - `coding-full-review`: in a repo that is not the user's own, a fork or a pull request to another
-  project included, only what the change makes wrong is checked, no fixer edits the README, and
-  documentation defects older than the change are reported instead of fixed.
-- `coding-full-review`: the fixer adds a licence text missing beside a shipped part from the part's
-  source, and reports it when the source is gone or `pyproject.toml` would have to change.
+  project included, only what the change makes wrong is checked, and no fixer edits the README.
+- `coding-full-review`: the fixer adds a licence text missing beside a part the change adds, from the
+  part's source. It reports a missing text when the part was shipped before, when the source is gone
+  or when `pyproject.toml` would have to change.
+- `coding-full-review`: a documentation fix in a repo without tests is accepted on the finding's own
+  example, or on the code line it cites.
 - `docs-write-readme`: a README job is for the user's own repos. Licence notices missing in a program
   file are reported and do not hold back a release the user approved.
 
