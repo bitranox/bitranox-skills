@@ -41,7 +41,13 @@ Measured on ruff 0.17.6 and CPython 3.14 where a result is quoted.
 ## Moving or renaming a name
 
 - **Keep the old import working:** in the old module, `from new.place import name` and list it in
-  `__all__`. Callers that do `from old import name` keep working.
+  `__all__`. Callers that do `from old import name` keep working. Do both before any `ruff --fix`:
+  F401 deletes a re-export that `__all__` does not list.
+- **Cutting a function or class out by AST starts at its first decorator.** `node.lineno` and
+  `ast.get_source_segment` begin at the `def` or `class` line, so a moved `@dataclass` arrives
+  without its decorator, and a deletion leaves the decorator behind on the next definition. Start
+  at `min([node.lineno, *(d.lineno for d in node.decorator_list)])`, also when inserting above a
+  definition; `end_lineno` is right. The imports the body needs do not come along.
 - **A `mock.patch` target string patches a module attribute, not the function.** Measured after
   moving `slug` from `app.util` to `app.helpers` with a re-export left in `app.util`, and a caller
   that does `from app.helpers import slug`:

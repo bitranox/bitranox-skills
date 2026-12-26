@@ -41,6 +41,7 @@ hypervisor snapshot, can cut the one path back in: before it, read
 | `pkg` and system upgrades fail to resolve                                 | Tailscale Accept DNS - `doctor`, `references/box-dns.md` |
 | "Another instance of pfSense-upgrade is running"                          | broken box DNS - `doctor`, `references/box-dns.md`       |
 | A name resolves to the wrong address                                      | `dns list`                                               |
+| An internal name has an A record, yet Alpine (musl) clients fail on it    | `NXDOMAIN` on AAAA - end of `references/box-dns.md`      |
 | A public address answers, yet `ifconfig` shows it nowhere                 | a proxyarp virtual IP - `vip list`                       |
 | A dummynet limiter is on a rule but shapes nothing                        | `references/limiters.md`                                 |
 | A host should give way to others, with no fixed cap                       | the ALTQ section of `references/limiters.md`             |

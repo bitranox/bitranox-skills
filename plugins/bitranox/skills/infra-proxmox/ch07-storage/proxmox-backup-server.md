@@ -200,6 +200,17 @@ Then you can add one of these datastores as a storage to the whole Proxmox VE cl
 # pvesm add pbs <id> --server <server> --datastore <datastore> --username <username> --fingerprint 00:B4:... --password
 ```
 
+> **Note: names that PBS refuses.** Each LEVEL of a namespace path takes at most 32 characters
+> (`value may only be 32 characters long`), and nothing reports it before the namespace is created,
+> so check the length where a script builds the name. `proxmox-backup-client` names a snapshot
+> `<type>/<id>/<time>` with the time in RFC 3339 UTC, for example `vm/100/2026-01-01T00:00:00Z`; an
+> epoch is refused with `unable to parse backup snapshot path`. Convert one with
+> `date -u -d @<epoch> +%FT%TZ`.
+
+> **Warning: deleting a namespace.** `proxmox-backup-client namespace delete <ns>` refuses while
+> the namespace holds backup groups. `--delete-groups true` deletes every backup in it along with
+> it, so list it first: `proxmox-backup-client snapshot list --ns <ns>`.
+
 
 ## 7.9 Local ZFS Pool Backend
 

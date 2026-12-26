@@ -21,8 +21,10 @@ answer; the packaging around them is noise.
 ```
 
 - Walk `error.errors()` and emit one `<dotted loc>: <reason>` line per problem.
-- Raise your own exception with the original kept as `__cause__` (`raise ConfigError(text) from
-  exc`), so a `--traceback` flag still reaches the full pydantic report.
+- Raise your own exception with the original kept as `__cause__`
+  (`raise ConfigError(text) from exc`), so a `--traceback` flag still reaches the full pydantic
+  report. Not where the input can hold a secret: raise after the `except` there ("A class that holds
+  a secret" in `SKILL.md`).
 - When a second store or loader of the same kind appears, share ONE formatter between them. Two
   copies drift, and the later one usually ships with the raw `str(exc)` the first one fixed.
 

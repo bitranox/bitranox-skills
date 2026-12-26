@@ -42,7 +42,9 @@ manager's opt-in mechanism (what Cargo features and Python extras are for Rust a
 - **A subagent brief or design that names a library API passes it on as fact.** The agent reading
   the brief trusts the name (a class, an import path, a flag) and may build on a removed or
   renamed API. Check every library API a brief names against the installed package, at the version
-  the project uses, or the companion's table before sending it.
+  the project uses, or the companion's table before sending it. Compare the installed version with
+  the lockfile first: a checkout keeps its old environment when a merge changes the lock, so sync
+  it before you read the package.
 
 ## See also
 

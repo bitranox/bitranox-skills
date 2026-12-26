@@ -57,6 +57,43 @@ If you don't need deps, **omit** the PEP 723 block and stay stdlib-only.
 
 ---
 
+## Output and Exit-Code Traps (every CLI, not only a script)
+
+- **Give it a machine-readable mode.** `--json` prints one envelope on stdout,
+  `{"ok": true, "command": ..., "data": ..., "skipped": [...]}`, on failure too: `"ok": false` with
+  `"error": {"type": ..., "message": ...}`. `--json-bare` prints `data` alone, or the bare error
+  object. Warnings go to stderr, and a part that a successful run left undone also goes into
+  `skipped`. The exit code is the same in every output mode. Check it by running a command that
+  fails.
+- **`raise SystemExit("message")` exits 1**, the code for "result negative". For bad input print the
+  message to stderr and `raise SystemExit(2)`.
+- **A reader that closes the pipe early changes the exit code.** Off a terminal stdout is
+  block-buffered, so a small output fails only in the interpreter's exit flush, after every handler
+  of yours, and the process exits 120. Flush stdout and stderr once at the end of `main()`, after
+  the logging shutdown. On `BrokenPipeError` (on Windows, measured with a closed reader, a bare
+  `OSError` with `EINVAL`, no `filename` and no `winerror`) point the stream at `os.devnull` with
+  `os.dup2` and return the code you chose. Test with a reader that closes without reading, on every
+  command.
+
+With `click` (measured on 8.5.1):
+
+- **A generic `except Exception: return 1` around `cli.main(standalone_mode=False)` turns a usage
+  error (2) into 1.** Catch `click.ClickException` first and return its `exit_code`.
+- **Build an error record from `exc.format_message()`, not `str(exc)`:** `str()` of a bad
+  `--timeout abc` is only `'abc' is not a valid float.`, without the option's name.
+- **A usage error is raised before the command body, so an envelope built there never prints.**
+  Build it where you catch `ClickException` around `cli.main(...)`: a bad value, a missing or
+  unknown option and an unknown subcommand all arrive there. `--json` is not parsed at that point,
+  so look for it in the raw `argv`. A `parse_args` override on the command sees the same errors
+  except the unknown subcommand, which the group raises.
+- **A group callback runs before the subcommand's options are parsed.** When it loads the config and
+  fails, it cannot know about the subcommand's `--json`: store the error in `ctx.obj` and let the
+  subcommand report it.
+- **click handles a broken pipe itself**, also with `standalone_mode=False`: it exits 1 without a
+  message, `--version` included. Where the code matters, print through your own guarded writer.
+
+---
+
 ## One-File Logical Layout
 
 ```python

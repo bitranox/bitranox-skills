@@ -248,7 +248,14 @@ wiring a new call through a seam:
   dispatches to) refuses every input the real tool refuses, with the same usage error and exit
   code. A fake more lenient than the tool keeps the suite green on calls production fails with.
   When the tool is yours, have the fake call the tool's own argument validator, or run the real
-  tool on a scratch tree in at least one test.
+  tool on a scratch tree in at least one test. A stub of a peer process or a store is held to the
+  same rule, and changes in the same commit as the peer's contract.
+- a fake that accepts ANY attribute hides answers no code reads any more: after a probe or a
+  collaborator call is removed, the tests that set its answer still pass and look like coverage.
+  Before the removal, or right after it, make the fake strict (`__slots__`,
+  `@dataclass(slots=True)`, `Mock(spec_set=<an instance>)`, since a class hides what `__init__`
+  sets; `spec=` alone and `create_autospec` without `spec_set=True` still let a test set an unknown
+  attribute), then fix or delete each test that goes red.
 - a stub that only exits 0 or 1 pins nothing about HOW the code calls it (a flag, an argument,
   the call order): make every command stub append its argv to a calls file and assert on those
   lines, and make a failing stub print to stderr what the real tool prints, so the test also pins
@@ -943,6 +950,12 @@ Prove a codec/serializer swap by SEMANTIC equivalence - decode the new output wi
 and compare the values - not by byte-equality, which fails on harmless ordering or padding changes
 and passes on a compatible-looking but wrong encoding.
 
+**A round-trip through your own writer and your own reader proves only that the two agree.** For a
+binary format you build or parse by hand, both sides share one misreading of the spec (an offset,
+a length field, the endianness). Check the bytes with an independent tool that accepts or rejects
+them (`openssl asn1parse` for DER), run first on a real artifact whose answer you know. Where no
+such tool exists, say so and treat the format code as unverified.
+
 **A check built on a lenient parser can only see what that parser exposes.** A validator that reads
 structured input through a forgiving reader - a bare `text.split("---", 2)[1]`, an unanchored regex,
 a try/except that swallows a parse error - inherits every malformation that reader tolerates. A
@@ -984,7 +997,12 @@ under a per-example deadline (Hypothesis), proves a refusal on a machine that ha
 expensive tool, judges the fix of a timing-dependent test, or sizes a fake server's timeout for a
 client it starts as a child process. Read it too when a test must see a state that exists only
 during a stdlib call inside real code (a file's mode before its `chmod`, an ACL before content is
-written) or make a real loop fail part-way, with no seam to inject and no patching.
+written) or make a real loop fail part-way, with no seam to inject and no patching. Read it too when
+a test bounds peak memory (`tracemalloc`), picks a fixture file by glob, reads a data file the
+tooling rewrites, fires a threshold or a limit, reproduces a hang on stdin, or starts a stand-in
+behind a detached worker; when a byte-for-byte pin or snapshot fails after a deliberate change; when
+a change adds a parameter that is only passed on; or before you pass `--cov=` anything but the
+top-level package.
 
 ## Quick checklist
 

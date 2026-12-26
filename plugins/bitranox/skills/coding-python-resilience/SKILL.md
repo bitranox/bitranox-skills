@@ -18,6 +18,15 @@ for them and the Python behaviour that breaks them silently. The library per tas
 - **Set an explicit client timeout** (`httpx2.Client(timeout=...)`) and bound each await with
   `asyncio.wait_for(coro, timeout=)`. `wait_for` does not bound a task that swallows its cancel, so
   wait for a task you cancelled with `asyncio.wait` (see the asyncio section below).
+- **Map every client error a caller may see.** `except httpx2.TransportError` covers the timeouts
+  and connection errors but not `DecodingError` (a body declared gzip that is not gzip) or
+  `TooManyRedirects`: both derive from `RequestError` directly, so end the `except` chain with
+  `except httpx2.RequestError`.
+- **`settimeout(t)` bounds one whole `sendall()`, not the gap without progress.** A slow but healthy
+  peer fails a big one: 600 KB at 200 KB/s with `t=1` timed out after 1.0 s, and the same data in
+  1 KiB pieces went through. Send pieces small enough that `piece / slowest healthy rate` stays
+  well under `t`, and never over 64 KiB: on Windows one `sendall(64 MB)` to a peer that never reads
+  returned at once as sent (measured on Python 3.13), so test a stalled peer there.
 - **`subprocess.run(timeout=...)` kills only the direct child** (measured: a grandchild ran to its
   end), so the work can go on after `TimeoutExpired`.
 - **Check headroom before a heavy step** with `shutil.disk_usage`, `os.cpu_count` and the load.
@@ -47,6 +56,34 @@ Shape the check so it cannot crash itself:
   `"nan"`, and assert that your own check refuses the cap + 1 on every platform, because the
   platforms fail in different ways: Windows refuses at the call, older CPython on Linux silently
   shortens the wait.
+
+## A thread cannot be timed out
+
+`future.result(timeout=...)`, and `asyncio.wait_for` around `asyncio.to_thread(...)`, end the wait
+while the thread runs on, and three places then wait for it (measured on CPython 3.12 and 3.14):
+
+- **Leaving `with ThreadPoolExecutor()`** joins the workers, so a `result(timeout=0.3)` inside it
+  raised only after the 2 s call had ended. Create the pool without `with` and call
+  `shutdown(wait=False, cancel_futures=True)` in a `finally`.
+- **The interpreter's exit** joins the workers of every `ThreadPoolExecutor`, one shut down with
+  `wait=False` too.
+- **`asyncio.run()`** joins the default executor before it returns, for up to 300 s (on 3.11 with no
+  limit).
+
+So give the blocking call its own bound (a socket timeout). Where it has none, run it in a
+`threading.Thread(daemon=True)`, which exit does not wait for, or in a subprocess you can kill. In a
+test, release the fake that blocks before the loop or pool closes, and assert the ELAPSED time, not
+only the error type. Use a peer that trickles its reply: a silent one is cut by the socket timeout
+and passes on the broken code too.
+
+**Ctrl-C does not stop a worker that retries.** Interrupting `executor.map` cancels only the futures
+still queued, and the `with` exit then waits until the running workers have used up their retries.
+Have each worker check a `threading.Event` before every attempt and pause with `event.wait(delay)`,
+not `time.sleep(delay)`. In the main thread wait in a loop of
+`wait(pending, timeout=0.1, return_when=FIRST_EXCEPTION)` (from `concurrent.futures`; an untimed
+wait can hold back the SIGINT handler), and in its `except BaseException:` set the event, call
+`shutdown(wait=False, cancel_futures=True)` and re-raise. The exit still waits for the attempts in
+flight, so bound each attempt too.
 
 ## Python asyncio: two shutdowns that hang instead of failing
 
@@ -121,6 +158,7 @@ CPython 3.11 to 3.15).
 
 - [ ] `tenacity` names the exceptions it retries and has a stop; every client and await has a
       timeout
+- [ ] No timed-out thread is joined by a `with ThreadPoolExecutor()`, `asyncio.run()` or the exit
 - [ ] A timeout value from outside is checked against 2147483, not `threading.TIMEOUT_MAX`
 - [ ] No `except asyncio.CancelledError` around `await child` that goes on without checking
       `cancelling()`

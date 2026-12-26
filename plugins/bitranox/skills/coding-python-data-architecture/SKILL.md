@@ -573,12 +573,36 @@ models with `model_construct` (such an instance is now validated wherever it is 
 model) and that every validator is idempotent, since instances are now validated again each time
 they enter a model.
 
+`model_copy(update=...)` also copies a `functools.cached_property` value the source already
+computed, so the copy answers with the OLD result (measured on 2.14.4: `n * 2` stayed 2 after an
+update to `n=5`), and it stores an update key that names no field without an error. Revalidating
+that copy as above clears the cache, but under `extra="forbid"` it refuses the cached name as an
+extra key. For a model with a cached property build the changed one from its fields:
+`Model.model_validate({f: getattr(m, f) for f in Model.model_fields} | update, by_name=True)`, with
+`extra="forbid"` to refuse an unknown key. Every field then counts as set for `exclude_unset`. Both
+recipes need `by_name=True` once a field has an alias: without it the aliased field silently falls
+back to its default, or is refused under `forbid`. `dataclasses.replace` starts with an empty cache.
+
 A refusal is a boundary output too: never interpolate `str(ValidationError)` into one, because it
 hands the caller pydantic's union-arm tags, a versioned docs URL and a slice of their own input.
 Emit your own sentence plus one `<dotted loc>: <reason>` line per `error.errors()` entry and keep
 the exception as `__cause__`. When writing or reviewing any such refusal (including one whose
 `ValidationError` arrives wrapped in a library's exception, or a union field that reports once per
 arm), read `references/validation-error-messages.md`.
+
+**A class that holds a secret must not print it.** `logger.debug("loaded %s", config)`, an f-string,
+`pprint` and rich all reach the generated `repr`, past a log scrubber that matches field names.
+
+- In a Pydantic model use `SecretStr`. In a dataclass declare the field `field(repr=False)`, or
+  write a `__repr__` that redacts and cannot raise.
+- A dataclass with the generated `__eq__` still leaks into a failing pytest `assert a == b`, which
+  diffs field by field and prints both values past the `repr` (measured on pytest 9.2: 8 times at
+  `-vv`, 0 times with a hand-written `__eq__`). Write `__eq__` and `__hash__` yourself.
+- A refusal raised inside the `except` keeps the caught exception as `__context__`, `from None` too
+  (it clears only `__cause__` and the printout). A `UnicodeDecodeError` holds the file's bytes in
+  `.object`, a `ValidationError` the refused input. So for input that can hold a secret, unlike the
+  rule above, do not keep the cause: leave the `except`, then raise, and test that `__cause__` and
+  `__context__` are both `None`.
 
 ---
 

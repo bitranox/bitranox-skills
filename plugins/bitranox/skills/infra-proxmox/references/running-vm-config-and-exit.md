@@ -31,6 +31,19 @@ Verify from inside the guest that the drive exists before concluding the media i
 `Get-Volume | Where-Object DriveType -eq CD-ROM`). Check `boot: order=` first: a bootable install
 ISO added to a UEFI VM can boot into Setup unless the system disk comes before the CD-ROM.
 
+**Add a drive and set the boot order in two calls, the order last.** When the VM has an `order=`
+line that does not name the new CD-ROM, PVE appends the drive to the OLD order while it adds it. In
+one `qm set` that also passes `--boot order=...`, that append can overwrite your new order: the
+options are walked in Perl's hash order, so it goes wrong by chance, and it exits 0. (Read in
+`PVE/API2/Qemu.pm`, not reproduced on a VM.) The new list replaces the old one, so name every device
+that must stay bootable:
+
+```bash
+qm set <vmid> --scsi3 <storage>:iso/<file>.iso,media=cdrom &&
+  qm set <vmid> --boot 'order=scsi3;scsi0'
+qm pending <vmid> | grep boot          # read back what the next start will use
+```
+
 ## How did a VM end: guest power-off, `qm stop`, or a kill?
 
 The usual signals cannot tell. `scope: Deactivated successfully` appears for all three, a killed

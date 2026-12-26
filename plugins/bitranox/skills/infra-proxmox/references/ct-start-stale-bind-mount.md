@@ -50,3 +50,23 @@ The same number after the remount means the old superblock came back. Either mou
 `-o nosharesock` (a fresh connection and superblock; verify the number changed), or stop the CT
 that holds the old one first. To find the holder, look for the same `major:minor` in
 `/proc/<CT init pid>/mountinfo` of each running CT (`lxc-info -n <id> -p -H` prints the pid).
+
+## CT down after a stop-mode backup: the hookscript mounted in the wrong namespace
+
+A CT whose hookscript changes a host mount in `pre-start` (`zfs set readonly=off <dataset>`, a
+`mount`, a remount) starts fine with `pct start`, but stays stopped after `vzdump --mode stop` with
+`Read-only file system` in the log. For every mode but suspend, vzdump first moves itself into a
+private mount namespace, and it restarts the CT from there, so the hook runs there too and its
+mount change stays there. The CT itself is started by systemd in PID 1's namespace, which never
+sees the change.
+
+Run the mount-changing command in PID 1's namespace, and read the result back there:
+
+```bash
+nsenter --mount=/proc/1/ns/mnt -- zfs set readonly=off <dataset>
+nsenter --mount=/proc/1/ns/mnt -- findmnt -no OPTIONS <mountpoint>    # must start with rw
+```
+
+Test such a hook on every path that starts the CT: `pct start`, `pct reboot`, a node boot with
+`onboot: 1`, and `vzdump <id> --mode stop`. Before each run put the mount back to the state the hook
+must change (`readonly=on` here), or what an earlier start left behind passes the test.

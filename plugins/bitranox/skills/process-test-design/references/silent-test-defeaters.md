@@ -25,9 +25,12 @@ when a test asserts a killed child process is gone, runs property tests under a 
 deadline, proves a refusal on a machine that has the real expensive tool, judges the fix of a
 timing-dependent test, or sizes a fake server's timeout for a child-process client. Also when a
 test must see a state that exists only during a stdlib call inside real code (a file's mode before
-its `chmod`) or make a real loop fail part-way, with no seam and no patching. Each entry
-names the trigger, the mechanism that makes the test pass (or fail) for the wrong reason, and
-the fix.
+its `chmod`) or make a real loop fail part-way, with no seam and no patching. Also when a test
+bounds peak memory, picks a fixture file by glob, reads a data file the tooling rewrites, fires a
+threshold, reproduces a hang on stdin or starts a stand-in behind a detached worker, when a pin or
+snapshot fails after a deliberate change, or when a change adds a parameter that is only passed on.
+Each entry names the trigger, the mechanism that makes the test pass (or fail) for the wrong reason,
+and the fix.
 
 ## Determinism and environment
 
@@ -48,9 +51,12 @@ the real system advances (distinct ids, growing totals), or a de-duplicating con
 loop for a reason unrelated to the change. A fake standing in for a waiter, poller or child
 process honours the stop condition the real one has (the `--timeout` or deadline the code passes
 it), answering with the real tool's timed-out result once that limit is spent, counted in the
-fake's own polls or calls rather than on a real clock: a fake that ignores it turns the mutant that
-removes the code's own stop into a hang until the outer timeout, read as neither killed nor
-survived. Then mutate the guard the loop depends on and require a fast, NAMED failure.
+fake's own polls or calls rather than on a real clock: a fake that ignores it turns the mutant
+that removes the code's own stop into a hang until the outer timeout, read as neither killed nor
+survived. The reverse fake hangs too: a fake pause that only RETURNS "stopped" while the real one
+also sets a shared stop event leaves the other side waiting on that event or its queue for ever.
+Let the fake set the real event, or test the stop with the real event and fake only the timing.
+Then mutate the guard the loop depends on and require a fast, NAMED failure.
 
 ### Timestamp BEFORE the probe that gets in, when the probe is the operation itself
 
@@ -211,6 +217,19 @@ the test blocks on: a FIFO the test creates and the stub writes to before blocki
 forbids; the FIFO is the event planted in its place. This shape is POSIX: on Windows there is no
 FIFO or shell `exec`, and a parent's `terminate()` is `TerminateProcess`.
 
+### A stand-in behind a detached worker outlives the test run
+
+Code that starts its worker in a session of its own (so a lost connection does not kill it) does
+so in a test too. A stand-in program that sleeps for ever behind it then survives the test and
+pytest itself, the suite stays green, and the processes pile up run after run (measured: 799 on
+one machine, seen only as load). End the test's own processes in a fixture teardown, which also
+runs when the test fails, by recorded pid or process group, and give each stand-in a maximum life
+as well, for the run that is killed. On Linux one autouse fixture needs no pid list: pytest makes
+itself the child subreaper (`ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)`), so an orphan becomes its
+child, and the teardown kills and reaps every pid in `/proc/self/task/*/children` that was not
+there before the test, until none is left. Prove it by counting the matching processes before and
+after one whole run.
+
 ### A fixture process with a given comm name: rename a Python child with prctl
 
 Code that recognises a process by its kernel command name (`/proc/<pid>/comm`: a live-session or
@@ -325,7 +344,56 @@ green. Use a literal input and assert its relation to the constant as a separate
 (`step_back = 9.0`, then `assert step_back < WALL_CLOCK_SLACK_S`), so the mutation fails the
 precondition or the behaviour and the run goes RED.
 
+### Mutate the line that passes a parameter on
+
+A new parameter that is only handed on (a runner, a callback, a flag from the command to an inner
+function) needs a mutation of each line that PASSES it, not only of the logic that uses it. Tests
+that call the inner function with the argument already in place stay green with the passing line
+deleted, and coverage shows that line as executed, while production never gets the value. Follow
+the call chain from the entry point, add one arm per passing line (drop the argument, or pass the
+default), and kill a survivor with a test through the outer entry point that passes a value other
+than the default.
+
+### Stop a threshold test just past the threshold
+
+An input far beyond a limit (every row of a table for a 100,000-row warning) triggers it for
+almost any value of the limit, so a mutation that moves the limit survives and the test is slow as
+well. Put the triggering input a small margin past the limit, keep a case just below it that must
+not trigger, and add a "limit moved" arm that must go RED.
+
 ## Rendered output and fixtures
+
+### A pin that fires on a deliberate change
+
+A test that compares an artifact with a RECORDED reference (a prompt, a protocol text, a published
+schema) fails the same way for a silent drift and for a change made on purpose. Decide which it is
+first. Pasting today's text in as the new reference makes the test assert that today equals today.
+For a deliberate ADDITION keep the old reference and weaken only the axis that changed: nothing
+recorded may be lost, reworded or reordered,
+
+```python
+lost = [d for d in difflib.ndiff(recorded.splitlines(), today.splitlines()) if d.startswith("- ")]
+assert lost == []
+```
+
+and pin the new content in a test of its own. For a value that changes on every release (a version
+in a page title), compare through a placeholder on both sides and pin the value's form separately.
+A plain rendered snapshot with no outside reference may be re-recorded, after reading its diff.
+
+### A fixture names its file; a glob is not a selector
+
+`next(path.glob("form-*.txt"))` or `glob(...)[0]` returns directory order, which differs between
+filesystems, so the day a second file matches, the suite passes on one machine and fails on another
+(or tests the wrong file on both). Name the file. Where the pattern really is the rule, assert the
+count: `matches = sorted(path.glob(...)); assert len(matches) == 1, matches`.
+
+### A test over a data file that normal operation rewrites
+
+A registry or table the tooling itself updates (a list of hosts, of built versions) changes with no
+code change, so a test that asserts today's values, or plants "the next" entry in a copy of the live
+file, goes red on the next legitimate update. To test a rule over one field, set that field in the
+copy to a value the rule cannot produce. For a fixed starting point, freeze the file as a seed
+fixture and add one test that the live file still begins with the seed's entries.
 
 ### An absence can be the column's doing
 
@@ -588,11 +656,16 @@ python -m coverage report -m --data-file=<tmp>
 
 Then grep the function name and read each hit: a test that does
 `monkeypatch.setattr(mod, "fn", lambda *a: SENTINEL)` names the function without ever running it,
-and a test can reach only its early return. With pytest-cov, `--cov=` must name the IMPORTABLE
-module: a file loaded under an alias (a hyphenated script that a conftest registers in
-`sys.modules`) prints `Module ... was never imported` and `No data was collected`, yet the run
-still exits 0. Check the report has a `Stmts` count before quoting any range. `--cov=` also writes
-`.coverage` into the tree.
+and a test can reach only its early return. With pytest-cov, add
+`--cov-branch --cov-report=term-missing`, give `--cov=` a DIRECTORY (`--cov=src/pkg/sub`) or the
+top-level package, and read the row of the file you want. Never give it a file:
+`--cov=src/pkg/one.py`, or a hyphenated script's own name, prints `Module ... was never imported`
+and `No data was collected`, yet the run still exits 0, so check the report has a `Stmts` count
+before quoting any range. Avoid a dotted submodule (`--cov=pkg.sub`): to resolve it coverage
+imports the parent package and then drops it from `sys.modules`, so a C extension the parent pulls
+in keeps classes of the first import. Measured with SQLAlchemy imported in `pkg/__init__.py`: the
+test failed under `--cov=pkg.sub` with `'InternalTraversal' object is not callable`, and passed
+with the directory and with `--cov=pkg`. `--cov=` also writes `.coverage` into the tree.
 
 ### A conftest cannot choose where pytest-cov writes its data
 
@@ -820,6 +893,28 @@ as the tight bound an in-process client gets, and end the passing run on its own
 connection count), never on the wait. Measured: a 5 s accept timeout closed the listener before a
 child that took 23 s to start on a loaded Windows gate host connected, so the test failed as the
 refused port it exists to rule out, and every later assertion cascaded.
+
+### Reproduce "hangs without a terminal" with an open pipe on stdin
+
+A program that waits on stdin hangs only when stdin is OPEN and nobody writes, which is what an
+agent harness or a CI step can hand it. `/dev/null` gives end-of-file at once, and so does
+`subprocess.run(..., stdin=PIPE)`, which closes the pipe, so a test built on either passes on the
+unfixed code. Hold the write end open:
+
+```python
+read_end, write_end = os.pipe()
+proc = subprocess.Popen(argv, stdin=read_end, stdout=log, stderr=log)  # log: an open file
+try:
+    proc.wait(timeout=30)  # a hang guard: TimeoutExpired means the child waited on stdin
+finally:
+    proc.kill()
+    proc.wait()
+    os.close(read_end)
+    os.close(write_end)
+```
+
+For a person answering at a real terminal use `pty.openpty()` (POSIX only); click's `CliRunner`
+never has a terminal on stdin.
 
 ### Concurrent appends to one shared file tear on Windows
 
@@ -1135,6 +1230,37 @@ RED each with a virtual-clock test: a fast window placed inside the first short 
 a simulated load keyed to work done rather than to the scan count, since a cost that raises its own
 load runs away.
 
+### A peak-memory test: warm the code, measure the rise, compare two sizes
+
+A `tracemalloc` bound on the raw peak depends on what ran before it, on the interpreter and on
+coverage. Measure each step as a rise over what was live when it began:
+
+```python
+def rise(size: int) -> int:
+    gc.collect()
+    tracemalloc.reset_peak()
+    start = tracemalloc.get_traced_memory()[0]
+    work(size)
+    return tracemalloc.get_traced_memory()[1] - start
+
+work(256)  # warm-up, before tracing starts
+tracemalloc.start()
+small, large = rise(64), rise(256)
+tracemalloc.stop()
+assert large - small < (256 - 64) * ALLOWED_BYTES_PER_ITEM
+```
+
+- **The warm-up:** under coverage the first run of a file builds its line map inside the window.
+  Measured: a read bounded at 256 KiB peaked at about 495,000 bytes, but only when it was the first
+  test on its xdist worker, so the verdict followed the runner's CPU count.
+- **The collect:** uncollected garbage and CPython's free lists count too, and how full they are
+  depends on the tests that ran earlier.
+- **Two sizes:** a ramp that levels off is the interpreter's, growth with the count is the code's.
+- **A test server runs in a child process:** `tracemalloc` counts every thread of the process.
+
+When it fails in one OS's cells only, run it on every declared Python minor before calling it a
+platform defect. RED it by making `work` keep more than the allowed bytes per item.
+
 ### Verify a rare-flake fix with an amplified, interleaved A/B
 
 Green CI after a fix for a rare flake is evidence only against the flake's base rate, so measure
@@ -1181,3 +1307,9 @@ interpreter runs with `-S`), or with a wrapper script in place of the interprete
 marker before it `exec`s the real one. A `usercustomize.py` is no alternative: a venv disables the
 user site, so it never runs there. Keep a positive control arm that must see the marker, and run
 that arm once on a distro system Python.
+
+The opposite direction fails too: a `sitecustomize.py` planted through `PYTHONPATH` to run a hook
+in a child REPLACES the interpreter's own. Homebrew's Python adds its `site-packages` from that
+file, so on macOS the child cannot import what is installed there (`ModuleNotFoundError`) while
+Linux passes. Put the hook at the top of the child's `-c` program instead, followed by
+`runpy.run_module("pkg", run_name="__main__", alter_sys=True)` where it would have been `-m pkg`.

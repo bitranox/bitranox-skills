@@ -63,6 +63,29 @@ slider.addEventListener("pointerup", (e) => {
 @media (prefers-reduced-motion: reduce) { .slide { transition: none; } }
 ```
 
+## Value sliders (`<input type="range">`)
+
+A native range input takes its value from where the finger lands: a tap anywhere on the track jumps
+the handle there, and a page scroll that starts on the handle can nudge it. Measured in headless
+Chromium with touch (300 px wide, 0 to 100, at 50): a tap 12 px beside the centre gave 54, one at
+60 px gave 71, a vertical scroll from the handle 52. Other browsers are not measured.
+
+Where an accidental change matters (a volume, a setpoint):
+
+- Against the scroll nudge alone, set `touch-action: pan-y` on the input: the same scroll then left
+  it at 50. Taps on the track still jump.
+- To react to a DRAG only, do not filter presses in the input's `pointerdown`: on touch the value
+  jumps right after it even when the handler calls `preventDefault()` (measured; with a mouse that
+  call does stop it), and cancelling `touchstart` instead also stops a scroll that starts there.
+  Give the input `pointer-events: none` and lay an element with `touch-action: pan-y` over it. On
+  `pointerdown` remember `pointerId`, `clientX` and the value; past about 4 px of movement capture
+  the pointer and set start value + distance; ignore other pointers; end the drag on `pointerup`; on
+  `pointercancel` put the start value back. Setting `value` from script fires no event, so dispatch
+  `input` while dragging and `change` at the end yourself. In the same test, taps and the scroll
+  left it at 50 and a 60 px drag moved it by 20.
+- Keep the input for keyboard and screen readers, and add visible - and + buttons: a control that
+  works only by dragging fails WCAG 2.5.7.
+
 ## Thumbnail rails: scrollable + mouse-drag-pannable
 
 A film-strip / thumbnail rail must (a) scroll when items overflow and (b) be draggable with the

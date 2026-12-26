@@ -38,11 +38,11 @@ Read the reference files (below) for the concrete patterns and thresholds before
 
 Use the Read tool to load the one(s) relevant to the finding you're fixing.
 
-| Topic                                                                                                                                    | File                                 |
-|------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------|
-| Layout: viewport meta, `svh`/`lvh`/`dvh`, vertical fit, overflow causes, `clamp()`, container queries, safe-area, responsive images/CLS  | `references/responsive-layout.md`    |
-| Touch target sizes/spacing (WCAG 2.5.8), accessible swipe/carousel (WCAG 2.5.1), hover/focus on touch, i18n layout (text expansion, RTL) | `references/touch-and-gestures.md`   |
-| The two verification backends, **installing the browser MCPs**, device matrix, `storageState` auth, axe injection, CLS scope             | `references/verification-engines.md` |
+| Topic                                                                                                                                   | File                                 |
+|-----------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------|
+| Layout: viewport meta, `svh`/`lvh`/`dvh`, vertical fit, overflow causes, `clamp()`, container queries, safe-area, responsive images/CLS | `references/responsive-layout.md`    |
+| Touch targets (WCAG 2.5.8), accessible swipe/carousel (WCAG 2.5.1), value sliders, hover/focus, i18n layout (text expansion, RTL)       | `references/touch-and-gestures.md`   |
+| The two verification backends, **installing the browser MCPs**, device matrix, `storageState` auth, axe injection, CLS scope            | `references/verification-engines.md` |
 
 ## Bundled scripts
 

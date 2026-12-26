@@ -51,11 +51,12 @@ A conditional reviewer that does not run is named in the report with its reason,
 `references/review.md` of its skill, "When you review the change", and nothing else of it unless
 that page sends it there: the skill itself is for writing. In a repo that is not the user's own it
 checks only the parts that page names. Each review skill in rows 1-9 routes to
-its companion for the change's language where it has one (Python or Rust, and Bash for
-architecture); the reviewer loads that one too. Data architecture and performance judge code that
-ships, and so does architecture, so a range of only prose, Markdown or tests gives them nothing to
-read; refactoring, consistency and documentation still run on it, since a move, a duplicated
-paragraph or a stale sentence is theirs.
+a companion per language where it has one (Python or Rust, and Bash for sanitization, architecture
+and refactoring); the reviewer loads the companion of EVERY language in the change. Files in a
+language without one (JavaScript, CSS, SQL) it reviews with the skill itself; it never skips them.
+Data architecture and performance judge code that ships, and so does architecture, so a range of
+only prose, Markdown or tests gives them nothing to read; refactoring, consistency and
+documentation still run on it, since a move, a duplicated paragraph or a stale sentence is theirs.
 
 **Why this order.** The number is the priority when two stage 1 findings touch the same lines,
 and the order the fixer applies them in.
@@ -88,6 +89,10 @@ proposes this review (see `bitranox:process-review-requesting-code-review`), nev
 2. Build the review package:
    `python3 "$CLAUDE_PLUGIN_ROOT/skills/process-agents-subagent-driven-development/scripts/review_package.py" BASE HEAD`.
    It writes one file and prints its path; reviewers read that file, never a pasted diff.
+   List the range's files by language beside it (`git diff --name-only BASE HEAD`). Put generated
+   files in a group of their own, told by the generator's marker in the file's head
+   (`@generated`, `DO NOT EDIT`), never by their directory: a hand-written file in there would
+   drop out unseen. A generated file is reviewed through its generator or template.
 3. Collect what the change was meant to do, by path: its design, plan or issue, and the repo's
    `USER-DECISIONS.jsonl` when it has one. With none, say so in every dispatch; reviewers then
    judge against the commit messages.
@@ -110,10 +115,12 @@ proposes this review (see `bitranox:process-review-requesting-code-review`), nev
 
 1. Dispatch the applicable reviewers 1-8 together, each to a fresh `opus` agent at effort
    `medium`, read-only on the checkout. Each dispatch says:
-   - load the named skill (and its language companion) and review the whole range with it, and
-     nothing else; name `$CLAUDE_PLUGIN_ROOT/skills/<skill>/SKILL.md` too, for a reviewer that
-     cannot load a skill by name. The other concerns are the other reviewers' job.
-   - the paths of the package, the design or plan, and the decisions file.
+   - load the named skill (and its companion for each language in the change) and review the whole
+     range with it, and nothing else; name `$CLAUDE_PLUGIN_ROOT/skills/<skill>/SKILL.md` too, for a
+     reviewer that cannot load a skill by name. The other concerns are the other reviewers' job.
+   - the paths of the package, the design or plan, and the decisions file, plus the file list by
+     language; the reviewer returns which files of each language it read, and you send it back
+     for any it left out.
    - every finding gives: file and line, what is wrong, a concrete input or sequence that shows
      it, what happens then, a rating on the Severity rubric, and whether a run confirmed it or
      only reading did.
@@ -121,6 +128,9 @@ proposes this review (see `bitranox:process-review-requesting-code-review`), nev
      there and report its path.
 2. Write every reviewer's findings into ONE file before fixing anything (outside git, or
    git-ignored): a compaction keeps only a summary of findings that live in the conversation.
+   Start each finding there with an id (`R3-2`: reviewer 3, finding 2). Before you dispatch the
+   fixer, and again before the report, list the ids from the file with `grep`, never from memory,
+   and check that each one is in a fix group, merged into another id, or marked for the report.
    A reviewer the platform stops (a safety classifier's stop, such as a `[cyber]` safeguard
    flag) is NOT RUN, with the stop as its reason: do not redo its review in this session, which
    the same safeguard covers, and do not dispatch it again with reworded content. Code that opens

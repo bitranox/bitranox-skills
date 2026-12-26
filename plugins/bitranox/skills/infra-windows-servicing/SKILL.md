@@ -514,7 +514,8 @@ space a hypervisor added at the end of the disk is out of reach. The tell is not
 `Get-PartitionSupportedSize -DriveLetter C` returns a `SizeMax` equal to C:'s current size. Run a
 rescan first (`Update-HostStorageCache`, or diskpart `rescan`) so Windows sees the new size at all.
 
-Then, elevated (an ssh session is UAC-filtered; partition work needs a real admin token):
+Then, elevated. An administrator's ssh session already is: `whoami /groups` lists `S-1-16-12288`
+(high integrity). A local console that was not started as administrator is not:
 
 1. `reagentc /disable`. This is the step that copies `Winre.wim` OUT of the recovery partition to
    `C:\Windows\System32\Recovery`; skip it and deleting the partition deletes the only copy.
@@ -530,7 +531,9 @@ Then, elevated (an ssh session is UAC-filtered; partition work needs a real admi
 
 This rewrites the partition table and grows C:'s extent without moving its data; extending the
 system volume is a supported online operation (it has been done with a DISM `/RestoreHealth`
-running, which completed, and `fsutil dirty query C:` stayed clean).
+running, which completed, and `fsutil dirty query C:` stayed clean). A script must not read that
+command's exit code, which is 0 whenever the volume exists and the query ran, nor its sentence,
+which is localized: read `(Get-CimInstance Win32_Volume -Filter "DriveLetter='C:'").DirtyBitSet`.
 
 **`reagentc /enable` fails 1614 ("The Windows RE image was not found").** The machine has no staged
 `C:\Windows\System32\Recovery\Winre.wim` - the usual state after a recovery partition was deleted
@@ -562,6 +565,17 @@ machine as a cheap probe before committing to the expensive path everywhere.
 nearly every payload. Before choosing a remedy on it, read Setup events 1014 and 1015 (the repaired
 count) and the CBS `CSI Payload Corrupt` lines of the next `ScanHealth`; a handful of
 language-resource payloads left is a small problem, not a case for a rebuild.
+
+**`ScanHealth` is clean before a cumulative update and reports corruption after it, every time, and
+`RestoreHealth` ends `0x800F0915`: look for a 0-byte payload.** In one observed case a SUPERSEDED
+component version held a 0-byte file. `ScanHealth` did not report it there; the update then
+hard-linked its own new component to that file, and the current component was corrupt. Find the file
+in the `CSI Payload Corrupt` lines of the scan after the update. Take the right bytes from a healthy
+machine that holds the component version named there (check the `Get-FileHash` against a second
+one) and write them INTO the existing file instead of replacing it, so that every hard link
+(`fsutil hardlink list <file>`) gets them. Prove it by the file's hash and by a clean `ScanHealth`
+AFTER the next update; a clean scan before it says nothing here. A template or snapshot that still
+holds the 0-byte file needs the same repair, or every machine made from it fails again.
 
 The upgrade is the stronger end state even when the repair succeeds: `RestoreHealth` leaves a
 patched store, with any damage DISM did not detect still in it, so after hundreds of
@@ -976,8 +990,10 @@ returned 0 tasks at 5.1 minutes uptime and 264 at 5.9 minutes, with the `Schedul
 point at destructive remedies (reinstall, re-register the tasks, roll the machine back) on a
 machine where nothing is wrong. Before believing any absence:
 
-- **Wait until servicing is idle:**
-  `Get-Process TiWorker,TrustedInstaller -ErrorAction SilentlyContinue` returns nothing. There is
+- **Wait until servicing is idle.** Idle is not "no `TiWorker` process": it can stay loaded for
+  hours doing nothing (measured: 0 s of CPU over 30 s, `CBS.log` unwritten for 3 hours). Read
+  `(Get-Process TiWorker -ErrorAction SilentlyContinue).CPU` and the size of `CBS.log` twice, 30 s
+  apart: servicing is busy while either grows, or while a `dism` or setup process runs. There is
   no measured wait time, so re-sample rather than sleep a fixed time. While the on-disk task count
   below is in the dozens, an API total of 0 is the instrument, not the machine.
 - **Require a plausibility control.** A healthy Windows install has dozens of built-in scheduled
@@ -1119,3 +1135,8 @@ start line in the log, while the re-run with a cap of 6 finished.
 - Hard-stopping a guest mid-update. That is how component stores get damaged in the first place.
   A clean ACPI stop is not this: the prohibition is on cutting the guest off mid-write, not on
   stopping it at all.
+- Resetting, killing or rebooting a guest twice in a row soon after boot. Windows starts WinRE
+  instead of itself after two consecutive unexpected shutdowns, or two consecutive reboots, within
+  two minutes of boot completion (Microsoft, WinRE technical reference), and a test loop then reads
+  that as "the guest did not come back". Let the guest run past about 4 minutes of uptime before
+  each reset or reboot, or power it off cleanly in between.

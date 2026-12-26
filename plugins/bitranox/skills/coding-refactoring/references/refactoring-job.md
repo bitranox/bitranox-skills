@@ -180,6 +180,9 @@ positive [Kapser08], most bugs had no clone link [Rahman10].
 - **Split only into deep modules:** each piece hides more than its interface costs to learn;
   thin modules calling each other add indirection [APOSD-CC].
 - **Move in steps** per SKILL.md "What a rename or move must reach" and "Keep the hats apart".
+- **Read what a move did not move:** `git diff --color-moved=zebra <base>` gives moved lines their
+  own colours. Read each line still plain red or green: it was edited, re-wrapped or too short to
+  match. A block pasted twice also counts as moved, so compare the sorted definition names.
 
 ## Run the job
 

@@ -157,6 +157,15 @@ passes against the unfixed code on the dev box, and a GREEN there proves nothing
 RED arm on that platform: the old code plus the new test (plus the stub above, when the symbol is
 new), and require it to fail on the owed assertion there before calling the test proven.
 
+**A RED against the old source can load the fixed one.** An arm that runs the new test on a
+checkout of the unfixed code can still import the fixed tree: through the environment's editable
+install, or through pytest's `pythonpath` setting, which goes ahead of `PYTHONPATH`. The test then
+passes on code you believe is unfixed. Pass `-o "pythonpath=<old>/src"` (plus the other entries
+the setting lists) AND set `PYTHONPATH=<old>/src`, because a child the test starts with
+`sys.executable` never sees the pytest setting. Print `<pkg>.__file__` inside the pytest run, and
+inside such a child, before you believe either colour; a separate `python -c` check resolves the
+import differently.
+
 **A double off the path.** The same symptom appears after a fix moves the call a test injects a
 fault into (a subclass overriding a per-item `take()` while the fix replaced the loop with one
 batch `take_many()`): the override stops firing, so the test fails on an EARLIER assertion than
