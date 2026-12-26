@@ -82,6 +82,8 @@ def corpus(tmp_path):
     ("Skill", {"skill": "bitranox:meta-skill-writer"}, "skills-detour"),
     ("Skill", {"skill": "bitranox:coding-python-uv"}, "work"),
     ("Read", {"file_path": "/repo/OPEN-WORK.md"}, "handover"),
+    ("Write", {"file_path": "/repo/handover-alpha.md"}, "handover"),
+    ("Read", {"file_path": "/repo/handover-alpha.prev.md"}, "handover"),
     ("Bash", {"command": "bash h/run-python.sh h/memory_engine.py add --slug x"}, "memory"),
     ("Edit", {"file_path": "/x/plugins/bitranox/hooks/a.py"}, "skills-detour"),
     # Running a shipped jig is USING the tooling: without the explicit work row every toolbox

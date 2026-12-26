@@ -780,6 +780,63 @@ def test_a_prefix_name_without_the_heading_is_not_a_checkpoint(tmp_path, monkeyp
     assert "PREFIX-NOTES-45" not in ctx
 
 
+# ---- the session's own file: handover-<session name>.md -------------------------------------------
+
+def _register(tmp_path, monkeypatch, session="s-1", **fields):
+    """Put `session` into Claude Code's registry of running sessions."""
+    config = tmp_path / "config"
+    (config / "sessions").mkdir(parents=True, exist_ok=True)
+    record = {"sessionId": session, "pid": os.getpid(), "nameSource": "user", **fields}
+    (config / "sessions" / f"{session}.json").write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+
+
+def _own_file_run(tmp_path, monkeypatch, capsys, name, text):
+    repo = _repo(tmp_path)
+    now = time.time()
+    SIG.mark_checkpoint_asked("s-1", now=now - 300)
+    cp = repo / name
+    cp.write_text(text, encoding="utf-8")
+    _set_mtime(cp, now - 100)
+    tr = _session_transcript(tmp_path, [("write", cp, now - 100, True)], repo)
+    return _context(_run(monkeypatch, capsys, _event(repo, transcript=str(tr))))
+
+
+def test_the_sessions_own_file_needs_no_heading(tmp_path, monkeypatch, capsys):
+    """The fixed handover.md never needed the heading; the name that replaces it must not either,
+    or a checkpoint that forgot the heading is lost without a word."""
+    _register(tmp_path, monkeypatch, name="alpha")
+    ctx = _own_file_run(tmp_path, monkeypatch, capsys, "handover-alpha.md", "# Cp\n- OWN-61\n")
+    assert "OWN-61" in ctx
+
+
+def test_an_unnamed_sessions_id_file_needs_no_heading(tmp_path, monkeypatch, capsys):
+    ctx = _own_file_run(tmp_path, monkeypatch, capsys, "handover-s-1.md", "# Cp\n- OWN-62\n")
+    assert "OWN-62" in ctx
+
+
+def test_a_rename_after_the_write_does_not_lose_the_checkpoint(tmp_path, monkeypatch, capsys):
+    _register(tmp_path, monkeypatch, name="beta",
+              formerNames=[{"name": "alpha", "sessionId": "s-1"}])
+    ctx = _own_file_run(tmp_path, monkeypatch, capsys, "handover-alpha.md", "# Cp\n- OWN-63\n")
+    assert "OWN-63" in ctx
+
+
+def test_a_file_with_our_name_that_another_session_wrote_is_only_listed(tmp_path, monkeypatch,
+                                                                         capsys):
+    """The name says which file to write, never whose text is in it."""
+    _register(tmp_path, monkeypatch, name="alpha")
+    repo = _repo(tmp_path)
+    now = time.time()
+    SIG.mark_checkpoint_asked("s-1", now=now - 300)
+    cp = repo / "handover-alpha.md"
+    cp.write_text("# Cp\n- FOREIGN-64\n", encoding="utf-8")
+    _set_mtime(cp, now - 100)
+    tr = _session_transcript(tmp_path, [], repo)
+    ctx = _context(_run(monkeypatch, capsys, _event(repo, transcript=str(tr))))
+    assert "FOREIGN-64" not in ctx and "handover-alpha.md" in ctx
+
+
 # ---- a checkpoint the session retired itself before the compaction ------------------------------
 # Measured: 10 of the 47 compactions with a save request and nothing handed back were sessions that
 # finished the work after the checkpoint and marked their own file `# STALE ...` (by Edit or by a

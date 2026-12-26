@@ -22,8 +22,10 @@ reads it from its own environment. A model that is neither known nor declared fa
 declaration, then 200k - a known family always wins, so a globally exported declaration left over
 from another model cannot override a measured family window.
 
-Its warning about the overwrite asks git whether `handover.md` is tracked in the repo it fires in
-and says which case applies, because some repos commit the file and others ignore it.
+The request names the session's own file, `handover-<session name>.md`. When that file already
+exists, the request warns that writing it overwrites the only earlier version, since git never
+holds one. Where git does not ignore that name, the request says so and gives the ignore line to
+add: a per-session handover is never committed, in any repo.
 
 Above the save point, a repeat request waits until context has grown another tenth of the window,
 so the fresh checkpoint holds more than the last one rather than the same state written twice.

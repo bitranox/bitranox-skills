@@ -1,6 +1,6 @@
 ---
 name: meta-context-watcher
-description: Use when a session's context is large enough that quality is degrading or compaction is close, when the context watcher asks for a checkpoint before auto-compaction or a compaction hands a saved checkpoint back, or on "write a handover", "hand this over", "context is getting full", or "let's start a fresh session". Also use when a session picks up from an existing handover.md or OPEN-WORK.md, or is asked what to do next - "read the handover", "what next", "what's next for <project>", "what is still open", "list the open points" - when unfinished work or an unmet user request must outlive the session and belongs in the standing backlog, when open items keep sinking under whatever was worked on last, or on "add this to the backlog", "clean up the backlog"
+description: Use when a session's context is large enough that quality is degrading or compaction is close, when the context watcher asks for a checkpoint before auto-compaction or a compaction hands a saved checkpoint back, or on "write a handover", "hand this over", "context is getting full", or "let's start a fresh session". Also use when a session picks up from an existing handover.md, handover-<name>.md or OPEN-WORK.md, or is asked what to do next - "read the handover", "what next", "what's next for <project>", "what is still open", "list the open points" - when unfinished work or an unmet user request must outlive the session and belongs in the standing backlog, when open items keep sinking under whatever was worked on last, or on "add this to the backlog", "clean up the backlog"
 ---
 
 # Save the task state before the context wall
@@ -25,7 +25,27 @@ ends: no `/clear`, no stop. No setting changes this.
 A handover the USER asks for ("write a handover", "let's start a fresh session") runs steps 1-8:
 write the handover, stop, and send the user to `/clear`. "Watcher checkpoint" below means only the
 file written because the context watcher asked for one; a handover the user asked for is never
-one, so the checkpoint exceptions (no commit, next action = the task in flight) do not apply to it.
+one, so the checkpoint exceptions (no `OPEN-WORK.md` commit, next action = the task in flight) do
+not apply to it.
+
+**Each session writes its own file, `handover-<session name>.md`, for both kinds.** Several
+sessions work in one directory, and under one shared name each would overwrite the others' state.
+The watcher's save request names your file. When no request named it, print the name:
+
+```bash
+bash <plugin>/hooks/run-python.sh <plugin>/hooks/session_handover.py
+```
+
+`<plugin>` is two levels above this skill's base directory. The command prints the bare file name,
+such as `handover-alpha.md`, or one made from the session id when the session has no name of its
+own. When it fails, choose a `handover-<name>.md` that does not exist yet. Below, `<name>` stands
+for that part of your file's name. Never write `handover.md`, and never write another session's
+`handover*.md`: the one change you make to a file you did not write is the STALE line on the
+handover you take over (see "When you are the one READING a handover").
+
+**A per-session handover is never committed, in any repo**, not even where an old `handover.md` is
+tracked: neither `handover-<name>.md` nor its `.prev.md` copy. Step 3 adds the ignore line that
+keeps `git add -A` from taking them. What must be in git goes into `OPEN-WORK.md`.
 
 ## The one rule
 
@@ -36,8 +56,8 @@ thing dies with this session: what you were part-way through, and why you chose 
 
 ## Two files, because they have opposite lifetimes
 
-`handover.md` describes ONE MOMENT and is replaced wholesale every time. `OPEN-WORK.md` is the
-STANDING BACKLOG and is only ever edited line by line.
+`handover-<name>.md` describes ONE MOMENT and is replaced wholesale every time. `OPEN-WORK.md` is
+the STANDING BACKLOG and is only ever edited line by line.
 
 Keeping both in one file is what made the backlog rot. A handover is rewritten from what the
 writing session has in mind, so every item is re-encoded from memory once per session, and it is
@@ -54,7 +74,7 @@ new copy, and nobody diffs a rewritten record against its predecessor looking fo
 list that must survive lives in a file edited line by line, and the rewritten record points at it
 instead of restating it.
 
-| Goes in `handover.md`                        | Goes in `OPEN-WORK.md`                          |
+| Goes in `handover-<name>.md`                 | Goes in `OPEN-WORK.md`                          |
 |----------------------------------------------|-------------------------------------------------|
 | what is part-done RIGHT NOW, and its state   | anything not finished that outlives the session |
 | what is uncommitted                          | anything the user asked for and has not got     |
@@ -316,13 +336,13 @@ goes for `size`: `size: unknown` is a usable line, an invented count is not.
 - **Files that matter** - repo-relative PATHS, not bare filenames; inferring them is the work
   this file exists to save.
 - **How to verify** - the commands that prove the work still stands. Never write HEAD's sha, "tree
-  is clean" or "CI is green on HEAD" as a result: committing the handover moves HEAD, so the line is
-  stale on landing and each correction moves it again. State the property plus the command that
+  is clean" or "CI is green on HEAD" as a result: the next commit moves HEAD, the one carrying
+  `OPEN-WORK.md` included, so the line is stale at once. State the property plus the command that
   checks it (for CI: `ci_wait.py --ref HEAD` from `bitranox:compuse-toolbox`), or quote a result for an earlier, final sha and
   say which commit it belongs to.
   A local gate result describes the tree at the instant it ran, and any later write voids it -
-  including a gitignored file such as the `handover.prev.md` from step 3, which `git status` never
-  shows and a CI clone never has, so a test that enumerates files on disk goes red on the next
+  including a gitignored file such as the `handover-<name>.prev.md` from step 3, which `git status`
+  never shows and a CI clone never has, so a test that enumerates files on disk goes red on the next
   local run while CI stays green. A gate run before the wrap-up writes and then reported as "the
   gate passed" is exactly that stale line. Write the gate COMMAND here, not its verdict. To quote a
   result at all, run the gate after steps 2 and 3 have written their files and before step 4, and
@@ -351,8 +371,10 @@ after it; a handover the user asked for takes steps 7 and 8 instead.
    `bitranox:meta-dream-nap` / `bitranox:meta-dream-tree` walk it in from there. A lesson about
    the TOOLING (a hook, a skill, the engine) is the same one line, prefixed `tooling:`, and it is
    NOT a reason to open the tool now.
-2. **RECONCILE the outgoing handover into `OPEN-WORK.md` BEFORE you overwrite it.** Read the file
-   you are about to destroy and take every item in it that is not finished. Each one either
+2. **RECONCILE the outgoing handover into `OPEN-WORK.md` BEFORE you overwrite it.** The outgoing
+   handover is your own earlier `handover-<name>.md`, and the handover you took over when this
+   session began, whatever its name. Read them and take every item that is not finished. With
+   neither, go on with what the user asked for, below. Each item either
    already has a line in `OPEN-WORK.md`, or you add it now with its first-raised date, its size
    and its next action - in the `OPEN-WORK.md` of the repo that owns the fix, which is not
    always this one (see "Two files"); an item you believe is finished has its line deleted, with
@@ -372,63 +394,63 @@ after it; a handover the user asked for takes steps 7 and 8 instead.
    into the code it protects, as a comment or docstring saying WHY, before the overwrite. A trap
    note exists because the code looks wrong, so nothing else records it.
 
-3. **Copy the outgoing `handover.md` to `handover.prev.md` first, unless git already holds it
-   exactly.** Git holds it exactly when `git ls-files --error-unmatch handover.md` and
-   `git diff --quiet HEAD -- handover.md` both exit 0. In every other case - gitignored, never
-   added, or edited since its last commit - copy it, and keep the copy out
-   of commits (ignore it beside `handover.md`, or list it in `.git/info/exclude` where `handover.md`
-   is tracked). An overwrite is a one-way step: a rewrite that truncates the old lessons
-   mid-sentence leaves nothing showing it unless an earlier text survives to diff against. After
-   writing, diff the new file against that earlier text and account for every item that vanished.
-   Copy only before a WHOLESALE rewrite, never before an in-place edit such as the STALE line: the
-   `.prev` copy is the one step of history, and an unneeded copy replaces the last rewrite's backup
-   with a near-identical file. Before replacing an existing `handover.prev.md`, check what it holds
-   and diff it first if it backs a rewrite nobody has checked yet. Also grep the OUTGOING
-   `handover.md` for lines that point INTO `handover.prev.md` ("see handover.prev.md", "carried,
-   not re-typed here"): the copy overwrites the text they point at, so carry the content they
-   point at into the new handover (or into `OPEN-WORK.md`, per step 2) before you copy.
-4. **Write `handover.md` at the repo root, OVERWRITING whatever is there, unless it is another
-   live session's (see the end of this step).** The repo root is the WORK repo's, the one the
-   in-flight edits and commits land in, for `handover.md` and the `OPEN-WORK.md` lines alike;
-   when that is not the cwd's repo, never write the cwd's `handover.md`, which can hold another,
-   paused task. The compaction resume still finds the file there, since it is written with the
-   Write tool. If the handover will quote a gate result, run that
-   gate now, after steps 2 and 3 have written their files (see "How to verify"), and say the
-   handover was written after it. A stale handover from an earlier session is
-   superseded the moment you write yours - replace it wholesale, never append to it and never keep
-   both. There is exactly one `handover.md`, and it describes one moment; two of them, or one with
-   two moments in it, leaves the reader deciding which half is true. Commit it along with
-   `OPEN-WORK.md`: tracking them costs one diff per session and buys a history for the one file that
-   is destroyed on purpose every time, so a dropped item can be recovered once somebody notices.
-   A watcher checkpoint commits nothing just for itself: both files ride along with the next
-   commit the work makes. Until then the checkpoint lives only in the working tree, and git has no
-   copy of an uncommitted edit: before any step that resets or overwrites `handover.md` or
-   `OPEN-WORK.md` (a release step's `git restore handover.md` to clean the tree, a checkout, a
-   stash, a task that rewrites it), copy it to the scratchpad and put it back right after that
-   step, whether it succeeded or not. Committed now or later, check that
-   neither carries a secret, an internal hostname or a private address, because a tracked file
-   in a public repo publishes all three permanently.
-   Check the names of private repos, projects and orgs as well: a checkpoint of cross-repo
-   work names them by default, and a push of a public repo publishes them (measured: a
-   watcher checkpoint in a public worktree named two private repos and their GitHub org).
-   **A live peer's `handover.md` is not yours to replace.** In a checkout other sessions share,
-   read the first lines of an existing `handover.md` before step 2. When it holds the state of
-   another session that is still working (not an earlier session that ended, whose file this step
-   supersedes), it is not the outgoing file of steps 2 and 3: leave it untouched, and write a
-   watcher checkpoint as `handover.md` in the session scratchpad instead, with the Write tool. The
-   compaction resume hands back a checkpoint this session wrote with Write or Edit (`handover.md`,
-   or `handover-<topic>.md` when it carries the `## Lessons for the next nap` heading); one written
-   only through Bash it lists, never as this session's. A later Bash call of yours that changes
-   that same file keeps it yours. Wherever the checkpoint lives, stamp it from `date` and correct
-   a wrong stamp with the Edit tool, not `sed`. Where `handover.md` is tracked, a linked
-   worktree's copy is the same shared record, and your next commit ships yours over the other.
-   The scratchpad does not survive a host reboot, so it never holds the only copy: put what runs,
-   what is decided and the exact next action in the work's own `OPEN-WORK.md` line as well.
+3. **Copy your outgoing `handover-<name>.md` to `handover-<name>.prev.md` first.** With no file of
+   that name yet, there is nothing to copy. Git never holds the file, so this copy is the only
+   earlier version there is. An overwrite is a one-way step: a rewrite that truncates the old
+   lessons mid-sentence leaves nothing showing it unless an earlier text survives to diff against.
+   After writing, diff the new file against that earlier text and account for every item that
+   vanished. Copy only before a WHOLESALE rewrite, never before an in-place edit such as the STALE
+   line: the `.prev` copy is the one step of history, and an unneeded copy replaces the last
+   rewrite's backup with a near-identical file. Before replacing an existing `.prev` file, check
+   what it holds and diff it first if it backs a rewrite nobody has checked yet. Also grep the
+   OUTGOING file for lines that point INTO its `.prev` file ("see handover-alpha.prev.md",
+   "carried, not re-typed here"): the copy overwrites the text they point at, so carry the content
+   they point at into the new handover (or into `OPEN-WORK.md`, per step 2) before you copy.
+
+   Then keep both files out of commits, in every repo, before you write the handover. At the repo
+   root, `git check-ignore -q handover-<name>.md` exits 0 when it is ignored. On exit 1 add the line
+   that covers both, to git's own exclude file and never to `.gitignore`, which is the repo's:
+
+   ```bash
+   echo 'handover-*.md' >> "$(git rev-parse --git-path info/exclude)"
+   ```
+
+   Where a permission mode refuses the write inside `.git`, tell the user that line. An ignore line
+   that reads `handover.md` does not match `handover-<name>.md`. Leave a tracked `handover.md`
+   tracked.
+4. **Write `handover-<name>.md` at the repo root, replacing your own earlier one.** The repo root is
+   the WORK repo's, the one the in-flight edits and commits land in, for the handover and the
+   `OPEN-WORK.md` lines alike, even when that is not the cwd's repo. The compaction resume still
+   finds the file there, since it is written with the Write tool. If the handover will quote a gate
+   result, run that gate now, after steps 2 and 3 have written their files (see "How to verify"),
+   and say the handover was written after it. Replace your earlier file wholesale, never append to
+   it: there is one file per session, and it describes one moment; one with two moments in it leaves
+   the reader deciding which half is true. Never stage it.
+   `OPEN-WORK.md` is committed where the repo tracks it; for a watcher checkpoint do not commit just
+   for that: its edit rides along with the next commit the work makes. Until then git has no copy
+   of that edit, and it never has one of the handover: before a step that resets, overwrites or
+   removes either file (a release step's `git restore`, a checkout, a stash, `git clean -x`,
+   removing the worktree), copy it to the scratchpad and put it back right after that step, whether it
+   succeeded or not. The scratchpad does not survive a host reboot, so it never holds the only copy:
+   put what runs, what is decided and the exact next action in the work's own `OPEN-WORK.md` line as
+   well. Before `OPEN-WORK.md` is committed, check that it carries no secret, internal hostname or
+   private address, because a tracked file in a public repo publishes all three permanently.
+   Check the names of private repos, projects and orgs as well: the lines about cross-repo work name
+   them by default, and a push of a public repo publishes them (measured: a watcher checkpoint in a
+   public worktree named two private repos and their GitHub org).
+   **An old `handover.md` or another session's `handover-*.md` stays as it is**, apart from the
+   STALE line on the one you took over. Read it when it helps; do not overwrite, rename or delete
+   it, whether or not its session is still working. The
+   compaction resume hands back a checkpoint this session wrote with Write or Edit under its own
+   name, or as `handover.md`, or `handover-<topic>.md` when it carries the
+   `## Lessons for the next nap` heading; one written only through Bash it lists, never as this
+   session's. A later Bash call of yours that changes that same file keeps it yours. Wherever the
+   checkpoint lives, stamp it from `date` and correct a wrong stamp with the Edit tool, not `sed`.
    **In plan mode the plan file is the one file you may write.** Add a watcher checkpoint to it
    with the Edit tool, as a section of its own (`## Checkpoint`, with its
-   `## Lessons for the next nap`) instead of `handover.md`, and leave the plan itself intact; the
-   harness attaches the plan file after a compaction in plan mode, and the resume names it. Step 3
-   does not apply, since no `handover.md` is overwritten, and step 5's expiry line is left out,
+   `## Lessons for the next nap`) instead of `handover-<name>.md`, and leave the plan itself intact;
+   the harness attaches the plan file after a compaction in plan mode, and the resume names it. Step
+   3 does not apply, since no handover is overwritten, and step 5's expiry line is left out,
    since the plan file is never marked STALE; step 2's `OPEN-WORK.md` reconcile waits until plan
    mode ends, so carry the unfinished items into `OPEN-WORK.md` then.
 5. **End the file with its own expiry instruction:**
@@ -462,8 +484,8 @@ after it; a handover the user asked for takes steps 7 and 8 instead.
    when the wording is rebuilt from scratch, so send it as written, changing one thing only - the
    path:
 
-   > Handover written to `handover.md`. Type `/clear` to start the next session - I cannot run it
-   > for you.
+   > Handover written to `handover-<name>.md`. Type `/clear` to start the next session - I
+   > cannot run it for you.
 
    **An active `/goal` must be cleared too.** When a `/goal` is running in this session (its
    condition comes back to you after each turn; in the transcript, the last `goal_status`
@@ -471,16 +493,16 @@ after it; a handover the user asked for takes steps 7 and 8 instead.
    work the handover just stopped. You cannot clear it any more than you can run `/clear`, so the
    loop has no exit on your side. Name both commands in the nudge line:
 
-   > Handover written to `handover.md`. Type `/goal clear`, then `/clear`, to start the next
+   > Handover written to `handover-<name>.md`. Type `/goal clear`, then `/clear`, to start the next
    > session - I cannot run either for you.
 
    If the goal's check fires again before the user acts, reply with that same line and nothing
    else: no work, and no new wording each turn.
 
-   `handover.md` there is the path slot, not a literal to copy. Send the path that reaches the file
-   from where the user is standing, and a bare basename only when that is unambiguous: a second
-   `handover.md` in another worktree, checkout or package makes the bare name point at somebody
-   else's file, and the reader cannot tell which one they opened.
+   `handover-<name>.md` there is the path slot, not a literal to copy. Send the path that reaches
+   the file from where the user is standing, and a bare basename only when that is unambiguous: a
+   file of the same name in another worktree, checkout or package makes the bare name point at the
+   wrong one, and the reader cannot tell which one they opened.
 
    **Nothing follows it.** Not a recap of what you just wrote, not an offer to keep going, not "let
    me know if you want X first", not a question. A reply that ends by inviting more work invites it
@@ -493,23 +515,38 @@ after it; a handover the user asked for takes steps 7 and 8 instead.
 
 ## When you are the one READING a handover
 
-Absorb it, then **mark it STALE in place**. Both alternatives fail: left untouched, the session
-after next reads a passed moment as current; deleted, the record is gone the instant it is read, so
-a crash mid-task leaves nothing saying where the work stood.
+**Find the right file first.** Run `session_handover.py` for your own file name, with the command
+under "Checkpoint or handover". A file of that name whose first line is not `# STALE` is the one to
+read. Without one, list the others: the session before you can have had another name, so no file
+under yours does not mean no handover. At the repo root:
+
+```bash
+find . -maxdepth 1 \( -name handover.md -o -name 'handover-*.md' \) ! -name '*.prev.md' \
+  -exec ls -l {} \; -exec head -n 1 {} \;
+```
+
+It prints each file with its time, then its first line. Leave out the STALE ones and those of
+sessions still running (ListAgents names them). With one left, take it. With several, tell the user
+each file with its age and which one you take: the one their words point at, else the newest. Never
+pick one silently.
+
+Absorb it, then **mark it STALE in place**, that file and no other. Both alternatives fail: left
+untouched, the session after next reads a passed moment as current; deleted, the record is gone the
+instant it is read, so a crash mid-task leaves nothing saying where the work stood.
 
 The STALE line is a working-tree edit and stays one: never make a commit just for it (auto mode
-refuses an unrequested commit, and a standalone "mark stale" commit is noise). Where `handover.md`
-is tracked, the line goes into the next commit the user asks for, or is replaced by the next
-handover; where it is gitignored there is nothing to commit. Say in your reply that `handover.md`
-now carries an uncommitted STALE line, so the dirty tree has an owner instead of tripping the next
-gate or session.
+refuses an unrequested commit, and a standalone "mark stale" commit is noise). Where the file is an
+old tracked `handover.md`, the line goes into the next commit the user asks for; a per-session file
+is ignored, so there is nothing to commit. For a tracked one, say in your reply that the file, by
+its name, now carries an uncommitted STALE line, so the dirty tree has an owner instead of tripping
+the next gate or session.
 
-That line blocks `git merge --ff-only` only when the incoming range changes `handover.md`. Ask git
-first: `git diff --quiet HEAD..@{u} -- handover.md` exiting 0 means origin did not touch it, so
-fast-forward with the line in place. On exit 1 the merge is refused for that file. Put the original
-first line back with the Edit tool (`git show HEAD:handover.md | head -1` has it; auto mode can
-refuse a `git restore`, and `git stash` is shared with every worktree), fast-forward, then read the
-handover origin brought, which is the current one.
+In a tracked file that line blocks `git merge --ff-only` only when the incoming range changes that
+file. Ask git first, with its name for `<file>`: `git diff --quiet HEAD..@{u} -- <file>` exiting 0
+means origin did not touch it, so fast-forward with the line in place. On exit 1 the merge is
+refused for that file. Put the original first line back with the Edit tool (`git show HEAD:<file> |
+head -1` has it; auto mode can refuse a `git restore`, and `git stash` is shared with every
+worktree), fast-forward, then read the version origin brought, which is the current one.
 
 **A checkpoint handed back after a compaction is your own work in progress, as of when it was
 written.** After an automatic compaction, a `<BITRANOX-COMPACT-RESUME>` block carries the checkpoint
@@ -517,7 +554,7 @@ THIS session wrote shortly before, mid-task. Before acting on it, check its next
 happened since: work can continue past a checkpoint before the compaction lands. Compare it with the
 compaction summary's current work and with `git log` and `git status` in the tree it names. When
 they show that action already done, mark it STALE and continue from the summary's step instead. When
-the checkpoint names work the summary never mentions (a tracked repo-root `handover.md` another
+the checkpoint names work the summary never mentions (a tracked repo-root handover another
 session wrote), it is not yours: continue from the summary and leave that file alone. Otherwise mark
 it STALE as the block says and take its exact next action at once. The paragraphs after this one,
 from "A gate result in the handover" on, are for a handover from an EARLIER session and do not apply
@@ -550,7 +587,7 @@ proof, since a peer can work the same task. With that proof, handle it as a chec
 without it, do not edit it or mark it STALE. The checkpoint's lessons need nothing from you: after a
 compaction the Stop gate asks for `bitranox:meta-dream-nap`, which captures them.
 
-Never amend a stale handover to update it - write a NEW one and replace the file. An edited handover
+Never amend a stale handover to update it - write a NEW one under your own name. An edited handover
 holds two moments with no way to tell them apart.
 
 **A gate result in the handover is a claim about a past moment, not a property of the tree.** The

@@ -223,10 +223,12 @@ the success line, abort-and-show on a miss).
 
 1. **Capture first (unconditional on a manual dream).** Enumerate this session's durable learnings
    and capture via `bitranox:meta-self-improve` BEFORE consolidating, so the dream works on a
-   complete store. Read the `## Lessons for the next nap` heading of every `handover.md` on the
-   chain as capture input too (repo roots under the anchor; `git log -p -- handover.md` reaches
-   ones already overwritten since the last dream): a work session RECORDS its lessons there and
-   does not capture them itself, so a dream that skips the heading drops them. Classify those
+   complete store. Read the `## Lessons for the next nap` heading of every `handover.md` and
+   `handover-*.md` on the chain as capture input too (repo roots under the anchor; each session
+   writes its own file; `git log -p -- 'handover*.md'` at a repo root reaches the tracked ones
+   already overwritten since the last dream): a work session RECORDS its lessons there and does not
+   capture them itself, so a dream that skips the heading drops them. Only read these files, never
+   change them: a session can still be working from its own. Classify those
    lessons before writing with one read-only `opus` agent: COVERED (with the quote from the store
    that covers it), PARTIAL or UNCOVERED, so a lesson already captured is not written twice.
 

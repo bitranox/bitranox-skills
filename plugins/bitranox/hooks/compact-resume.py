@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SessionStart hook: after a compaction, put the saved checkpoint back in front of the model.
 
-The context watcher asks the session to save a checkpoint (`handover.md` plus
+The context watcher asks the session to save a checkpoint (`handover-<session>.md` plus
 `OPEN-WORK.md`) shortly before the harness auto-compacts, and the session then keeps working. The
 compaction summary keeps the gist and loses the working detail, so this hook re-injects the
 checkpoint the session wrote, and the work resumes from saved state rather than from the summary.
@@ -12,13 +12,13 @@ confirmed both halves this hook rests on: after an automatic compaction the SAME
 calls follow the boundary under the original prompt id, five times in a row), and a SessionStart
 `additionalContext` emitted on source "compact" is present in the very next API request.
 
-WHICH checkpoint counts. Only a `handover.md` written AFTER this session's latest save request
+WHICH checkpoint counts. Only a handover file written AFTER this session's latest save request
 (`sig.checkpoint_asked_at`) and not yet marked STALE. An older file describes an earlier moment, and
 feeding it in as current is worse than feeding nothing; another session's request does not vouch for
 this one, because the request flag is session-keyed. With no qualifying checkpoint the hook says so
 and points at the transcript on disk, which compaction never shortens.
 
-WHERE it looks. The git top level of the cwd at compaction, every `handover.md` this session
+WHERE it looks. The git top level of the cwd at compaction, every handover file this session
 wrote with Write/Edit (the session-keyed touched-paths record), and every one the session's
 transcript shows it writing. The cwd alone is not enough: it is wherever the last `cd` left the
 session, so a checkpoint written in a linked worktree while the cwd sat in the main checkout, or at
@@ -38,7 +38,7 @@ a Bash call in THIS transcript is this session's by construction; only a call th
 Write counts, so a shell edit alone never attributes a file. The path is resolved against the
 call's recorded cwd and any `cd` before it; a path built from a variable is not resolved. Without a
 readable transcript the touched-paths record stands in, which cannot see a later overwrite. Neither the cwd nor the newest mtime decides: several sessions share one
-main checkout and its linked worktrees, each writing its own handover.md, so the cwd's copy and the
+main checkout and its linked worktrees, each writing its own handover file, so the cwd's copy and the
 newest file can both be a peer's, and a linked worktree's tracked copy is as new as the checkout
 that wrote it (measured 2026-11-16: the cwd's tracked copy in a worktree, an older moment, came back
 as the session's checkpoint while the real one sat uncommitted in the main checkout). A qualifying
@@ -46,7 +46,11 @@ file no record attributes (a peer's, or one this session wrote through Bash) is 
 and age, and the reader is told it is not known to be theirs and not to edit it. A subagent's own
 transcript is not read: a checkpoint a subagent wrote is that subagent's, not this session's.
 
-WHICH NAMES. `handover.md`, and a touched file whose name ENDS in `-handover.md` or STARTS with
+WHICH NAMES. The name session_handover.py gives this session (`handover-<session name>.md`, or its
+id without a name), under its current and its former names, so a `/rename` between the write and the
+compaction loses nothing; and the fixed `handover.md`. Neither needs a heading. The name says which
+file to look at, never whose text is in it: WHOSE above still decides, so a file of that name another
+session wrote is only listed. Also a touched file whose name ENDS in `-handover.md` or STARTS with
 `handover-` (and ends in `.md`) that carries the line `## Lessons for the next nap` (the heading the
 meta-context-watcher skill requires in every checkpoint). Sessions with a worktree outside any repo
 improvise names such as `~/wt-vmxnet3-handover.md` (43 writes of three such names across 5497
@@ -82,13 +86,14 @@ import os
 import re
 import sys
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple, cast
 
 import checkpoint_names
 import open_work
 import self_improve_signals as sig
+import session_handover
 import shell_text
 
 #: A filesystem path as the callers hand it in: text or a path object.
@@ -213,12 +218,13 @@ def repo_root(cwd: _PathArg) -> Path:
         return Path(cwd)
 
 
-def fresh_checkpoint(path: _PathArg, asked_at: float) -> str | None:
+def fresh_checkpoint(path: _PathArg, asked_at: float,
+                     own_names: Container[str] = ()) -> str | None:
     """The checkpoint text when it is this session's latest, else None. IMPURE (reads).
 
     Latest means written at or after the save request and not yet marked read. A request time of 0
-    means this session was never asked, so no file can be its checkpoint. A file with an improvised
-    name must also carry the checkpoint heading (see WHICH NAMES).
+    means this session was never asked, so no file can be its checkpoint. A file whose name is neither
+    `handover.md` nor in `own_names` must also carry the checkpoint heading (see WHICH NAMES).
     """
     if asked_at <= 0:
         return None
@@ -230,7 +236,9 @@ def fresh_checkpoint(path: _PathArg, asked_at: float) -> str | None:
         return None
     if not text.strip() or text.lstrip().startswith(_STALE_PREFIX):
         return None
-    if Path(path).name != checkpoint_names.CHECKPOINT_NAME and not has_checkpoint_heading(text):
+    name = Path(path).name
+    if (name != checkpoint_names.CHECKPOINT_NAME and name not in own_names
+            and not has_checkpoint_heading(text)):
         return None
     return text
 
@@ -270,7 +278,8 @@ def build(event: object, today: str | None = None, now: float | None = None) -> 
         record = scan_transcript(transcript, asked_at) if asked_at > 0 else None
         writes = record.writes if record is not None else None
         touched = sig.read_touched_paths(session)
-        found = qualifying(candidates(cwd, touched, writes), asked_at)
+        names = session_handover.own_names(session, session_handover.registry_dir())
+        found = qualifying(candidates(cwd, touched, writes, names), asked_at, names)
         own = [c for c in found if is_own(c.path, c.mtime, writes, touched)]
         if own:
             newest = max(own, key=lambda c: c.mtime)
@@ -338,24 +347,28 @@ def retired_checkpoint(record: TranscriptRecord) -> str | None:
     return max(retired)[1] if retired else None
 
 
-def candidates(cwd: _PathArg, touched: Iterable[str], writes: Iterable[str] | None) -> list[Path]:
-    """Every path that may hold a checkpoint: the cwd's repo root, then this session's records. PURE
-    apart from the git lookup of the cwd's top level."""
-    paths = [repo_root(cwd) / checkpoint_names.CHECKPOINT_NAME]
-    seen = {_norm(paths[0])}
-    for recorded in [*touched, *(writes or ())]:
-        p = Path(recorded)
+def candidates(cwd: _PathArg, touched: Iterable[str], writes: Iterable[str] | None,
+               own_names: Iterable[str] = ()) -> list[Path]:
+    """Every path that may hold a checkpoint: `handover.md` and this session's `own_names` at the
+    cwd's repo root, then this session's records. PURE apart from the git lookup of the cwd's top
+    level."""
+    root = repo_root(cwd)
+    paths: list[Path] = []
+    seen: set[str] = set()
+    at_root = [root / n for n in (checkpoint_names.CHECKPOINT_NAME, *sorted(own_names))]
+    for p in [*at_root, *map(Path, touched), *map(Path, writes or ())]:
         if checkpoint_names.is_checkpoint_name(p.name) and _norm(p) not in seen:
             seen.add(_norm(p))
             paths.append(p)
     return paths
 
 
-def qualifying(paths: Iterable[Path], asked_at: float) -> list[FoundCheckpoint]:
+def qualifying(paths: Iterable[Path], asked_at: float,
+               own_names: Container[str] = ()) -> list[FoundCheckpoint]:
     """A FoundCheckpoint for each of `paths` holding a fresh checkpoint. IMPURE (reads)."""
     found: list[FoundCheckpoint] = []
     for path in paths:
-        text = fresh_checkpoint(path, asked_at)
+        text = fresh_checkpoint(path, asked_at, own_names)
         if text is None:
             continue
         try:

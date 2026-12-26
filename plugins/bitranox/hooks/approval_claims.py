@@ -24,8 +24,8 @@ Two duties, both computed here for decision-claim-guard.py and the backlog_add b
    attribution) the quote does not name - gets an advisory: raise it with the user, recommend the
    narrowest reading with its reason, before acting on the claim.
 
-Pure standard library apart from the plugin's own decision_claims, transcript_turns and
-claude_paths.
+Pure standard library apart from the plugin's own checkpoint_names, decision_claims,
+transcript_turns and claude_paths.
 """
 
 from __future__ import annotations
@@ -38,14 +38,16 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
+import checkpoint_names
 import claude_paths
 import transcript_turns
 from decision_claims import Entry, chosen_texts, find_hits, iter_records, marker_terms, MARKER
 
-__all__ = ["APPROVAL", "TARGET_NAMES", "Verdict", "Word", "WordSource", "advice_text", "concerns",
+__all__ = ["APPROVAL", "BACKLOG_NAME", "Verdict", "Word", "WordSource", "advice_text", "concerns",
            "explain", "is_target", "judge", "quoted_spans", "transcript_for_session"]
 
-TARGET_NAMES = frozenset({"open-work.md", "handover.md"})
+#: The backlog, in lower case; the handover names are checkpoint_names' rule.
+BACKLOG_NAME = "open-work.md"
 
 _WHO = r"(?:Benutzer|Nutzer|User|Anwender)(?:in)?"
 _DE_VERB = r"(?:freigegeben|zugestimmt|genehmigt|abgenickt|akzeptiert|abgesegnet)"
@@ -119,8 +121,9 @@ _IRON = (
 
 
 def is_target(path: str) -> bool:
-    """True for a file whose approval claims are judged: OPEN-WORK.md or a handover.md."""
-    return os.path.basename(path.replace("\\", "/")).lower() in TARGET_NAMES
+    """True for a file whose approval claims are judged: OPEN-WORK.md or any handover file."""
+    name = os.path.basename(path.replace("\\", "/")).lower()
+    return name == BACKLOG_NAME or checkpoint_names.is_checkpoint_name(name)
 
 
 def _canon(text: str) -> str:

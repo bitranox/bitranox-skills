@@ -32,6 +32,9 @@ HOOKS_DIR = Path(__file__).resolve().parent.parent
     ("handover-latch.md", True), ("handover-crud-design.md", True),
     ("handover-a-handover.md", True), ("handover-.md", False), ("handover-x.md.bak", False),
     ("handover-x.txt", False),
+    # a backup of either form is never a checkpoint
+    ("handover-x.prev.md", False), ("x-handover.prev.md", False),
+    ("handover-a.prev-handover.md", True),
     # neither form
     ("handover.prev.md", False), ("handover.txt", False), ("handovers.md", False),
     ("HANDOVER.md", False), ("notes.md", False), ("", False), ("handover", False),
@@ -41,13 +44,14 @@ def test_is_checkpoint_name(name, expected):
 
 
 # The same rule stated a second way: an exact `handover.md`, or one of the two improvised forms
-# with at least one character in its open part.
-_ORACLE = re.compile(r"handover\.md|.+-handover\.md|handover-.+\.md", re.DOTALL)
+# with at least one character in its open part, and never a `.prev.md` backup.
+_ORACLE = re.compile(r"(?!.*\.prev\.md\Z)(?:handover\.md|.+-handover\.md|handover-.+\.md)", re.DOTALL)
 
 
 def test_a_random_name_sweep_matches_the_rule_stated_as_a_regex():
     rng = random.Random(100)
-    parts = ["handover", "-", ".md", "x", "handover-", "-handover.md", ".", "md", "\n"]
+    parts = ["handover", "-", ".md", "x", "handover-", "-handover.md", ".", "md", "\n",
+             ".prev"]
     answers = set()
     for _ in range(5000):
         name = "".join(rng.choice(parts) for _ in range(rng.randint(0, 4)))

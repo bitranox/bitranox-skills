@@ -2579,7 +2579,7 @@ def drain_subagent_learnings(session: object) -> None:
 
 # ---- checkpoint-asked: when the context watcher last told this session to save its state --------
 # Written by context-watcher.py each time it asks for a pre-compaction checkpoint, read by
-# compact-resume.py after the compaction: a handover.md written AFTER this moment is the session's
+# compact-resume.py after the compaction: a handover written AFTER this moment is the session's
 # own checkpoint, while an older one describes an earlier moment and must not be re-fed as current.
 
 def checkpoint_asked_file(session: object) -> Path:
@@ -2640,7 +2640,7 @@ def record_touched_path(session: object, path: _StrPath | None, max_lines: int =
             return                                  # dedup: already the newest entry, nothing moves
         if path in cur:
             # A repeat edit is NEW for the cap below: left in its first-seen slot, a file rewritten
-            # just now (compact-resume's handover.md) was the first one a long session evicted.
+            # just now (compact-resume's handover) was the first one a long session evicted.
             cur.remove(path)
         cur.append(path)
         if len(cur) > max_lines:

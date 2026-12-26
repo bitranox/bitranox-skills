@@ -354,11 +354,87 @@ def test_re_ask_spacing_scales_with_the_window():
 
 # ---------------------------------------------------------------- messages
 
+NAME = "handover-alpha.md"
+
+
 def test_the_save_request_names_the_numbers_and_the_skill():
     _s, detail = W.compact_verdict(150_000, 200_000, 70, 400_000, 140_000)
     detail["source"] = "detected"
-    msg = W._save(detail)
+    msg = W._save(detail, name=NAME)
     assert "150,000" in msg and "107,000" in msg and "meta-context-watcher" in msg
+
+
+def test_the_save_request_names_the_sessions_own_file_everywhere():
+    """Several sessions share a directory; the fixed name made each overwrite the others' file."""
+    _s, detail = W.compact_verdict(150_000, 200_000, 70, 400_000, 140_000)
+    for exists in (False, True):
+        for plan_mode in (False, True):
+            msg = W._save(detail, name=NAME, exists=exists, plan_mode=plan_mode)
+            assert "write `handover-alpha.md`" in msg
+            assert "`handover.md`" not in msg and "%(" not in msg
+
+
+def test_decide_names_the_file_after_the_session(tmp_path, session, monkeypatch):
+    config = tmp_path / "config"
+    (config / "sessions").mkdir(parents=True)
+    (config / "sessions" / "1.json").write_text(json.dumps(
+        {"sessionId": session, "pid": os.getpid(), "name": "alpha", "nameSource": "user"}))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    t = _transcript(tmp_path, _usage_line(cache_read=150_000))
+    text = W.decide(_event(session, t, tmp_path), CFG)
+    assert text is not None and "write `handover-alpha.md`" in text
+
+
+@pytest.mark.parametrize(("ignored", "expected"), [
+    (b"", True),                        # nothing is ignored: `git add -A` would take the file
+    (b"handover.md\n", True),           # a rule for the old name does not match this one
+    (b"handover.md\nhandover-*.md\n", False),
+    (b"handover*.md\n", False),
+])
+def test_a_session_file_git_does_not_ignore_is_an_ignore_gap(repo, ignored, expected):
+    (repo / ".gitignore").write_bytes(ignored)
+    assert W.ignore_gap(repo / "sub", NAME) is expected
+
+
+def test_a_tracked_old_handover_does_not_close_the_ignore_gap(repo):
+    """User decision 2026-12-26: a per-session file is never committed, wherever handover.md is."""
+    (repo / "handover.md").write_bytes(b"x")
+    _git(repo, "add", "handover.md")
+    assert W.ignore_gap(repo, NAME) is True
+
+
+def test_the_line_in_the_exclude_file_closes_the_ignore_gap(repo):
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "exclude").write_bytes(b"handover-*.md\n")
+    assert W.ignore_gap(repo, NAME) is False
+
+
+def test_no_ignore_gap_outside_a_repo_or_without_git(tmp_path, repo, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    assert W.ignore_gap(tmp_path, NAME) is False
+
+    def no_git(*_a, **_k):
+        raise FileNotFoundError("git")
+    monkeypatch.setattr(W.subprocess, "run", no_git)
+    assert W.ignore_gap(repo, NAME) is False
+
+
+@pytest.mark.parametrize("tracked_old", [False, True])
+def test_decide_says_to_ignore_the_file_wherever_git_does_not(tmp_path, repo, session, tracked_old):
+    if tracked_old:
+        (repo / "handover.md").write_bytes(b"x")
+        _git(repo, "add", "handover.md")
+    t = _transcript(tmp_path, _usage_line(cache_read=150_000))
+    reason = W.decide(_event(session, t, repo), CFG)
+    assert reason is not None and "`handover-*.md`" in reason and "info/exclude" in reason
+    assert "never committed" in reason and "repo ignores `handover.md`" not in reason
+
+
+def test_decide_is_silent_about_ignoring_where_git_already_does(tmp_path, repo, session):
+    (repo / ".gitignore").write_bytes(b"handover-*.md\n")
+    t = _transcript(tmp_path, _usage_line(cache_read=150_000))
+    reason = W.decide(_event(session, t, repo), CFG)
+    assert reason is not None and "info/exclude" not in reason
 
 
 def test_the_save_request_says_to_replace_the_whole_handover():
@@ -367,7 +443,7 @@ def test_the_save_request_says_to_replace_the_whole_handover():
     # skipped it as already read, and the fresh checkpoint was lost. The request must say why the
     # whole file is replaced, since the reader acts on the request mid-task, not on the skill.
     _s, detail = W.compact_verdict(150_000, 200_000, 70, 400_000, 140_000)
-    msg = W._save(detail)
+    msg = W._save(detail, name=NAME)
     assert "Replace the whole file" in msg and "`# STALE`" in msg
 
 
@@ -377,7 +453,7 @@ def test_the_save_request_asks_for_the_write_tool():
     # handover through a Bash-run script into the umbrella repo while its cwd was a nested repo,
     # and the checkpoint was not handed back.
     _s, detail = W.compact_verdict(150_000, 200_000, 70, 400_000, 140_000)
-    msg = W._save(detail)
+    msg = W._save(detail, name=NAME)
     assert "with the Write tool" in msg and "through Bash" in msg
 
 
@@ -386,7 +462,7 @@ def test_the_save_request_says_to_read_the_clock_before_stamping():
     # from a sense of time, and the sessions then fixed it with `sed -i`, which made the resume
     # treat the checkpoint as not theirs. Reading `date` before the Write avoids both.
     _s, detail = W.compact_verdict(150_000, 200_000, 70, 400_000, 140_000)
-    msg = W._save(detail)
+    msg = W._save(detail, name=NAME)
     assert "`date`" in msg and "Edit tool" in msg
 
 
@@ -394,9 +470,9 @@ def test_a_plan_mode_save_request_says_where_the_checkpoint_goes():
     # Measured: three sessions in plan mode could write only their plan file, put the checkpoint
     # there on their own, and then got "no checkpoint was saved" back. The request names the place.
     _s, detail = W.compact_verdict(150_000, 200_000, 70, 400_000, 140_000)
-    msg = W._save(detail, plan_mode=True)
+    msg = W._save(detail, name=NAME, plan_mode=True)
     assert "plan mode" in msg and "plan file" in msg
-    assert "plan mode" not in W._save(detail)
+    assert "plan mode" not in W._save(detail, name=NAME)
 
 
 def test_decide_passes_plan_mode_through(tmp_path, session):
@@ -418,9 +494,8 @@ def test_the_misconfigured_message_says_which_knob_to_set():
     assert "derived from the model" in msg
 
 
-# ---------------------------------------------------------------- is handover.md in git here?
-# Whether the outgoing handover.md has an earlier version is a per-repo fact: some repos gitignore
-# it, others track it, so the save request must not assert either case everywhere.
+# ---------------------------------------------------------------- does an earlier file exist here?
+# Git never holds a per-session handover, so an existing one is lost by the overwrite.
 
 def _git(cwd, *args):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd,
@@ -441,93 +516,54 @@ def repo(tmp_path, monkeypatch):
     return root
 
 
-def test_a_committed_handover_reads_as_tracked_even_from_a_subdirectory(repo):
-    (repo / "handover.md").write_bytes(b"# handover\n")
-    _git(repo, "add", "handover.md")
-    _git(repo, "commit", "-qm", "h")
-    assert W.handover_tracking(repo / "sub") == "tracked"
+@pytest.mark.parametrize("start", ["", "sub"])
+def test_an_existing_handover_is_found_at_the_repo_root(repo, start):
+    assert W.handover_exists(repo / start, NAME) is False
+    (repo / NAME).write_bytes(b"# handover\n")
+    assert W.handover_exists(repo / start, NAME) is True
 
 
-def test_a_gitignored_handover_reads_as_untracked(repo):
-    (repo / ".gitignore").write_bytes(b"handover.md\n")
-    (repo / "handover.md").write_bytes(b"# handover\n")
-    assert W.handover_tracking(repo) == "untracked"
-
-
-def test_a_handover_never_added_reads_as_untracked(repo):
-    (repo / "handover.md").write_bytes(b"# handover\n")
-    assert W.handover_tracking(repo) == "untracked"
-
-
-def test_no_handover_at_all_reads_as_absent(repo):
-    assert W.handover_tracking(repo) == "absent"
-
-
-def test_outside_any_repo_an_existing_handover_has_no_history(tmp_path, monkeypatch):
+def test_outside_any_repo_the_directory_itself_is_looked_at(tmp_path, monkeypatch):
     loose = tmp_path / "loose"
     loose.mkdir()
-    (loose / "handover.md").write_bytes(b"# handover\n")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
-    assert W.handover_tracking(loose) == "untracked"
+    assert W.handover_exists(loose, NAME) is False
+    (loose / NAME).write_bytes(b"# handover\n")
+    assert W.handover_exists(loose, NAME) is True
 
 
-def test_git_that_cannot_run_reads_as_unknown(repo, monkeypatch):
+def test_git_that_cannot_run_keeps_the_overwrite_warning(repo, monkeypatch):
+    """Without git the repo root is unknown, so an earlier file cannot be ruled out."""
     def no_git(*_a, **_k):
         raise FileNotFoundError("git")
     monkeypatch.setattr(W.subprocess, "run", no_git)
-    assert W.handover_tracking(repo) == "unknown"
+    assert W.handover_exists(repo, NAME) is True
 
 
-def _save_text(tracking):
+def _save_text(*, exists):
     _s, detail = W.compact_verdict(150_000, 200_000, 70, 400_000, 140_000)
     detail["source"] = "detected"
-    return W._save(detail, tracking)
+    return W._save(detail, name=NAME, exists=exists)
 
 
-def test_the_save_request_does_not_claim_a_tracked_handover_is_unrecoverable():
-    msg = _save_text("tracked")
-    assert "gitignored" not in msg and "no earlier version" not in msg
-    assert "git history" in msg and "OPEN-WORK.md" in msg
-
-
-def test_the_save_request_warns_an_untracked_handover_has_no_earlier_version():
-    msg = _save_text("untracked")
-    assert "no earlier version" in msg and "OPEN-WORK.md" in msg
-
-
-def test_the_save_request_names_the_check_when_tracking_is_unknown():
-    msg = _save_text("unknown")
-    assert "git ls-files --error-unmatch handover.md" in msg
-    assert "it is gitignored" not in msg
+def test_the_save_request_warns_that_an_overwrite_leaves_no_version_in_git():
+    msg = _save_text(exists=True)
+    assert "OVERWRITES" in msg and "handover-alpha.prev.md" in msg and "OPEN-WORK.md" in msg
+    assert "git history" not in msg
 
 
 def test_the_save_request_skips_the_overwrite_warning_when_there_is_no_handover():
-    msg = _save_text("absent")
-    assert "OVERWRITING" not in msg and "meta-context-watcher" in msg
+    msg = _save_text(exists=False)
+    assert "OVERWRIT" not in msg and "meta-context-watcher" in msg
 
 
-def test_a_tracking_value_outside_the_vocabulary_is_refused_not_silently_unwarned():
-    """`.get(tracking)` read a misspelt value as 'no warning', so the request asking for an
-    overwrite dropped the one sentence saying what that overwrite loses."""
-    with pytest.raises(ValueError):
-        _save_text("tracekd")
-
-
-def test_every_tracking_answer_has_an_overwrite_entry():
-    assert set(W._OVERWRITE_WARNING) == set(W.HandoverTracking)
-
-
-def test_handover_tracking_answers_a_member(repo):
-    assert W.handover_tracking(repo) is W.HandoverTracking.ABSENT
-
-
-def test_decide_words_the_save_request_for_the_repo_it_is_in(tmp_path, repo, session):
-    (repo / "handover.md").write_bytes(b"# handover\n")
-    _git(repo, "add", "handover.md")
-    _git(repo, "commit", "-qm", "h")
+@pytest.mark.parametrize("exists", [False, True])
+def test_decide_warns_only_about_an_existing_file(tmp_path, repo, session, exists):
+    if exists:
+        (repo / W.checkpoint_names.handover_name("", session)).write_bytes(b"# handover\n")
     t = _transcript(tmp_path, _usage_line(cache_read=150_000))
     reason = W.decide(_event(session, t, repo), CFG)
-    assert reason is not None and "git history" in reason
+    assert reason is not None and ("OVERWRITES" in reason) is exists
 
 
 def test_no_top_level_name_is_defined_twice():
@@ -799,7 +835,9 @@ def test_compact_mode_asks_for_a_checkpoint_mid_turn_and_says_continue(tmp_path,
     t = _transcript(tmp_path, _usage_line(cache_read=430_000))
     text = W.decide(_compact_event(session, t, tmp_path), CCFG)
     assert text is not None
-    assert "OPEN-WORK.md" in text and "handover.md" in text
+    assert "OPEN-WORK.md" in text
+    assert "`" + W.checkpoint_names.handover_name("", session) + "`" in text
+    assert "`handover.md`" not in text
     assert "CONTINUE" in text
     assert "/clear" not in text.replace("do not tell them to /clear", "")
     assert "start a fresh session" not in text

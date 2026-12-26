@@ -29,6 +29,28 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.18.0]
+
+### Added
+
+- `session_handover.py` prints the handover file name of the running session.
+
+### Changed
+
+- `meta-context-watcher`: each session writes its own `handover-<session name>.md` instead of a shared
+  `handover.md`, so sessions working in one directory do not overwrite each other's state. A session
+  without a name uses the start of its id; two running sessions with one name both add the start of
+  theirs. The context watcher asks for the file by that name, and the resume after a compaction
+  finds it.
+- `meta-context-watcher`: a per-session handover is never committed, in any repo. Where git does not
+  ignore it, the skill and the context watcher's request say to add `handover-*.md` to git's own
+  exclude file. A `handover.md` that a repo tracks stays as it is.
+- `meta-context-watcher`: a session that picks up work looks for the file under its own name, then
+  lists the others with their age and says which one it takes. It marks only that one as read.
+- `meta-dream-nap` takes the lessons from the session's own handover, the one it took over and an old
+  `handover.md`. `meta-dream-tree` reads every handover file and changes none.
+- The checks on recorded user decisions and approvals cover every `handover-*.md`.
+
 ## [13.17.0]
 
 ### Added

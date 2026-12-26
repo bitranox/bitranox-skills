@@ -17,7 +17,7 @@ subagent transcripts run in parallel with their parent, so counting them would d
 
   * Every tool call is CLASSIFIED by its tool and input as `work` or one of three instrumentation
     kinds - `memory` (the memory store, the engine, the contribution queue, a dream or self-improve
-    skill), `handover` (handover.md, OPEN-WORK.md, the context watcher) or `skills-detour` (an
+    skill), `handover` (a handover file, OPEN-WORK.md, the context watcher) or `skills-detour` (an
     edit or a shell command in the plugin's own source or cache, a skill-writing skill). RUNNING a
     shipped jig or reading a skill is using the tooling and counts as work. The rules are the
     `RULES` table below; first match wins, and anything unmatched is work. The figures are only as
@@ -105,7 +105,7 @@ RULES: list[tuple[str, frozenset[str] | None, re.Pattern[str]]] = [
     ("skills-detour", frozenset({"Skill"}),
      re.compile(r"meta-(?:skill-writer|skill-audit|claude-hooks|adopting-external-skills"
                 r"|audit-local)")),
-    ("handover", None, re.compile(r"handover\.md|OPEN-WORK\.md")),
+    ("handover", None, re.compile(r"handover(?:-[\w-]+)?(?:\.prev)?\.md|OPEN-WORK\.md")),
     ("memory", None, re.compile(r"\.claude-memory|CLAUDE\.local\.md|memory_engine|contrib_queue"
                                 r"|dream_state|self-improve-audit|reconcile_memory_index"
                                 r"|factedit|statusrot|[/\\]memory[/\\]MEMORY\.md")),

@@ -15,7 +15,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["LiveSessions", "live_session_ids", "pid_alive", "process_start_ticks"]
+__all__ = ["LiveSessions", "is_live", "live_session_ids", "pid_alive", "process_start_ticks"]
 
 
 def pid_alive(pid: int) -> bool:
@@ -109,12 +109,13 @@ def live_session_ids(sessions_dir: Path) -> LiveSessions:
             uncertain = True
             continue
         session_id, pid, recorded_start = parsed
-        if _is_live(pid, recorded_start):
+        if is_live(pid, recorded_start):
             ids.add(session_id)
     return LiveSessions(frozenset(ids), uncertain=uncertain)
 
 
-def _is_live(pid: int, recorded_start: str | None) -> bool:
+def is_live(pid: int, recorded_start: str | None) -> bool:
+    """True when the process that wrote a session record still runs, not a later one on its pid."""
     if not pid_alive(pid):
         return False
     actual_start = process_start_ticks(pid)

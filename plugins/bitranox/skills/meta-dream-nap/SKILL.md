@@ -82,11 +82,14 @@ violation.
 ## Procedure (all semantics per dream-core.md)
 
 1. **Capture first** (unconditional; the audit/salvage candidates plus this session's signals,
-   plus every line under `## Lessons for the next nap` in the repo's `handover.md` - a work
-   session records its lessons there and does NOT capture them itself, so this is where they
-   enter the store) - via `bitranox:meta-self-improve`, at the level that OWNS each fact's
-   pointer (see the Scope carve-out: this is the one step that may write a sibling, and only for
-   that reason).
+   plus every line under `## Lessons for the next nap` in this session's own handover, the
+   `handover-<session name>.md` it wrote (`session_handover.py` prints the name; home:
+   `<plugin>/hooks/`, launch via `hooks/run-python.sh`), in the handover it took over when it began,
+   and in an old `handover.md` at the repo root - a work session records its lessons there and does
+   NOT capture them itself, so this is where they enter the store; another session's `handover-*.md`
+   waits for that session's nap or the full dream) - via `bitranox:meta-self-improve`, at the level
+   that OWNS each fact's pointer (see the Scope carve-out: this is the one step that may write a
+   sibling, and only for that reason).
    When the nap was DEFERRED from an earlier session that handed over, the transcript keeps the
    facts but not which ones mattered: start from the learnings the handover names, and read the
    last turns before the handover closely, since a lesson formed at the end was never captured by

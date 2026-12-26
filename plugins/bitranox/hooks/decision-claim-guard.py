@@ -33,7 +33,7 @@ names), and PostToolUse judges the lines the command added against that snapshot
 new state. A line is judged once: the snapshot is the record of what has been judged, so an old
 entry, accepted or not, is never reported again.
 
-The approval rule. The same file has a second duty for OPEN-WORK.md, any handover.md and the
+The approval rule. The same file has a second duty for OPEN-WORK.md, any handover file and the
 messages of a git command (`-m`, `-F` file, a stdin heredoc, read through commit-tell-sweep.py,
 which owns that parsing). Text added there that claims the USER approved something
 (approval_claims.APPROVAL: "the user approved / agreed / accepted / said yes", "user-approved",
@@ -152,6 +152,14 @@ Decisions:
       typed was refused as never typed. Pinned by:
       tests/test_approval_claim_guard.py::test_backlog_add_refuses_a_bare_paraphrase,
       tests/test_approval_claim_guard.py::test_backlog_add_finds_the_typed_quote_through_the_session_id_on_stdin
+    - A session's own handover (`handover-<session>.md`, see checkpoint_names.py) is judged like
+      `handover.md`, by Write, Edit and when a shell command names it. At the work roots a shell
+      call snapshots only OPEN-WORK.md and `handover.md`, not every `handover-*.md` there. Why: the
+      others belong to other sessions, and their edits during the call would be judged as this
+      command's. KNOWN GAP: a script that writes such a file without naming it in the command is
+      not judged. Pinned by:
+      tests/test_approval_claim_guard.py::test_a_per_session_handover_is_judged_too,
+      tests/test_approval_claim_guard.py::test_a_command_naming_a_per_session_handover_has_it_judged
     - A shell command's OPEN-WORK.md and handover.md candidates come from their own function,
       `approval_candidates`, and `candidates` keeps finding review logs only; `shell_candidates`
       joins the two for the Bash snapshot and judge. A path the command names goes through
@@ -203,8 +211,10 @@ _SHOWN = 3
 
 _PATH_IN_TEXT = re.compile(r"[^\s'\"`;|&<>()=]*" + re.escape(REVIEW_NAME), re.IGNORECASE)
 _APPROVAL_NAMES = ("OPEN-WORK.md", "handover.md")
-_APPROVAL_PATH_IN_TEXT = re.compile(
-    r"[^\s'\"`;|&<>()=]*(?:" + "|".join(re.escape(n) for n in _APPROVAL_NAMES) + ")", re.IGNORECASE)
+# Every word of a command; `approval_claims.is_target` picks the watched ones, so the names stay in
+# one place. A pattern holding the names needs text on both sides of them, which backtracks cubically
+# over a long word.
+_WORD_IN_TEXT = re.compile(r"[^\s'\"`;|&<>()=]+")
 _COMMIT_SWEEP = "commit-tell-sweep.py"
 _GIT_MESSAGE = re.compile(r"\bgit\b[\s\S]*(?:\s-\w*[mF]|--message|--file)")
 
@@ -484,10 +494,13 @@ def approval_candidates(event: PostToolUseEvent, *, os_name: str = os.name) -> l
     cwd = Path(raw_cwd) if isinstance(raw_cwd, str) and raw_cwd else None
     found = [root / name for root in (_work_roots(cwd) if cwd else []) for name in _APPROVAL_NAMES]
     command = (event.get("tool_input") or {}).get("command")
-    if isinstance(command, str) and any(n.lower() in command.lower() for n in _APPROVAL_NAMES):
+    if isinstance(command, str):
         tool = event.get("tool_name") if isinstance(event.get("tool_name"), str) else "Bash"
-        for m in _APPROVAL_PATH_IN_TEXT.finditer(command):
-            word = shell_text.msys_drive_path_for_tool(m.group(0), tool, os_name)
+        for m in _WORD_IN_TEXT.finditer(command):
+            named = m.group(0)[:m.group(0).lower().rfind(".md") + 3]   # `handover.md,` names it too
+            if not approval_claims.is_target(named):
+                continue
+            word = shell_text.msys_drive_path_for_tool(named, tool, os_name)
             if word is not None:
                 found.append(_resolve(word, raw_cwd))
     return list(dict.fromkeys(found))[:8]

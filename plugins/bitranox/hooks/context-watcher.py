@@ -2,7 +2,7 @@
 """Stop + PostToolUse hook: act at the context limit before the harness compacts the session.
 
 Shortly before the harness auto-compacts, it asks the session to save a checkpoint (OPEN-WORK.md
-plus handover.md) and keep working; compact-resume.py hands the checkpoint back after the
+plus the session's handover file) and keep working; compact-resume.py hands the checkpoint back after the
 compaction. The harness compacts about 33k tokens below CLAUDE_CODE_AUTO_COMPACT_WINDOW (measured,
 see _HARNESS_RESERVE), so that variable must hold the context limit, and the request says so when
 it does not. The request goes out on PostToolUse as well as on Stop, because a long autonomous turn
@@ -105,12 +105,11 @@ import pathlib
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
-from enum import StrEnum
-from types import MappingProxyType
 from typing import Literal, TypeIs, cast
 
 import checkpoint_names
 import self_improve_signals as sig
+import session_handover
 
 # One decoded JSON object: a hook event, a transcript record, its `message` or `usage` block. The
 # values are whatever the harness wrote, so each reader narrows the field it uses.
@@ -466,7 +465,7 @@ def due(tokens: int, limit: int, window: int, last_asked: int) -> bool:
 
 
 #: git reads these before cwd, and a hook launched under a linked-worktree push inherits GIT_DIR: an
-#: inherited one would answer the tracking question below about some other repository.
+#: inherited one would answer the questions below about some other repository.
 _GIT_SCOPE_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE",
                    "GIT_PREFIX", "GIT_QUARANTINE_PATH")
@@ -481,60 +480,50 @@ def _git(proj: object, *args: str) -> tuple[int, str]:
     return done.returncode, done.stdout
 
 
-class HandoverTracking(StrEnum):
-    """What git holds of the handover.md a session would overwrite."""
+def handover_exists(proj: object, name: str) -> bool:
+    """Whether writing the handover file `name` would overwrite an earlier one. IMPURE, never raises.
 
-    TRACKED = "tracked"          # git holds its history
-    UNTRACKED = "untracked"      # it exists but git has no copy: gitignored, never added, no repo
-    ABSENT = "absent"            # nothing to overwrite
-    UNKNOWN = "unknown"          # git could not be asked
+    True as well when git cannot be asked: the repo root is then unknown, so an earlier file cannot
+    be ruled out, and a needless warning costs less than a silent loss.
+    """
+    try:
+        rc, top = _git(proj, "rev-parse", "--show-toplevel")
+        root = top.strip() if rc == 0 else proj
+        if not _is_str_path(root):
+            return True
+        return (pathlib.Path(root) / name).exists()
+    except Exception:                         # noqa: BLE001 - a missing git must not wedge a turn
+        return True
 
 
-def handover_tracking(proj: object) -> HandoverTracking:
-    """Whether the handover.md a session would overwrite has earlier versions in git. IMPURE.
+def ignore_gap(proj: object, name: str) -> bool:
+    """True where a `git add -A` would take the handover file `name`. IMPURE, never raises.
 
-    It is a per-repo fact - some repos gitignore the file, others commit it - so the save request
-    tests it instead of asserting either. Never raises.
+    Decision (user, 2026-12-26): a per-session handover is never committed, in any repo, also where
+    an old `handover.md` is tracked. So only the session's own file is asked about. An ignore rule
+    that lists exactly `handover.md` does not match it.
     """
     try:
         rc, top = _git(proj, "rev-parse", "--show-toplevel")
         if rc != 0:
-            if not _is_str_path(proj):
-                raise TypeError(proj)         # what pathlib.Path raises for it: the answer is unknown
-            return _present_or_absent(pathlib.Path(proj))
-        root = top.strip()
-        rc, _out = _git(root, "ls-files", "--error-unmatch", "--", "handover.md")
-        if rc == 0:
-            return HandoverTracking.TRACKED
-        return _present_or_absent(pathlib.Path(root))
+            return False
+        ignored, _out = _git(top.strip(), "check-ignore", "-q", "--", name)
+        return ignored == 1                   # 0 = ignored, 128 = git could not tell
     except Exception:                         # noqa: BLE001 - a missing git must not wedge a turn
-        return HandoverTracking.UNKNOWN
+        return False
 
 
-def _present_or_absent(root: pathlib.Path) -> HandoverTracking:
-    return HandoverTracking.UNTRACKED if (root / "handover.md").exists() else HandoverTracking.ABSENT
+_IGNORE_GAP_NOTE = (
+    "A per-session handover is never committed, in any repo, and git does not ignore "
+    "`%(handover)s` here, so a `git add -A` would take it. Before you write it, add the line "
+    "`handover-*.md` to the file that `git rev-parse --git-path info/exclude` names; it covers the "
+    "backup too.")
 
 
-# Keyed by every member, so a tracking value outside the vocabulary is a ValueError in _save
-# rather than a `.get` that silently drops the warning; ABSENT has nothing to overwrite.
-_OVERWRITE_WARNING = MappingProxyType({
-    HandoverTracking.ABSENT: None,
-    HandoverTracking.TRACKED: (
-        "The handover is written by OVERWRITING the outgoing one. `handover.md` is tracked here, "
-        "so its earlier versions are in git history - but nobody diffs a handover against its "
-        "predecessor looking for what went missing, so carry anything still open into "
-        "`OPEN-WORK.md` before you overwrite it, not after."),
-    HandoverTracking.UNTRACKED: (
-        "The handover is written by OVERWRITING the outgoing one, and git holds no copy of "
-        "`handover.md` here, so anything still open that you do not first carry into "
-        "`OPEN-WORK.md` is gone with no earlier version to recover it from. Reconcile before you "
-        "overwrite, not after."),
-    HandoverTracking.UNKNOWN: (
-        "The handover is written by OVERWRITING the outgoing one, and whether git keeps its "
-        "earlier versions could not be checked here (`git ls-files --error-unmatch handover.md` "
-        "answers it). If it does not, anything still open that you do not first carry into "
-        "`OPEN-WORK.md` is gone for good. Reconcile before you overwrite, not after."),
-})
+_OVERWRITE_WARNING = (
+    "Writing `%(handover)s` OVERWRITES this session's earlier one, and git holds no copy of it. Copy "
+    "it to `%(backup)s` first, and carry anything still open into `OPEN-WORK.md` before you "
+    "overwrite it, not after.")
 
 
 # A session in plan mode may write only its plan file, so the request says where the checkpoint goes
@@ -544,23 +533,27 @@ _OVERWRITE_WARNING = MappingProxyType({
 _PLAN_MODE_NOTE = (
     "This session is in plan mode, where the plan file is the only file you may write. Put the "
     "checkpoint into the plan file as a section of its own (`## Checkpoint`, with its "
-    "`## Lessons for the next nap`) instead of `handover.md`, and leave the plan itself intact; the "
+    "`## Lessons for the next nap`) instead of `%(handover)s`, and leave the plan itself intact; the "
     "harness attaches the plan file after the compaction, and the resume points at it. Carry the "
     "unfinished items into `OPEN-WORK.md` once plan mode ends.")
 
 
-def _save(detail: Mapping[str, int | str],
-          tracking: HandoverTracking | str = HandoverTracking.UNKNOWN, *,
-          plan_mode: bool = False) -> str:
+def _save(detail: Mapping[str, int | str], *, name: str, exists: bool = False,
+          plan_mode: bool = False, unignored: bool = False) -> str:
     fill = {k: format(v, ",") if isinstance(v, int) and k != "pct" else v for k, v in detail.items()}
+    # `name` holds only letters, digits, `-` and `_` (checkpoint_names.handover_name), so a session
+    # name cannot carry instructions into this text.
+    fill["handover"], fill["backup"] = name, checkpoint_names.backup_name(name)
     text = (
         "This session is carrying %(tokens)s tokens of context. The harness auto-compacts at about "
         "%(compact_at)s, and a compaction keeps only a summary of the working detail. Save a "
         "checkpoint NOW, then keep working:\n\n"
         "1. Invoke bitranox:meta-context-watcher and follow its checkpoint procedure: carry"
         " every unfinished item and every unmet user request into `OPEN-WORK.md`, and "
-        "write `handover.md` - in flight, decisions, the exact next action, and `## Lessons for the "
-        "next nap`. Replace the whole file with the Write tool, never append to it: a first line "
+        "write `%(handover)s` - in flight, decisions, the exact next action, and `## Lessons for "
+        "the next nap`. The name is this session's own: other sessions share the directory, and "
+        "their `handover*.md` files are not yours to touch. Replace the whole file with the Write "
+        "tool, never append to it: a first line "
         "still reading `# STALE` from an earlier hand-back keeps the new checkpoint from being "
         "handed back, and a file written through Bash is never handed back as yours: the resume "
         "only lists it. Read the clock with `date` before you stamp it, and correct a stamp "
@@ -580,9 +573,13 @@ def _save(detail: Mapping[str, int | str],
             "session." % {"limit": fill["limit"], "env": _ENV_COMPACT_WINDOW, "raw": detail["limit"],
                           "now": fill["harness"] if detail.get("harness") else "unset"})
     if plan_mode:
-        text += "\n\n" + _PLAN_MODE_NOTE
-    warning = _OVERWRITE_WARNING[HandoverTracking(tracking)]
-    return text + "\n\n" + warning if warning else text
+        text += "\n\n" + _PLAN_MODE_NOTE % fill
+        return text                           # no handover file is written, so neither note applies
+    if unignored:
+        text += "\n\n" + _IGNORE_GAP_NOTE % fill
+    if exists:
+        text += "\n\n" + _OVERWRITE_WARNING % fill
+    return text
 
 
 def _misconfigured(detail: Mapping[str, int | str]) -> str:
@@ -739,7 +736,7 @@ def _decide_compact(session: str, proj: object, tokens: int | None, window: int,
     answers it: the request is latched at this level and stamped just before the file, and nothing
     is said. Asking would stamp the moment AFTER the write, and compact-resume, which accepts only
     a checkpoint written after the request, would then report that none was saved - measured once
-    on a first crossing after a compaction, where the session wrote handover.md on its own.
+    on a first crossing after a compaction, where the session wrote its handover on its own.
     """
     state, detail = compact_verdict(tokens, window, pct, cap, harness_window(dict(os.environ)))
     if tokens is None or not detail:      # an empty detail is exactly a reading of nothing
@@ -762,8 +759,11 @@ def _decide_compact(session: str, proj: object, tokens: int | None, window: int,
         sig.mark_checkpoint_asked(session, now=answered_at)
         return None
     sig.mark_checkpoint_asked(session)
-    # Asked only here, on the rare turn that requests a save, so an ordinary turn never pays for git.
-    return _save(detail, handover_tracking(proj), plan_mode=plan_mode)
+    # Asked only here, on the rare turn that requests a save, so an ordinary turn never pays for git
+    # or for reading the session registry.
+    name = session_handover.file_name(session, session_handover.registry_dir())
+    return _save(detail, name=name, exists=handover_exists(proj, name), plan_mode=plan_mode,
+                 unignored=ignore_gap(proj, name))
 
 
 def main() -> int:
