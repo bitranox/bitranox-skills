@@ -46,13 +46,19 @@ included, exits 0, so a broken guard never wedges a turn. This source stays pure
 """
 import json
 import os
-import subprocess
 import sys
 import unicodedata
 from collections import namedtuple
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module
 import tell_chars
 from hook_event import parse_post_tool_use
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 _MAX_LISTED = 20
 _MAX_READ = 8 * 1024 * 1024

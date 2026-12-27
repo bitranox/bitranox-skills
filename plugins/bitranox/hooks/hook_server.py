@@ -148,19 +148,15 @@ import enum
 import importlib.util
 import json
 import os
-import re
 import signal
-import subprocess
 import sys
-import tempfile
 import threading
 import time
-import traceback
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
-from typing import BinaryIO, Final
+from typing import TYPE_CHECKING, BinaryIO, Final
 
 import claude_paths
 from hook_dispatch import (
@@ -172,6 +168,16 @@ from hook_dispatch import (
     modules_loaded_from,
 )
 from hook_registrations import TOOL_NAME
+from lazy_load import lazy_module, lazy_re
+
+if TYPE_CHECKING:
+    import subprocess
+    import tempfile
+    import traceback
+else:
+    subprocess = lazy_module("subprocess")
+    tempfile = lazy_module("tempfile")
+    traceback = lazy_module("traceback")
 
 __all__ = ["HEARTBEAT_VERSION", "INPUT_FIELDS", "LOCK_WAIT_SECONDS", "MAX_ANSWERED_IDS", "MAX_ANSWER_BYTES",
            "MAX_REQUEST_BYTES",
@@ -206,10 +212,10 @@ MAX_ANSWERED_IDS: Final = 1000
 _HOOKS_OFF_ENV: Final = "BITRANOX_HOOKS_OFF"
 _DEBUG_ENV: Final = "BITRANOX_HOOK_SERVER_DEBUG"
 _PREFIX: Final = "bitranox hook server"
-_PLAIN_NAME: Final = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_PLAIN_NAME: Final = lazy_re(r"[A-Za-z0-9_-]{1,128}")
 _JSON_ID: Final = rb'(-?[0-9]{1,18}|"(?:[^"\\]|\\.){0,200}")'
-_ID_AT_START: Final = re.compile(rb'\A\s*\{\s*(?:"jsonrpc"\s*:\s*"2\.0"\s*,\s*)?"id"\s*:\s*' + _JSON_ID)
-_ID_AT_END: Final = re.compile(rb'"id"\s*:\s*' + _JSON_ID + rb"\s*\}\s*\Z")
+_ID_AT_START: Final = lazy_re(rb'\A\s*\{\s*(?:"jsonrpc"\s*:\s*"2\.0"\s*,\s*)?"id"\s*:\s*' + _JSON_ID)
+_ID_AT_END: Final = lazy_re(rb'"id"\s*:\s*' + _JSON_ID + rb"\s*\}\s*\Z")
 _SERVED_EVENT: Final = "PreToolUse"
 _METHOD_NOT_FOUND: Final = -32601
 _INVALID_PARAMS: Final = -32602

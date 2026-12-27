@@ -75,6 +75,8 @@ from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Se
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import IO, Final, Literal, Self, TypeGuard
 
+from lazy_load import LazyPattern, lazy_re
+
 # The delimiter of a heredoc is a whole shell WORD, not an identifier: bash accepts `<<\EOF`,
 # `<<'END-OF'`, `<<END.X`, `<<E"O"F` and `<<1`, and takes the word after quote removal as the
 # delimiter. Reading only `[A-Za-z_]\w*` failed the opener entirely on the first three, so the body
@@ -124,7 +126,7 @@ def clear_view_caches() -> None:
 
 
 _HEREDOC_WORD = r"""(?:[^\s;&|()<>'"\\`]|\\.|'[^'\n]*'|"(?:[^"\\\n]|\\.)*")+"""
-HEREDOC_OPEN = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(" + _HEREDOC_WORD + ")")
+HEREDOC_OPEN = lazy_re(r"(?<!<)<<(?!<)-?[ \t]*(" + _HEREDOC_WORD + ")")
 
 
 def heredoc_delimiter(opener: re.Match[str]) -> str:
@@ -193,8 +195,8 @@ _LONE_AMPERSAND = r"(?<![<>&|\\])&(?![>&])"
 # split RAW text, where a regex cannot tell a structural paren from one in a quoted label, and a
 # corpus replay measured the cost: every verdict it changed was an `echo "=== (must PASS) ==="`
 # label cut in half. The quote-aware walk (`iter_segments`) separates subshells instead.
-SEP = re.compile(r"&&|\|\||\|&|[;\n|]|" + _LONE_AMPERSAND)
-LIST_SEP = re.compile(r"&&|\|\||[;\n]|" + _LONE_AMPERSAND)
+SEP = lazy_re(r"&&|\|\||\|&|[;\n|]|" + _LONE_AMPERSAND)
+LIST_SEP = lazy_re(r"&&|\|\||[;\n]|" + _LONE_AMPERSAND)
 
 # The characters after which a `#` begins a new word, and therefore a comment. Mid-word it is data:
 # `a#b`, `${#arr}`, `$#`.
@@ -376,7 +378,7 @@ def _ansi_c_end(text: str, start: int) -> int:
     return n
 
 
-PR_RE = re.compile(r"^(?:\w+=\S+\s+)*gh\b.*\bpr\b.*\bcreate\b")
+PR_RE = lazy_re(r"^(?:\w+=\S+\s+)*gh\b.*\bpr\b.*\bcreate\b")
 GATED_GIT_VERBS = frozenset({"commit", "push"})
 
 
@@ -565,13 +567,13 @@ def is_git_verb(segment: str, verbs: Container[str], tool_name: str | None = "Ba
     return git_verb_operands(argv_for_match(segment, tool_name), verbs, tool_name) is not None
 
 
-_GLOB_OR_TILDE = re.compile(r"[~\[\]{}]")
-_WHITESPACE = re.compile(r"\s")
-_NONBLANK_RUN = re.compile(r"\S+")
+_GLOB_OR_TILDE = lazy_re(r"[~\[\]{}]")
+_WHITESPACE = lazy_re(r"\s")
+_NONBLANK_RUN = lazy_re(r"\S+")
 # A redirection operator at the START of a word, after an optional fd number, `&` or PowerShell's
 # `*`: `2>&1`, `>f`, `&>f`, `>>f`, `<f`, `>|f`, `<>f`, `<<<w`, `*>f`. Anchored, so a word that merely
 # CONTAINS `>` is not taken for one.
-_REDIRECTION_WORD = re.compile(r"^(?:\d+|&|\*)?(?:>>|>&|>\||<>|<&|<<<|<<-?|>|<)(.*)$", re.DOTALL)
+_REDIRECTION_WORD = lazy_re(r"^(?:\d+|&|\*)?(?:>>|>&|>\||<>|<&|<<<|<<-?|>|<)(.*)$", re.DOTALL)
 
 
 def drop_redirections(tokens: Sequence[str]) -> list[str]:
@@ -613,7 +615,7 @@ def _unquoted_lead(token: str) -> int:
 
 # Programs that move the shell's directory. `popd` returns somewhere no static read tracks.
 _CD_PROGRAMS = frozenset({"cd", "pushd", "chdir", "set-location", "sl"})
-_UNKNOWABLE_DIR = re.compile(r"[$`*?<>|]")        # a destination no static read can resolve
+_UNKNOWABLE_DIR = lazy_re(r"[$`*?<>|]")        # a destination no static read can resolve
 # Ways to point git at another repository than its working directory; nothing here follows them.
 _REPO_OPTIONS = ("--git-dir", "--work-tree")
 _REPO_ENV = ("GIT_DIR=", "GIT_WORK_TREE=")
@@ -687,9 +689,9 @@ def is_rooted(path: str) -> bool:
 
 
 #: A Git Bash drive prefix: one letter right under `/`, followed by `/` or nothing.
-_MSYS_DRIVE = re.compile(r"^/([A-Za-z])(?=/|$)/*")
+_MSYS_DRIVE = lazy_re(r"^/([A-Za-z])(?=/|$)/*")
 #: A UNC path (`//server/share`): exactly two slashes, then a name. Git Bash and os.path agree on it.
-_UNC_PATH = re.compile(r"^//[^/]")
+_UNC_PATH = lazy_re(r"^//[^/]")
 
 
 def is_msys_mount(path: str, windows: bool) -> bool:
@@ -775,7 +777,7 @@ def _cd_target(args: Sequence[str]) -> str | None:
 
 
 # `pushd +2` / `pushd -1` rotate the directory stack: where they land is the stack's business.
-_STACK_ROTATION = re.compile(r"^[+-]\d+$")
+_STACK_ROTATION = lazy_re(r"^[+-]\d+$")
 
 
 def directory_change(statement: str | None, here: str | None, tool_name: str | None = "Bash",
@@ -863,9 +865,9 @@ def _apply_git_options(prefix: Sequence[str], here: str | None, tool: str | None
 #: One literal assignment in a statement that does nothing else: a bare word of path characters, or
 #: a quoted string with nothing inside it the shell would expand.
 _LITERAL_VALUE = r"""(?:[A-Za-z0-9_./:@%+,-]+|"[^"$`\\]*"|'[^']*')"""
-_ASSIGNMENT_STATEMENT = re.compile(
+_ASSIGNMENT_STATEMENT = lazy_re(
     r"^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=%s(?:\s+[A-Za-z_][A-Za-z0-9_]*=%s)*$" % (_LITERAL_VALUE, _LITERAL_VALUE))
-_ONE_ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(%s)" % _LITERAL_VALUE)
+_ONE_ASSIGNMENT = lazy_re(r"([A-Za-z_][A-Za-z0-9_]*)=(%s)" % _LITERAL_VALUE)
 #: Separators after which the next statement always runs, in the same shell.
 _SEQUENCING = frozenset({";", "&&"})
 
@@ -918,7 +920,7 @@ def _expansions(raw: str, known: Mapping[str, str]) -> dict[str, str]:
 
 
 #: A statement that runs text the command does not show: `source f`, `. f`, `eval "..."`.
-_REBINDS_UNSEEN = re.compile(r"(?:^|[;&|(\n{]|\b(?:then|do|else))\s*(?:source|eval|\.)\s")
+_REBINDS_UNSEEN = lazy_re(r"(?:^|[;&|(\n{]|\b(?:then|do|else))\s*(?:source|eval|\.)\s")
 
 
 def _stable_names(known: Mapping[str, str], rest: str) -> dict[str, str]:
@@ -938,7 +940,7 @@ def _stable_names(known: Mapping[str, str], rest: str) -> dict[str, str]:
             if not re.search(r"""(?:^|[\s;&|(`"']|(?<!\$)\{)%s(?![A-Za-z0-9_])""" % name, rest)}
 
 
-_LEADING_REFERENCE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))(.*)$", re.DOTALL)
+_LEADING_REFERENCE = lazy_re(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))(.*)$", re.DOTALL)
 
 
 def _expand_known(token: str, usable: Mapping[str, str]) -> str:
@@ -953,11 +955,11 @@ def _expand_known(token: str, usable: Mapping[str, str]) -> str:
 
 
 #: `CDPATH=...` as a word, as a statement, a prefix, or after `export`.
-_CDPATH_ASSIGNMENT = re.compile(r"(?:^|\s)CDPATH=")
+_CDPATH_ASSIGNMENT = lazy_re(r"(?:^|\s)CDPATH=")
 #: Once the command assigns HOME, the shell's `~` is no longer this process's HOME.
-_HOME_ASSIGNMENT = re.compile(r"(?:^|\s)HOME=")
+_HOME_ASSIGNMENT = lazy_re(r"(?:^|\s)HOME=")
 #: A quoted or backslash-escaped `~` is a literal directory name; the word split hides which.
-_LITERAL_TILDE = re.compile(r"[\"'\\]~")
+_LITERAL_TILDE = lazy_re(r"[\"'\\]~")
 
 
 def _expand_home(token: str) -> str:
@@ -971,11 +973,11 @@ def _expand_home(token: str) -> str:
 
 
 #: Quoted text and backslash escapes, removed before counting a statement's own parentheses.
-_QUOTED_OR_ESCAPED = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.""", re.DOTALL)
+_QUOTED_OR_ESCAPED = lazy_re(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.""", re.DOTALL)
 
 
 #: A shell comment: `#` at the start of a word.
-_COMMENT_START = re.compile(r"(?:^|\s)#")
+_COMMENT_START = lazy_re(r"(?:^|\s)#")
 
 
 class _SubshellTracker:
@@ -1058,12 +1060,12 @@ _NOT_HELD: Final = _Held.NOTHING
 _BLOCK_OPENERS = {"if": "if", "while": "loop", "until": "loop", "for": "loop", "select": "loop"}
 _BLOCK_CLOSERS = {"fi": "if", "done": "loop"}
 
-_FUNCTION_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:-]*$")
-_EMPTY_PARENS = re.compile(r"[ \t]*\([ \t]*\)")
+_FUNCTION_NAME = lazy_re(r"^[A-Za-z_][A-Za-z0-9_.:-]*$")
+_EMPTY_PARENS = lazy_re(r"[ \t]*\([ \t]*\)")
 
 #: The edges of a command substitution, which cut ONE statement into segments: `test "$(git
 #: branch)" && git push` is one and-or list, and its `$(` and `)` end nothing.
-_SUBSTITUTION_EDGES = re.compile(r"\$\(|<\(|>\(|`|\)")
+_SUBSTITUTION_EDGES = lazy_re(r"\$\(|<\(|>\(|`|\)")
 
 
 def _list_gap(gap: str) -> str | None:
@@ -1736,7 +1738,7 @@ def is_shell_tool(tool_name: object) -> TypeGuard[str]:
 # Commands whose exit status is a quality verdict worth protecting: a test run, a linter, a type
 # checker, a build. Two guards ask about them - one about a pipe that masks the verdict, one about a
 # commit sent beside the run in the same message - so the vocabulary lives here, once.
-GATE_RE = re.compile(
+GATE_RE = lazy_re(
     r"\b(?:"
     r"cargo\s+(?:fmt|clippy|test|build|check|xtask)"
     r"|pytest|ruff|pyright|mypy|tsc|bandit"
@@ -1749,7 +1751,7 @@ GATE_RE = re.compile(
 
 # The gate.py jig (compuse-toolbox) runs a gate and exits with the gate's own status.
 GATE_JIG_NAME = r"(?<![\w.-])gate\.py\b"
-GATE_JIG_RE = re.compile(GATE_JIG_NAME)
+GATE_JIG_RE = lazy_re(GATE_JIG_NAME)
 
 # A gate whose verdict a BACKGROUND job loses: broader than GATE_RE, because a backgrounded
 # `make push`, `ci_wait` or this marketplace's `repo-gate.py --ci` is read for its verdict the same
@@ -1757,7 +1759,7 @@ GATE_JIG_RE = re.compile(GATE_JIG_NAME)
 # themselves (--ci, --pre-push) count: `--print-test-deps` inside a `$(...)` is a lookup. Two guards
 # ask about it - one about a run_in_background compound whose notice reports the wrong command,
 # one about a gate detached with a trailing `&`.
-BACKGROUND_GATE_RE = re.compile(
+BACKGROUND_GATE_RE = lazy_re(
     r"\b(?:"
     r"make\s+\S*(?:test|check|lint|push|release)"
     r"|ci_wait(?:\.py)?"
@@ -1841,7 +1843,7 @@ def runs_a_gate(command: str | None, tool_name: str | None = "Bash") -> bool:
     return False
 
 
-def gate_program_in(text: str, tool_name: str | None = "Bash", pattern: re.Pattern[str] = GATE_RE,
+def gate_program_in(text: str, tool_name: str | None = "Bash", pattern: LazyPattern[str] = GATE_RE,
                     start: int = 0, end: int | None = None) -> re.Match[str] | None:
     """The `pattern` match at the PROGRAM word of the statement `text[start:end]`, else None.
 
@@ -1966,7 +1968,7 @@ def commands_only_aligned(command: str, tool_name: str | None = "Bash") -> str:
 # `cd /long/scratch/path && <the command that matters>`. Almost every Bash call in a real session
 # opens this way, so a reader that takes a command's SUBJECT from its opening words would name `cd`
 # for nearly all of them and treat a session's distinct work as one look-alike group.
-_LEADING_CD = re.compile(r"^\s*cd\s+(?:'[^']*'|\"[^\"]*\"|[^\s;&|\n]+)\s*(?:&&|;|\n)\s*")
+_LEADING_CD = lazy_re(r"^\s*cd\s+(?:'[^']*'|\"[^\"]*\"|[^\s;&|\n]+)\s*(?:&&|;|\n)\s*")
 
 
 def strip_leading_cd(command: str) -> str:
@@ -2651,13 +2653,13 @@ _SCRIPT_LAUNCHERS = frozenset({"bash", "sh", "python", "python3", "py", "run-pyt
 # and getting that wrong here would blank a statement that executes something. A sink carrying
 # either spelling is therefore left intact: the cost is a false positive that was already there,
 # and the alternative cost is a miss.
-_RUNS_SUBSTITUTION = re.compile(r"\$\(|`")
+_RUNS_SUBSTITUTION = lazy_re(r"\$\(|`")
 
 # PowerShell also EVALUATES `@(...)` (the array subexpression) in argument mode. A bare `(...)`
 # needs no entry because it already ends the segment, so the sink's blanking never reaches it -
 # but `@(` does not, and `echo @(pkill -f x)` was blanked whole. Under Bash `@(...)` is an extglob
 # pattern and runs nothing, so this reading is the PowerShell tool's alone.
-_RUNS_SUBSTITUTION_POWERSHELL = re.compile(r"[$@]\(|`")
+_RUNS_SUBSTITUTION_POWERSHELL = lazy_re(r"[$@]\(|`")
 
 
 def _cut_by_substitution(text: str, at: int, segment: str) -> bool:

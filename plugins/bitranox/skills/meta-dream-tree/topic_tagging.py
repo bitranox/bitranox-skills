@@ -56,7 +56,6 @@ import contextlib
 import json
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hooks"))
@@ -182,6 +181,9 @@ def _replacing(*targets):
     """Yield one text file per target, each a temporary file beside it; rename them into place
     when the block ends, and remove them when it raises. A reader of a target therefore sees the
     old file or the whole new one, never a half-written one, and a refused run leaves no file."""
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     opened = []
     try:
         for target in targets:

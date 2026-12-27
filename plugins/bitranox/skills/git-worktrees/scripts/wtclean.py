@@ -77,7 +77,6 @@ import argparse
 import io
 import json
 import os
-import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -713,6 +712,9 @@ def apply_plan(
     deleted, and one deleted in between is reported rather than silently skipped, because the
     numbers a person approved must be the numbers that get acted on.
     """
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     failures = blocked_reasons(
         plan, discard_uncommitted=discard_uncommitted, remove_worktree=remove_worktree
     )

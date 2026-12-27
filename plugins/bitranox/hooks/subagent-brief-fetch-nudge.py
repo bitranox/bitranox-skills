@@ -89,6 +89,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from hook_event import parse_pre_tool_use
+from lazy_load import LazyPattern, lazy_re
 
 SUBAGENT_TOOLS = {"Task", "Agent"}
 
@@ -101,8 +102,8 @@ BRIEF_FILE_CAP = 256 * 1024
 MAX_BRIEF_FILES = 3
 EXCERPT = 70                         # characters of context on each side of an inline hit
 
-BRIEF_PATH = re.compile(r"(?:[A-Za-z]:)?[/\\][^\s'\"`<>|]*brief[^\s'\"`<>|/\\]*\.(?:md|txt)",
-                        re.IGNORECASE)
+BRIEF_PATH = lazy_re(r"(?:[A-Za-z]:)?[/\\][^\s'\"`<>|]*brief[^\s'\"`<>|/\\]*\.(?:md|txt)",
+                     re.IGNORECASE)
 
 # Words that may stand between the sweep word and the repo noun ("each of the 3 node repos").
 _QUAL = (r"(?:sibling|consumer|derived|downstream|bitranox|public|private|affected|other|template"
@@ -122,30 +123,30 @@ class Arm:
     """One way a sentence can ask for a cross-repo read; `needs_read` adds the READ-word test."""
 
     name: str
-    pattern: re.Pattern[str]
+    pattern: LazyPattern[str]
     needs_read: bool
 
 
 ARMS = (
-    Arm("each", re.compile(
+    Arm("each", lazy_re(
         r"\b(?:for\s+)?(?:each|every)\s+(?:one\s+)?(?:of\s+(?:the\s+)?)?"
         r"(?:\d+\s+|two\s+|three\s+|four\s+|five\s+)?(?:%s\s+){0,2}%s(?!['\u2019]s)" % (_QUAL, _NOUN),
         re.IGNORECASE), True),
-    Arm("all", re.compile(
+    Arm("all", lazy_re(
         r"\b(?:all\s+(?:(?:of\s+)?the\s+)?(?:\d+\s+)?(?:%s\s+){0,2}%s"
         r"|both\s+(?:of\s+)?(?:the\s+)?(?:%s\s+){0,2}templates"
         r"|clone\s+both\s+(?:the\s+)?repo(?:sitorie)?s)\b" % (_QUAL, _PLURAL, _QUAL),
         re.IGNORECASE), True),
-    Arm("across", re.compile(
+    Arm("across", lazy_re(
         r"\bacross\s+(?:the\s+|all\s+(?:the\s+)?|\d+\s+|several\s+|many\s+|multiple\s+)?"
         r"(?:%s\s+){0,2}%s\b" % (_QUAL, _PLURAL), re.IGNORECASE), True),
-    Arm("sibling", re.compile(
+    Arm("sibling", lazy_re(
         r"\b(?:in|from|of|across)\s+(?:the\s+)?sibling\s+(?:repo(?:sitor(?:ies|y))?s|clones|checkouts)\b",
         re.IGNORECASE), True),
-    Arm("which", re.compile(
+    Arm("which", lazy_re(
         r"\b(?:which|how\s+many)\s+(?:of\s+the\s+)?(?:%s\s+){0,2}%s\b" % (_QUAL, _PLURAL),
         re.IGNORECASE), False),
-    Arm("dependents", re.compile(
+    Arm("dependents", lazy_re(
         r"\b(?:CLIs|apps|applications|projects|repos|repositories|libraries|packages|tools|services)"
         r"\s+(?:that\s+are\s+)?(?:built\s+on|that\s+(?:use|depend\s+on|import|pin|floor)|depending\s+on)"
         r"\s+[`\"']?[A-Za-z][\w.-]*"
@@ -153,13 +154,13 @@ ARMS = (
         re.IGNORECASE), False),
 )
 
-READ = re.compile(
+READ = lazy_re(
     r"\b(?:list|lists|listing|read(?!-only)|reads|reading|grep|greps|grepping|compare[sd]?|comparing"
     r"|diff(?:s|ing)?|inventor(?:y|ies)|survey|audit|count|collect|gather|which|whether|still|clone"
     r"|cloning|find|where\s+\w+\s+(?:live|lives|is|are))\b",
     re.IGNORECASE)
 
-FETCH = re.compile(
+FETCH = lazy_re(
     r"\bgit\s+(?:-C\s+\S+\s+)?(?:fetch|pull)\b|\bfetch(?:ed|es|ing)?\b|@\{u(?:pstream)?\}|\borigin/"
     r"|\borigin['\u2019]s\b|ls-remote|\bgh\s+api\b|--fetch\b"
     r"|\bgit\s+clone\s+(?:\S+\s+)*?(?:https?://|ssh://|git@)",
@@ -167,8 +168,8 @@ FETCH = re.compile(
 
 # Where a new paragraph starts in a hard-wrapped Markdown brief: a list item or a heading. Every
 # other non-blank line continues the one above, so a sentence wrapped across lines is read whole.
-_NEW_PARAGRAPH = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#)")
-_SENTENCE_END = re.compile(r"(?<=[.;:!?])\s+(?=[A-Z0-9(`])")
+_NEW_PARAGRAPH = lazy_re(r"^\s*(?:[-*+]\s|\d+[.)]\s|#)")
+_SENTENCE_END = lazy_re(r"(?<=[.;:!?])\s+(?=[A-Z0-9(`])")
 
 _ADVICE = (
     "Brief check (stale clone). This brief asks the subagent to read or compare state across "

@@ -18,7 +18,6 @@ choice or score with confidence below 0.6. Standard library only.
 """
 
 import json
-import statistics
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -179,6 +178,8 @@ def _in_band(qtype: str, answer: Record) -> bool:
 
 
 def _is_flat(qtype: str, answers: list[Record]) -> bool:
+    import statistics  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if len(answers) < FLAT_MIN_ANSWERS:
         return False
     if qtype == "choice":

@@ -78,7 +78,6 @@ the gated verb is prep for it.
 """
 
 import json
-import re
 import sys
 
 # Shared with the other command-scanning guards - a heredoc body is DATA, not a command. The
@@ -86,6 +85,7 @@ import sys
 # scanned text is an offset into the raw command: that is what lets the write arm compare a
 # write's position with the gated verb's, and slice a file name out of the raw text.
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (
     HEREDOC_OPEN,
     argv_for_match,
@@ -104,7 +104,7 @@ from shell_text import (
 # `gh pr create` is gated by this repo's own commit gate, so a body file written beside it is lost
 # exactly like a commit message. Verified 2026-08-09 that it slipped through.
 _GATED_VERBS = frozenset({"commit", "push", "tag"})
-_GH_PR_CREATE = re.compile(r"^\s*(?:\w+=\S+\s+)*gh\b.*\bpr\b.*\bcreate\b")
+_GH_PR_CREATE = lazy_re(r"^\s*(?:\w+=\S+\s+)*gh\b.*\bpr\b.*\bcreate\b")
 
 
 def _gated_start(text, tool_name=None):
@@ -128,15 +128,15 @@ def _gated_start(text, tool_name=None):
 # Read per STATEMENT with a plain find for `>`, never with one regex over the whole command: the
 # regex this replaced (`\b(?:printf|echo|tee)\b[^\n;&|]*?>`) restarted a lazy scan to the end of
 # the line from every `echo`, which is quadratic - 16,000 echo tokens on one line took 6 s.
-_WRITER_PROGRAM = re.compile(r"\b(?:printf|echo|tee)\b")
-_REDIRECT_TARGET = re.compile(r"\s*(?P<f>[^\s;&|<>]+)")
+_WRITER_PROGRAM = lazy_re(r"\b(?:printf|echo|tee)\b")
+_REDIRECT_TARGET = lazy_re(r"\s*(?P<f>[^\s;&|<>]+)")
 
 # An INTERPRETER that writes with an API rather than a redirect - `python3 - <<PY ... PY` or
 # `python3 -c '...'` calling open(f, "w") or Path(f).write_text(). There is no `>` to match, so the
 # redirect patterns above never see it, and this is a shape used constantly for exactly the job
 # that gets lost: composing a commit message. Verified 2026-08-09 that it slipped through.
-_INTERPRETER = re.compile(r"\b(?:python3?|perl|ruby|node)\b")
-_WRITE_API = re.compile(
+_INTERPRETER = lazy_re(r"\b(?:python3?|perl|ruby|node)\b")
+_WRITE_API = lazy_re(
     r"""open\s*\([^)]*['"][wa]|\.write_text\s*\(|\bwriteFileSync\b|\bwrite_bytes\s*\(""")
 
 
@@ -234,7 +234,7 @@ def tree_prep_before_gate(command: str, tool_name=None):
 # compose a message through a pipe: `printf x | tee msg.txt && git commit -F msg.txt`. Matched only
 # as the statement's PROGRAM (optionally behind sudo), on the masked text, so `echo tee notes.txt`
 # and a quoted mention are not writes.
-_TEE_STATEMENT = re.compile(r"^[\s(]*(?:sudo\s+(?:-\S+\s+)*)?(?P<tee>tee)(?=\s|$)")
+_TEE_STATEMENT = lazy_re(r"^[\s(]*(?:sudo\s+(?:-\S+\s+)*)?(?P<tee>tee)(?=\s|$)")
 
 
 def _tee_operands(statement, tool_name):

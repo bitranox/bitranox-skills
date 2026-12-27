@@ -39,11 +39,11 @@ included, exits 0. Pure standard library.
 """
 
 import json
-import re
 import sys
 from pathlib import Path
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 import splice_span
 
@@ -59,7 +59,7 @@ def anchor_edit_path():
 
 # A conflict marker run (seven `<` or `>`). A program cutting between those is resolving merge
 # hunks, which conflict_resolve does by rule per hunk - 69 of the 1,278 replayed refusals were that.
-_CONFLICT_MARKER = re.compile(r"<{7}|>{7}")
+_CONFLICT_MARKER = lazy_re(r"<{7}|>{7}")
 
 
 def _conflict_pointer():

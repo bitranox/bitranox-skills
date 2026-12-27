@@ -30,7 +30,6 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 from html.parser import HTMLParser
 from typing import NoReturn
-from urllib.parse import urlsplit, urlunsplit
 
 _MAX_AGE_RE = re.compile(r'max-age\s*=\s*"?(\d+)', re.I)
 _CSP_NONCE_OR_HASH_RE = re.compile(r"'(?:nonce-|sha256-|sha384-|sha512-)")
@@ -521,6 +520,10 @@ def plain_http_probe_url(url: str) -> str:
     port 80 instead of speaking plain HTTP to the TLS port. An http:// URL keeps its port:
     that is the plain-HTTP endpoint the caller named.
     """
+
+    from urllib.parse import urlsplit  # noqa: PLC0415 - slow to import, so loaded where it is used
+    from urllib.parse import urlunsplit  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     parts = urlsplit(url)
     host = parts.hostname or ""
     if ":" in host:  # IPv6 literal
@@ -607,6 +610,9 @@ def internal_target_warning(url: str, proxy: str | None) -> str | None:
     measures the internal origin/edge, not the public path external visitors get. Returns the warning
     text, or None when a proxy is set or the host resolves to a public IP.
     """
+
+    from urllib.parse import urlsplit  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if proxy:
         return None
     # urlsplit, never a regex: userinfo (user:pw@host), a bracketed IPv6 literal and an

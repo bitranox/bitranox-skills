@@ -44,6 +44,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hook_event import PreToolUseEvent, parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import is_shell_tool, iter_heredocs  # noqa: E402 - shared with the other command guards
 
 SCRIPT_SUFFIXES = {".ps1", ".py", ".sh", ".bash", ".psm1"}
@@ -90,11 +91,11 @@ PURPOSE_WIDTH = 100
 # three, so what it drops the topic and numbered-stem channels almost always still catch.
 SHINGLE_LIMIT = 120
 
-_PATH_SEP = re.compile(r"[\\/]")
-_PATH_SEPS = re.compile(r"[\\/]+")
-_NON_ALNUM_RUN = re.compile(r"[^A-Za-z0-9]+")
+_PATH_SEP = lazy_re(r"[\\/]")
+_PATH_SEPS = lazy_re(r"[\\/]+")
+_NON_ALNUM_RUN = lazy_re(r"[^A-Za-z0-9]+")
 # `cat > x.ps1 <<'EOS'` / `cat >> x.py <<EOF` - the redirect target on a heredoc opener line.
-_REDIRECT = re.compile(r">>?\s*(['\"]?)([^\s'\";|&<>]+)\1")
+_REDIRECT = lazy_re(r">>?\s*(['\"]?)([^\s'\";|&<>]+)\1")
 
 
 def heredoc_writes(command):
@@ -132,11 +133,11 @@ def heredoc_writes(command):
 
 # A PowerShell here-string: `@'` or `@"` ending its line, the body, then `'@` / `"@` at the start of
 # a line. The PowerShell tool authors a script with one of these handed to a writer, never a heredoc.
-_HERE_STRING = re.compile(r"""@(['"])[ \t]*\r?\n(.*?)\r?\n\1@""", re.S)
+_HERE_STRING = lazy_re(r"""@(['"])[ \t]*\r?\n(.*?)\r?\n\1@""", re.S)
 # Something on the here-string's own statement that WRITES a file: a content cmdlet (or its alias)
 # or a redirect. Without one the here-string is only a value, and its script-named words are data.
-_PS_WRITER = re.compile(r"(?i)(?:^|[\s;|(])(?:set-content|add-content|out-file|sc|ac)(?=[\s(]|$)|>")
-_PS_PATH = re.compile(r"""'([^'\n]+)'|"([^"\n]+)"|([^\s'";|&<>(),]+)""")
+_PS_WRITER = lazy_re(r"(?i)(?:^|[\s;|(])(?:set-content|add-content|out-file|sc|ac)(?=[\s(]|$)|>")
+_PS_PATH = lazy_re(r"""'([^'\n]+)'|"([^"\n]+)"|([^\s'";|&<>(),]+)""")
 
 
 def here_string_writes(command):
@@ -165,8 +166,8 @@ def here_string_writes(command):
 
 # `[^\S\n]*`, not `\s*`: a blank-line run before a comment stays in the text (whitespace, so the
 # tokens are the same), and no line start rescans the run.
-_COMMENT = re.compile(r"(^[^\S\n]*#.*$)|(^[^\S\n]*//.*$)", re.M)
-_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_.\-]{2,}")
+_COMMENT = lazy_re(r"(^[^\S\n]*#.*$)|(^[^\S\n]*//.*$)", re.M)
+_TOKEN = lazy_re(r"[A-Za-z_][A-Za-z0-9_.\-]{2,}")
 
 
 def shingles(text):
@@ -190,12 +191,12 @@ def similarity(a, b):
 
 # ----------------------------------------------------------------------------- purpose + topic
 
-_SHEBANG = re.compile(r"^\s*#!")
-_LINE_COMMENT = re.compile(r"^\s*(?:\#|//|<\#|\"\"\"|''')\s*(.*)$")
+_SHEBANG = lazy_re(r"^\s*#!")
+_LINE_COMMENT = lazy_re(r"^\s*(?:\#|//|<\#|\"\"\"|''')\s*(.*)$")
 # Preamble a script opens with that says nothing about its JOB. Skipping it matters twice over: it
 # is what the model is shown as the script's purpose, and every script that opens the same way
 # would otherwise look like every other one.
-_BOILERPLATE = re.compile(r"""(?xi) ^\s* (?:
+_BOILERPLATE = lazy_re(r"""(?xi) ^\s* (?:
       \$(?:ErrorActionPreference|ProgressPreference|WarningPreference|VerbosePreference|PSStyle)\b
     | set \s+ -[eux]+ \b | set \s+ -o \s+ pipefail
     | \#\s*-\*-\s*coding | from \s+ __future__ | \#\s*noqa | \#\s*type:
@@ -230,7 +231,7 @@ def purpose(text, width=PURPOSE_WIDTH):
     return " ".join(opener)[:width]
 
 
-_WORD = re.compile(r"[A-Za-z][A-Za-z0-9_.]{2,}")
+_WORD = lazy_re(r"[A-Za-z][A-Za-z0-9_.]{2,}")
 _STOPWORDS = frozenset("""the a an and or of to in for on at by with from into out this that these
 those it its is are was were be been being do does did done not no yes if then else when while how
 why what which who run runs running use uses using make makes made get gets got set sets take takes
@@ -278,7 +279,7 @@ def same_file(a, b):
     return long_[-len(short):] == short
 
 
-_TRAILING_DIGITS = re.compile(r"(?<!\d)\d+$")
+_TRAILING_DIGITS = lazy_re(r"(?<!\d)\d+$")
 
 
 def numbered_retry(a, b):
@@ -380,7 +381,7 @@ def topic_tokens(name, script_purpose):
 # `rm` counts with ANY operand, flagged or not: `rm notes.txt` deletes as surely as `rm -f`. What
 # stops it is the character in front - `--rm` is docker's flag, `self.rm` an attribute - and an
 # operand must follow on the same line, so a bare word `rm` in prose does not.
-CHANGES_STATE = re.compile(r"""(?xi) \b (?:
+CHANGES_STATE = lazy_re(r"""(?xi) \b (?:
       remove-item | remove-itemproperty | move-item | rename-item | clear-content | new-itemproperty
     | set-acl | set-service | stop-service | start-service | restart-service | set-itemproperty
     | add-appxpackage | remove-appxpackage | restart-computer | stop-computer

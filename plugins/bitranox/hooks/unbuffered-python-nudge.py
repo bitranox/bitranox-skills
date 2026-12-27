@@ -28,6 +28,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (
     argv_for_match,
     basename_for_tool,
@@ -39,7 +40,7 @@ from shell_text import (
 
 # `python`, `python3`, `python3.14`, `python.exe` - by basename, so a venv interpreter by path
 # counts and `pythonista` or `python3.log` do not.
-_PYTHON = re.compile(r"python(?:\d+(?:\.\d+)*)?(?:\.exe)?", re.IGNORECASE)
+_PYTHON = lazy_re(r"python(?:\d+(?:\.\d+)*)?(?:\.exe)?", re.IGNORECASE)
 
 # Launchers whose own flags and operands sit between them and the program they run.
 _LAUNCHERS = frozenset({
@@ -73,7 +74,7 @@ _PY_VALUE_OPTS = frozenset({"-W", "-X", "--check-hash-based-pycs"})
 # `python -m <mod>` runs that print one line or install something: nothing to lose.
 _QUIET_MODULES = frozenset({"pip", "venv", "ensurepip", "virtualenv"})
 
-_REDIRECT = re.compile(r"(?:^|\s)(?:&>>?|\d?>>?)\s*(?!&)\S|\|\s*tee\b")
+_REDIRECT = lazy_re(r"(?:^|\s)(?:&>>?|\d?>>?)\s*(?!&)\S|\|\s*tee\b")
 
 
 def _skip_prefix(tokens, idx):

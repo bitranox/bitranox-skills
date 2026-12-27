@@ -42,13 +42,14 @@ import re
 import sys
 from pathlib import Path
 
+from lazy_load import lazy_re
 from transcript_siblings import agent_transcript
 
 SUBAGENT_TOOLS = frozenset({"Task", "Agent"})
 WITHHELD = "withheld"
 # The harness's own wording in the tool result when the hand-back was refused.
 WITHHELD_TEXT = "ended without delivering a report through SubagentHandback"
-_AGENT_ID_TEXT = re.compile(r"agentId:\s*([A-Za-z0-9_-]+)")
+_AGENT_ID_TEXT = lazy_re(r"agentId:\s*([A-Za-z0-9_-]+)")
 REPORT_CAP = 6000
 # A transcript is read whole only up to this size; the report sits at its end, so a larger one is
 # read from its tail.

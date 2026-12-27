@@ -15,13 +15,19 @@ lint guarantees its description is derivable) is all it takes.
 pytest suite. Exit 2 when it could not run: the --skills-dir does not exist, the map cannot be
 written, or (--check) there is no readable map to compare. Pure standard library; ASCII.
 """
-import argparse
 import json
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module, lazy_re
 import skill_frontmatter
+
+if TYPE_CHECKING:
+    import argparse
+else:
+    argparse = lazy_module("argparse")
 
 _STOP = {
     "use", "when", "the", "and", "for", "with", "that", "this", "from", "into", "your", "you",
@@ -36,7 +42,7 @@ _STOP = {
 
 MAX_HEAD = 14                    # equal-length heads keep the router's raw hit COUNT comparable
 MAX_EXTRA = 10                   # appended only for tokens that cannot match an unrelated prompt
-_IDENT_RX = re.compile(r"[0-9._+-]")
+_IDENT_RX = lazy_re(r"[0-9._+-]")
 
 
 def distill(description, max_n=None):

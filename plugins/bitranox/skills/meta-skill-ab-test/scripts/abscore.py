@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -313,6 +312,9 @@ def _place_suite(tree: Path, rel: str, sealed: SealedSuite) -> str | None:
     Whatever the arm left at the path (a file, a symlink) is unlinked first, so the copy never
     writes through a link, and a parent directory that resolves outside the tree is refused.
     """
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     target = tree / rel
     try:
         if sha256_file(sealed.path) != sealed.sha256:

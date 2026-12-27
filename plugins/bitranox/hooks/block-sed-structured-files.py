@@ -24,13 +24,14 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 from shell_text import iter_segments, past_command_prefix, strip_heredoc_bodies
 
 STRUCTURED_EXT = (".json", ".yaml", ".yml", ".toml", ".xml")
 INPLACE_CMDS = {"sed", "gsed", "perl"}
-ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-REDIRECT = re.compile(r">>?\s*['\"]?(?P<f>[^\s'\";|&]+\.(?:json|ya?ml|toml|xml))\b", re.I)
+ASSIGN = lazy_re(r"^[A-Za-z_][A-Za-z0-9_]*=")
+REDIRECT = lazy_re(r">>?\s*['\"]?(?P<f>[^\s'\";|&]+\.(?:json|ya?ml|toml|xml))\b", re.I)
 
 EDIT_SKILLS = "files-edit-json / files-edit-yml / files-edit-xml / files-edit-toml"
 

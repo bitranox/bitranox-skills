@@ -38,6 +38,7 @@ import sys
 from pathlib import Path
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 
 # Pyright options that consume the following token, so it is a value and not a
@@ -95,11 +96,11 @@ _NAME_VALUE_FLAGS = frozenset(
 )
 
 # A word holding an expansion the shell performs before pyright sees it.
-_UNEXPANDED = re.compile(r"[$`]")
+_UNEXPANDED = lazy_re(r"[$`]")
 # A plain reference, the only expansion `_expanded` replaces with a value the command assigned.
-_REFERENCE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+_REFERENCE = lazy_re(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 # One `NAME=value` word, quotes already removed by the split.
-_ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
+_ASSIGNMENT = lazy_re(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
 
 # Options that mean "not a type-check run".
 _NON_CHECK = frozenset({"--version", "--help", "-h", "--stats", "--verifytypes"})
@@ -125,7 +126,7 @@ _LAUNCHERS = frozenset({
 })
 
 # A python launcher runs pyright only as `-m pyright`; `python check.py pyright` hands it a word.
-_PYTHON = re.compile(r"^(?:python|pypy)\d*(?:\.\d+)*$|^py$")
+_PYTHON = lazy_re(r"^(?:python|pypy)\d*(?:\.\d+)*$|^py$")
 
 # Shell words that open a statement ahead of its program: a loop or branch body, a condition, a
 # brace group, a negation. `{` and `(` arrive as their own tokens only when spaced, as bash needs.

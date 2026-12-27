@@ -33,6 +33,8 @@ import re
 import sys
 from pathlib import Path
 
+from lazy_load import lazy_re
+
 try:
     import uuid_store as _us
     _FENCES = ((_us.INDEX_BEGIN, _us.INDEX_END),
@@ -48,13 +50,13 @@ except Exception:  # noqa: BLE001 - keep guarding even if the sibling module can
 _MARKER_STEMS = ("BITRANOX-MEMORY-INDEX:", "BITRANOX-UUID-INDEX:")
 
 # any path segment `.claude-memory/` (live store) or `.claude-bx-selflearning/` (legacy store)
-_STORE = re.compile(r"(?:^|/)(?:\.claude-memory|\.claude-bx-selflearning)/")
+_STORE = lazy_re(r"(?:^|/)(?:\.claude-memory|\.claude-bx-selflearning)/")
 _TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 # the one hand-editable file in a store: the live store's own backlog (see _is_store_backlog)
 _LIVE_STORE = ".claude-memory"
 _BACKLOG = "OPEN-WORK.md"
 # a Windows drive-letter path is absolute even when this runs on POSIX
-_DRIVE = re.compile(r"^[A-Za-z]:/")
+_DRIVE = lazy_re(r"^[A-Za-z]:/")
 _BYPASS_ENV = "BITRANOX_MEMORY_ENGINE"
 
 _DENY = (
@@ -188,7 +190,7 @@ def _apply(text, old_s, new_s, replace_all):
 # the file's OWN substring, which is what the tool replaces. Judging only the verbatim string let
 # an edit the tool then applied inside the block through as "not found".
 _QUOTE_FOLD = str.maketrans({0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'})
-_ESCAPE = re.compile(r"(\\\\)|\\u([0-9a-fA-F]{4})")
+_ESCAPE = lazy_re(r"(\\\\)|\\u([0-9a-fA-F]{4})")
 
 
 def _unescape(s):

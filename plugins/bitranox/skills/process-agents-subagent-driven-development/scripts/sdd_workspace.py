@@ -14,7 +14,6 @@ review_package cannot drift to different directories.
 
 Usage: python3 sdd_workspace.py      (takes no arguments; exit 0 printed, 2 could not)
 """
-import subprocess
 import sys
 from pathlib import Path
 
@@ -41,6 +40,9 @@ def repo_root(cwd=None):
     (what git prints) with surrogateescape, never the locale codec: on a cp1252 Windows machine
     that turned a non-ASCII path into a different, wrong one.
     """
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         done = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, check=True,

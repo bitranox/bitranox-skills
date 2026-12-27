@@ -62,16 +62,15 @@ skill covers that case in prose.
 Exit 2 through `shell_text.refuse`; every other path, any error included, exits 0. ASCII only.
 """
 
-import hashlib
 import json
 import os
-import re
-import subprocess
 import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module, lazy_re
 from hook_event import parse_pre_tool_use
 import shell_text
 from self_improve_signals import session_state_path
@@ -87,13 +86,20 @@ from shell_text import (
     resolve_path,
 )
 
+if TYPE_CHECKING:
+    import hashlib
+    import subprocess
+else:
+    hashlib = lazy_module("hashlib")
+    subprocess = lazy_module("subprocess")
+
 __all__ = ["CACHE_NAMES", "Holder", "assess", "holders_in", "ignored_keepers", "is_cache", "main",
            "removal_targets"]
 
 PROC = Path("/proc")
 _SHOWN = 5
 _COMMAND_CHARS = 120
-_PID = re.compile(r"[0-9]+")
+_PID = lazy_re(r"[0-9]+")
 _SUBSHELL_OPENERS = frozenset({"(", "$(", "<(", ">("})
 _GIT_TIMEOUT_S = 10
 _FLAG_PREFIX = ".worktree-remove-ignored-"

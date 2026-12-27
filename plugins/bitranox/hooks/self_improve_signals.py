@@ -17,24 +17,31 @@ realizations only from the ASSISTANT; endorsement counts from either side. Engli
 
 import contextlib
 import functools
-import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import BinaryIO, Final, Literal, NamedTuple, TypedDict, TypeIs, cast
+from typing import TYPE_CHECKING, BinaryIO, Final, Literal, NamedTuple, TypedDict, TypeIs, cast
 
 import claude_paths
+from lazy_load import lazy_module, lazy_re
 import process_liveness
 import shell_text
+
+if TYPE_CHECKING:
+    import hashlib
+    import subprocess
+    import tempfile
+else:
+    hashlib = lazy_module("hashlib")
+    subprocess = lazy_module("subprocess")
+    tempfile = lazy_module("tempfile")
 
 # A filesystem path as callers hand it in: a str from hook stdin or argv, or a Path built here.
 type _StrPath = str | os.PathLike[str]
@@ -832,7 +839,7 @@ def mark_dream_done(proj: str, now: float | None = None) -> bool:
 # facility every state function understands, and passing it to one that does not would silently
 # resolve it as a literal directory and write to the wrong file. `queue_key:` cannot be misread.
 QUEUE_KEY_PREFIX = "queue_key:"
-_QUEUE_KEY_RE = re.compile(r"[0-9a-f]{16}")   # exactly what proj_key emits: sha1 hex, truncated
+_QUEUE_KEY_RE = lazy_re(r"[0-9a-f]{16}")   # exactly what proj_key emits: sha1 hex, truncated
 
 MEMORY_WRITES_ENV = "BITRANOX_MEMORY_WRITES"
 MEMORY_WRITES_OFF_LINE = (
@@ -1137,7 +1144,7 @@ def why_not_queued(proj: _StrPath | None, what: str, target: str | None) -> str:
 
 # A plain skill directory name: a plugin-prefixed target (skill:bitranox:x) names a skill that
 # ships from a marketplace, and anything with a path separator or dot-dot is not a name at all.
-_LOCAL_SKILL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+_LOCAL_SKILL_NAME = lazy_re(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
 def local_skill_note(proj: _StrPath | None, target: str | None) -> str | None:
@@ -1354,7 +1361,7 @@ def claim_state(rec: Mapping[str, object], now: float | None = None) -> ClaimSta
     return ClaimState.LIVE if until > (time.time() if now is None else now) else ClaimState.EXPIRED
 
 
-_SESSION_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_SESSION_ID_RE = lazy_re(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 def claim_holder(holder: object) -> str:
@@ -3122,14 +3129,14 @@ def add_topical_words(words: Iterable[str], proj: _StrPath | None) -> None:
 # Leaked identifiers - a tool-use ID (`toolu_...`) or a long hex agent/session ID - ride into prompt
 # text (e.g. inside a <task-notification>), so the recall tokenizer would queue them as "keywords".
 # They are junk that pollutes the dream's filler-classification pass; drop them at the queue chokepoint.
-_LEAKED_ID_RX = re.compile(r"^(?:toolu_[0-9a-z]+|[0-9a-f]{16,})$")
+_LEAKED_ID_RX = lazy_re(r"^(?:toolu_[0-9a-z]+|[0-9a-f]{16,})$")
 _SHAPE_JUNK_ALLOWLIST = frozenset({"ed25519"})
-_UUID_RX = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-_DATE_RX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_TASK_ID_RX = re.compile(r"^b[0-9a-z]{8}$")
-_HEXFRAG_RX = re.compile(r"^[0-9a-f]{6,15}$")
-_PURE_DIGITS_RX = re.compile(r"^\d+$")
-_NUM_UNIT_RX = re.compile(
+_UUID_RX = lazy_re(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_DATE_RX = lazy_re(r"^\d{4}-\d{2}-\d{2}$")
+_TASK_ID_RX = lazy_re(r"^b[0-9a-z]{8}$")
+_HEXFRAG_RX = lazy_re(r"^[0-9a-f]{6,15}$")
+_PURE_DIGITS_RX = lazy_re(r"^\d+$")
+_NUM_UNIT_RX = lazy_re(
     r"^\d+(?:gb|mb|kb|tb|pb|ghz|mhz|khz|hz|ms|ns|us|sec|secs|min|mins|hrs|hr|px|pt|em|rem|"
     r"cm|mm|km|kg|lb|lbs|ft|yr|yrs|mo|wk|pct|deg|k|m|s|x)$"
 )
@@ -3220,7 +3227,7 @@ def knowledge_store_empty(proj: _StrPath | None = None) -> bool:
 # ---- STRICT patterns (the gate fires on these; tuned for precision) -----------------
 
 # USER correction / explicit remember.
-USER_PATTERN = re.compile(
+USER_PATTERN = lazy_re(
     r"no,|nope|that.?s wrong|that is wrong|incorrect|don.?t do|do not do|stop doing"
     r"|you (forgot|missed|should have|shouldn.?t)|not what i|instead of|rather than"
     r"|that.?s not right|isn.?t right"
@@ -3231,7 +3238,7 @@ USER_PATTERN = re.compile(
 )
 
 # ASSISTANT self-admitted miss (incl. a guard/hook blocking the assistant's own action).
-ASST_PATTERN = re.compile(
+ASST_PATTERN = lazy_re(
     r"you(?:'?re| are| were) (?:right|correct)|my mistake|i was wrong|apolog"
     r"|\bmisdiagnos\w+|\bmy\b[^.\n]{0,40}\bwas (?:an? )?(?:misread|mistake|error|wrong|misjudged)\b"
     r"|\bi should(?: have|'?ve)\b|\bi (missed|overlooked|forgot|misread|misunderstood)\b"
@@ -3247,7 +3254,7 @@ ASST_PATTERN = re.compile(
 )
 
 # ASSISTANT realization/discovery (how something really fits together).
-REALIZATION_PATTERN = re.compile(
+REALIZATION_PATTERN = lazy_re(
     r"now i (understand|see|realize|get it)\b"
     r"|i (now|finally) (understand|see|realize)\b"
     r"|i(.?ve| have)? figured (it |this )?out|i figured out\b"
@@ -3275,7 +3282,7 @@ REALIZATION_PATTERN = re.compile(
 
 # ENDORSEMENT of a good idea, from EITHER side (assistant judging the user's suggestion
 # good -> adopt it; or the user endorsing the assistant's proposal -> confirmed approach).
-ENDORSE_PATTERN = re.compile(
+ENDORSE_PATTERN = lazy_re(
     r"(good|great|nice|smart|clever|brilliant|excellent) (idea|call|point|catch|thinking|suggestion)"
     r"|i like (that|this|your) (idea|approach|plan|suggestion)|let.?s do (that|it)"
     r"|gute idee|guter (punkt|einfall)|gut(er)? gedacht",
@@ -3286,7 +3293,7 @@ ENDORSE_PATTERN = re.compile(
 # Deliberately wider and learning-flavoured. A turn that matches BROAD but not STRICT is a
 # CANDIDATE MISS for review, never a live block. Tuned to stay off bare acknowledgements.
 
-BROAD_USER_PATTERN = re.compile(
+BROAD_USER_PATTERN = lazy_re(
     r"\b(wrong|incorrect|broken|fails?|failing|not working|doesn.?t work|didn.?t work)\b"
     r"|\bwhy (did|are|is|do|does) (you|it|that|this)\b"
     r"|\byou (always|keep|still|again|never)\b"
@@ -3312,7 +3319,7 @@ BROAD_USER_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-BROAD_ASST_PATTERN = re.compile(
+BROAD_ASST_PATTERN = lazy_re(
     r"\bi (missed|overlooked|forgot|misread|misunderstood|didn.?t (realize|notice|account))\b"
     r"|you(?:'?re| are| were) (?:right|correct)|\bmisdiagnos\w+|\bwas (?:an? )?(?:misread|mistake)\b"
     r"|\bi should (have|.?ve) \w+|\bon reflection\b|\blet me reconsider\b"
@@ -3338,7 +3345,7 @@ BROAD_ASST_PATTERN = re.compile(
 # after a non-word character and closes only before one, so the apostrophes of "you're" and
 # "users'" never pair up into a span. Spans are bounded so an unclosed quote cannot swallow a
 # whole reply.
-_QUOTED_SPANS = re.compile(
+_QUOTED_SPANS = lazy_re(
     r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$"
     r"|`[^`\n]{1,400}`"
     r"|\"[^\"\n]{1,400}\""
@@ -3448,7 +3455,7 @@ def user_signal_offset(text: str | None) -> int | None:
 # itself). Keyed on HARD tool-level failures - a wrong flag, a missing binary, a refused auth -
 # because those are the ones that change how the tool must be driven next time.
 
-TOOL_SIGNAL_PATTERN = re.compile(
+TOOL_SIGNAL_PATTERN = lazy_re(
     r"\bcommand not found\b|\bunrecognized (?:arguments?|option)\b"
     r"|\bunknown (?:option|flag|argument|command)\b|\binvalid (?:option|flag|choice)\b"
     r"|\bno such (?:file or directory|option|command)\b"
@@ -3479,7 +3486,7 @@ def tool_matches(text: str | None) -> list[str]:
 # per-line "error:" lines through, and a bare count as an OPENER is the defect this half fixes -
 # "Found 2 errors." from a type checker used to switch off the argparse error on the line after it.
 _ANSI = r"(?:\x1b\[[0-9;]*m)*"
-_RUN_OPENS = re.compile(
+_RUN_OPENS = lazy_re(
     r"(?<!=)=+ (?:FAILURES|ERRORS|test session starts|short test summary)"
     r"|\bcollected \d+ item"
     r"|::test_\w+"                                                    # a pytest node id
@@ -3490,13 +3497,13 @@ _RUN_OPENS = re.compile(
     r"|^" + _ANSI + r"E\s{2,}",
     re.IGNORECASE | re.MULTILINE,
 )
-_RUN_CLOSES = re.compile(
+_RUN_CLOSES = lazy_re(
     r"\b(?:\d+ (?:passed|failed|xfailed|xpassed|deselected|errors?)|no tests ran)\b.*?"
     r"\bin \d+(?:\.\d+)?\s*s\b",
     re.IGNORECASE,
 )
 # A diff's file header: every line until the next header belongs to the file this one names.
-_DIFF_FILE_HEADER = re.compile(r"^\s*(?:diff --git \S+ |--- |\+\+\+ )(\S+)")
+_DIFF_FILE_HEADER = lazy_re(r"^\s*(?:diff --git \S+ |--- |\+\+\+ )(\S+)")
 # ANY heredoc body, not only one whose opener names a test file: the body is literal text being
 # WRITTEN, never a tool's report, and the file it lands in is often built inside the body rather
 # than named on the opener line (`python3 - <<'PY'` writing three test files).
@@ -3506,20 +3513,20 @@ _DIFF_FILE_HEADER = re.compile(r"^\s*(?:diff --git \S+ |--- |\+\+\+ )(\S+)")
 # since a body runs to its delimiter, one such line in a source listing swallows every line after
 # it. `a << b` is exactly the shape a loose rule reads as a heredoc named b; `cat <<EOF` is not.
 # The lookarounds exclude the here-string `<<<word`, which feeds one word on stdin and has no body.
-_HEREDOC_OPENS = re.compile(
+_HEREDOC_OPENS = lazy_re(
     r"(?<!<)<<(?!<)-?(?:\s*(?P<q>[\"'])(?P<quoted>\w+)(?P=q)|(?P<bare>\w+))\s*(?:[<>|&]\S*\s*\S*)?$")
-_TEST_FILE_TOKEN = re.compile(r"\btest_\w*\.py\b", re.IGNORECASE)
+_TEST_FILE_TOKEN = lazy_re(r"\btest_\w*\.py\b", re.IGNORECASE)
 # A line that BEGINS with a test file's path is a grep hit or a listing, so what follows is that
 # file's content. A line that merely NAMES one ("fatal: pathspec 'tests/test_x.py' did not match")
 # is an error ABOUT the file and is exactly the kind of gap the audit exists to surface.
-_TEST_FILE_LINE = re.compile(r"^\s*[\w./\\-]*\btest_\w*\.py\b", re.IGNORECASE)
+_TEST_FILE_LINE = lazy_re(r"^\s*[\w./\\-]*\btest_\w*\.py\b", re.IGNORECASE)
 # A numbered listing line is a file being READ, and a file's content is not a tool's report. No
 # tool announces a failure in this shape, so discounting it cannot hide one.
-_NUMBERED_LISTING = re.compile(r"^\s*\d+\t")
+_NUMBERED_LISTING = lazy_re(r"^\s*\d+\t")
 # A refusal a hook issues ON PURPOSE every time, so it is the design working, never a gap: the
 # premise check refuses the first ask of each AskUserQuestion, and its text arrives as a
 # `hook error:` tool result. Keyed on the fixed phrase (missing-mechanism-nudge QUESTION_REFUSAL).
-_DESIGNED_REFUSAL = re.compile(
+_DESIGNED_REFUSAL = lazy_re(
     r"QUESTION PREMISES, checked BEFORE the user sees this question")
 
 

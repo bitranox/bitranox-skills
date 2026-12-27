@@ -147,11 +147,9 @@ import json
 import math
 import os
 import re
-import statistics
 import subprocess
 import sys
 import time
-import traceback
 from datetime import UTC, datetime, tzinfo
 from dataclasses import dataclass, replace
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -1378,6 +1376,9 @@ def gh_typical_duration(workflow: str, *, repo: str | None = None,
     timeout that names the usual duration says what --timeout to pass next. `updatedAt` minus
     `createdAt` includes queueing, which is what a waiter sits through too.
     """
+
+    import statistics  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     argv = ["gh", "run", "list", "--workflow", workflow, "--status", "success",
             "--limit", str(sample), "--json", "createdAt,updatedAt"]
     if repo:
@@ -1745,6 +1746,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     traceback on stderr: left to the interpreter it would exit 1, the code that means "a run
     failed", and a crashed waiter would read as a red CI.
     """
+
+    import traceback  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     _tolerant_streams()
     args = _parse_args(argv)
     try:

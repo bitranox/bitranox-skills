@@ -41,8 +41,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
-import tempfile
 import sys
 import time
 from pathlib import Path
@@ -176,6 +174,8 @@ def resolve_one(slug):
 # temp root is not /tmp at all. Resolve the candidates so the comparison is against what
 # Path.resolve() actually returns on this platform.
 def _exclude_roots():
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     roots = set()
     for candidate in ("/tmp", tempfile.gettempdir()):
         try:
@@ -331,6 +331,8 @@ def _save_receipt(proj, rec):
 # ---- gitignore safety (R11): keep the curated store out of git unless the user opts to track it ---
 
 def _git(proj, *args):
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         # git prints paths as raw filename bytes. Text mode decoded them with the locale's codec
         # (ASCII under LANG=C) and raised UnicodeDecodeError, which the guard below does not
@@ -541,6 +543,8 @@ class BackupRun:
         self._items = {}
 
     def _ensure_dir(self):
+        import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
         if self.dir is None:
             base = Path(self._root) if self._root else _backups_dir()
             base.mkdir(parents=True, exist_ok=True)

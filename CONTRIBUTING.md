@@ -219,6 +219,12 @@ Hooks and helper scripts must run on Windows, macOS, and Linux.
 
 - **Write hook logic in Python, not bash.** Bash tools (`jq`, `cksum`) are not portable. The
   self-improve gate is `hooks/self-improve-gate.py`, pure standard library.
+- **Load patterns and slow modules at first use.** A hook starts on every event, and most events need
+  only a few of its patterns. In a hook, write `lazy_re(...)` instead of `re.compile(...)` at module
+  level and bind a slow standard-library module with `lazy_module(...)`; both come from
+  `hooks/lazy_load.py`, whose docstring shows the form. Import modules of the hooks directory itself
+  the normal way. `hooks/tests/test_lazy_load_sweep.py` checks every hook. In a skill script, import
+  a slow module inside the function that uses it, with `# noqa: PLC0415 - <reason>`.
 - **Bash is NOT guaranteed on Windows.** Claude Code uses Git Bash only when Git for Windows is
   installed, and falls back to PowerShell otherwise ([setup.md](https://code.claude.com/docs/en/setup.md)).
   An auto-fired hook still needs a shell command in `hooks.json`; we launch the Python gate with

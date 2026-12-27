@@ -180,7 +180,6 @@ from __future__ import annotations
 
 import collections
 import dataclasses
-import hashlib
 import importlib.util
 import json
 import os
@@ -188,7 +187,9 @@ import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module, lazy_re
 from hook_event import EditEntry, PostToolUseEvent, ToolInput, parse_post_tool_use
 import approval_claims
 import claude_paths
@@ -196,6 +197,11 @@ import shell_text
 from decision_claims import (MARKER, TRIGGER, Entry, decision_logs, entries, find_hits,
                              iter_records, marker_terms, triggered_entries)
 from decision_claims import counts as _counts
+
+if TYPE_CHECKING:
+    import hashlib
+else:
+    hashlib = lazy_module("hashlib")
 
 __all__ = ["TRIGGER", "MARKER", "entries", "judge", "main"]
 
@@ -209,14 +215,14 @@ _HEAD_MAX = 100
 _RECENT = 8
 _SHOWN = 3
 
-_PATH_IN_TEXT = re.compile(r"[^\s'\"`;|&<>()=]*" + re.escape(REVIEW_NAME), re.IGNORECASE)
+_PATH_IN_TEXT = lazy_re(r"[^\s'\"`;|&<>()=]*" + re.escape(REVIEW_NAME), re.IGNORECASE)
 _APPROVAL_NAMES = ("OPEN-WORK.md", "handover.md")
 # Every word of a command; `approval_claims.is_target` picks the watched ones, so the names stay in
 # one place. A pattern holding the names needs text on both sides of them, which backtracks cubically
 # over a long word.
-_WORD_IN_TEXT = re.compile(r"[^\s'\"`;|&<>()=]+")
+_WORD_IN_TEXT = lazy_re(r"[^\s'\"`;|&<>()=]+")
 _COMMIT_SWEEP = "commit-tell-sweep.py"
-_GIT_MESSAGE = re.compile(r"\bgit\b[\s\S]*(?:\s-\w*[mF]|--message|--file)")
+_GIT_MESSAGE = lazy_re(r"\bgit\b[\s\S]*(?:\s-\w*[mF]|--message|--file)")
 
 
 @dataclasses.dataclass(frozen=True)

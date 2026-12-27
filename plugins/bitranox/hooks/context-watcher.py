@@ -102,14 +102,19 @@ Pure standard library, ASCII only; launched via run-python.sh so it works on Win
 import json
 import os
 import pathlib
-import subprocess
 import sys
 from collections.abc import Callable, Mapping
-from typing import Literal, TypeIs, cast
+from typing import TYPE_CHECKING, Literal, TypeIs, cast
 
 import checkpoint_names
+from lazy_load import lazy_module
 import self_improve_signals as sig
 import session_handover
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 # One decoded JSON object: a hook event, a transcript record, its `message` or `usage` block. The
 # values are whatever the harness wrote, so each reader narrows the field it uses.

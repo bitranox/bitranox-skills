@@ -104,6 +104,7 @@ import sys
 from pathlib import Path
 
 import claude_paths
+from lazy_load import lazy_re
 from self_improve_signals import main_checkout_root, project_slug
 
 SUBAGENT_TOOLS = {"Task", "Agent"}
@@ -124,19 +125,19 @@ COVERAGE = 0.75
 MIN_QUOTE_WORDS = 3
 TOPIC_OVERLAP = 6                    # see relayed_reading
 
-MARKER = re.compile(r"\bmust[\s-]*not\b|\bmustn['\u2019]?t\b", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s")
-_CHOSEN_PREFIX = re.compile(r"^chosen\s*:\s*", re.IGNORECASE)
-_MUST_NOT_PREFIX = re.compile(r"^must[\s-]*not\s*(?:\([^)]*\))?\s*:\s*", re.IGNORECASE)
-_CLAUSE_SEP = re.compile(r"[;,]")
+MARKER = lazy_re(r"\bmust[\s-]*not\b|\bmustn['\u2019]?t\b", re.IGNORECASE)
+_SENTENCE_END = lazy_re(r"(?<=[.!?])\s")
+_CHOSEN_PREFIX = lazy_re(r"^chosen\s*:\s*", re.IGNORECASE)
+_MUST_NOT_PREFIX = lazy_re(r"^must[\s-]*not\s*(?:\([^)]*\))?\s*:\s*", re.IGNORECASE)
+_CLAUSE_SEP = lazy_re(r"[;,]")
 # The label that marks the controller's own inference. The house spelling is "(my reading)", but
 # a brief also writes "My reading:" or "Coordinator's reading:" (the replay found a relay labelled
 # that way and flagged as unlabelled), so any of those counts.
 _READING = r"\b(?:my|(?:the\s+)?(?:coordinator|controller)'?s)\s+reading\b"
-MY_READING = re.compile(_READING, re.IGNORECASE)
+MY_READING = lazy_re(_READING, re.IGNORECASE)
 # The label inside double quotes is a MENTION of it (a brief about this very rule says
 # 'labelled "(my reading)"'), not a line that carries it.
-_QUOTED_MY_READING = re.compile(r'"[^"\n]{0,240}' + _READING + r'[^"\n]{0,240}"', re.IGNORECASE)
+_QUOTED_MY_READING = lazy_re(r'"[^"\n]{0,240}' + _READING + r'[^"\n]{0,240}"', re.IGNORECASE)
 
 # A must-not LABEL: the marker OPENS the line (after a bullet, a number or emphasis), takes up to
 # two more words ("MUST NOT TOUCH") and an optional parenthetical, and ends in a colon:
@@ -145,7 +146,7 @@ _QUOTED_MY_READING = re.compile(r'"[^"\n]{0,240}' + _READING + r'[^"\n]{0,240}"'
 # relays, and both are the controller's own wording by construction. A wrapped sentence whose
 # second line happens to open with "must not break:" is no label either; the paragraph reader joins
 # it to the line above, so the marker no longer opens anything.
-LABEL = re.compile(
+LABEL = lazy_re(
     r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?[*_`]*\s*"
     r"(?:must[\s-]*not|mustn['\u2019]?t)(?:[\s-]+\w+){0,2}[*_`]*\s*(?:\([^)]*\))?\s*[*_`]*\s*:",
     re.IGNORECASE)
@@ -153,27 +154,27 @@ LABEL = re.compile(
 # Where a new paragraph starts in a hard-wrapped Markdown file: a list item or a heading. Every
 # other non-blank line continues the one above, so a sentence wrapped across two lines is read
 # whole (a line-by-line read failed to find a Must-NOT the log held, split at its wrap).
-_NEW_PARAGRAPH = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#)")
+_NEW_PARAGRAPH = lazy_re(r"^\s*(?:[-*+]\s|\d+[.)]\s|#)")
 
 # A negative note: what a "(my reading)" span must say for its unlabelled relay to matter.
-NEGATIVE = re.compile(r"^(?:must[\s-]*not\b|no\b|never\b|not\b|do not\b|don't\b|without\b)",
-                      re.IGNORECASE)
+NEGATIVE = lazy_re(r"^(?:must[\s-]*not\b|no\b|never\b|not\b|do not\b|don't\b|without\b)",
+                   re.IGNORECASE)
 
-BRIEF_PATH = re.compile(r"(?:[A-Za-z]:)?[/\\][^\s'\"`<>|]*brief[^\s'\"`<>|/\\]*\.(?:md|txt)",
-                        re.IGNORECASE)
+BRIEF_PATH = lazy_re(r"(?:[A-Za-z]:)?[/\\][^\s'\"`<>|]*brief[^\s'\"`<>|/\\]*\.(?:md|txt)",
+                     re.IGNORECASE)
 
 _TRANSLATE = {ord(c): r for c, r in (
     ("\u2018", "'"), ("\u2019", "'"), ("\u201c", '"'), ("\u201d", '"'),
     ("\u2013", "-"), ("\u2014", "-"), ("*", None), ("`", None))}
-_SPACE = re.compile(r"\s+")
-_WORD = re.compile(r"[a-z0-9][a-z0-9_.-]*[a-z0-9]|[a-z0-9]")
+_SPACE = lazy_re(r"\s+")
+_WORD = lazy_re(r"[a-z0-9][a-z0-9_.-]*[a-z0-9]|[a-z0-9]")
 # A double-quoted span, capped in length: a lone quote (an escaped `\"` in a code span, its
 # backticks already dropped) would otherwise pair with a quote lines later and swallow the text
 # between them, and the cap lets the scan move on to the next real pair instead.
-_QUOTED = re.compile(r'"([^"\n]{1,240})"')
+_QUOTED = lazy_re(r'"([^"\n]{1,240})"')
 # In the review file a note is spelled the house way, "(my reading)" or "(my reading, ...)".
-_PAREN_READING = re.compile(r"\(\s*my\s+reading\b[^)]*\)", re.IGNORECASE)
-_MY_READING_SPAN = re.compile(_PAREN_READING.pattern + r"[^.;\n]*", re.IGNORECASE)
+_PAREN_READING = lazy_re(r"\(\s*my\s+reading\b[^)]*\)", re.IGNORECASE)
+_MY_READING_SPAN = lazy_re(_PAREN_READING.pattern + r"[^.;\n]*", re.IGNORECASE)
 
 STOPWORDS = frozenset("""
 a an the and or but nor so yet of to in on at by for with from into onto over under as is are was

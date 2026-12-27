@@ -46,6 +46,8 @@ import re
 import sys
 from pathlib import Path
 
+from lazy_load import lazy_re
+
 _TOOLS = {"Edit", "Write", "NotebookEdit", "MultiEdit"}
 _BYPASS_ENV = "BITRANOX_CONFIG_EDIT"
 
@@ -61,7 +63,7 @@ _TAIL_BYTES = 1_000_000
 # anchored, because `file_path` is always absolute and its prefix varies per machine and per
 # project. `.claude.json` is the user-level file: in the home directory, or inside
 # CLAUDE_CONFIG_DIR when that is set; the unanchored segment match covers both.
-_CONFIG_PATHS = re.compile(
+_CONFIG_PATHS = lazy_re(
     r"(?:^|/)(?:\.claude/settings(?:\.local)?\.json"
     r"|\.claude\.json"
     r"|managed-settings\.json)$",

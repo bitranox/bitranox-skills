@@ -21,6 +21,7 @@ import ast
 import re
 import warnings
 
+from lazy_load import lazy_re
 import shell_text
 
 __all__ = ["SPAN_SHAPE", "every_anchor_checked", "programs_run_by", "region_lines_checked",
@@ -29,10 +30,10 @@ __all__ = ["SPAN_SHAPE", "every_anchor_checked", "programs_run_by", "region_line
 # Every part is required (two finds, a head slice glued with `+`, a tail slice, a write), so
 # reading a span, or prose describing one, is not a match. `\A` anchors the lookaheads:
 # unanchored, `search` retries them at every offset and an 880 KB Write cost minutes per call.
-SPAN_SHAPE = re.compile(r"(?s)\A(?=.*\.r?(?:index|find)\(.*\.r?(?:index|find)\()"
-                        r"(?=.*\b\w+\[\s*:[^\]\n]+\]\s*\+)"
-                        r"(?=.*\+\s*\w+\[[^\]\n:]+:\s*\])"
-                        r"(?=.*(?:write_text\(|\.write\())")
+SPAN_SHAPE = lazy_re(r"(?s)\A(?=.*\.r?(?:index|find)\(.*\.r?(?:index|find)\()"
+                     r"(?=.*\b\w+\[\s*:[^\]\n]+\]\s*\+)"
+                     r"(?=.*\+\s*\w+\[[^\]\n:]+:\s*\])"
+                     r"(?=.*(?:write_text\(|\.write\())")
 
 _FINDERS = frozenset({"find", "rfind", "index", "rindex"})
 _WRITERS = frozenset({"write_text", "write", "write_bytes"})
@@ -348,11 +349,11 @@ def region_lines_checked(program):
 
 # The interpreter word, by basename: python, python3, python3.14, pypy3, py (the Windows
 # launcher), with or without `.exe`.
-_INTERPRETER = re.compile(r"(?:^|[\\/])(?:python(?:3(?:\.\d+)?)?|pypy3?|py)(?:\.exe)?$")
+_INTERPRETER = lazy_re(r"(?:^|[\\/])(?:python(?:3(?:\.\d+)?)?|pypy3?|py)(?:\.exe)?$")
 # Options that take a separate value. `-c` and `-m` make something else the program, so the
 # heredoc is stdin DATA; they are handled before this set is consulted.
 _VALUE_OPTIONS = frozenset({"-W", "-X", "-Q"})
-_REDIRECTION = re.compile(r"^\d*[<>]")
+_REDIRECTION = lazy_re(r"^\d*[<>]")
 
 
 def _feeds_python(prefix):

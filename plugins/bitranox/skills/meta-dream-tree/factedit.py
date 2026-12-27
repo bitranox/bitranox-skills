@@ -117,10 +117,8 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -1338,6 +1336,9 @@ def _render_batch(report: dict) -> str:
 
 def _make_temp_stage() -> Path:
     """A fresh factedit-* dir in the system temp dir; StageFailed (exit 2) when none can be made."""
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         return Path(tempfile.mkdtemp(prefix="factedit-"))
     except OSError as exc:
@@ -1351,6 +1352,9 @@ def _remove_stage(stage: Path, skipped: list[str]) -> bool:
     A removal that fails does not undo a write the engine already made, so it is reported in
     `skipped` rather than turned into an error.
     """
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         shutil.rmtree(stage)
     except OSError as exc:

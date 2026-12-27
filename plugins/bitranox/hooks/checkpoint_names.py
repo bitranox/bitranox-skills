@@ -25,7 +25,8 @@ Pure standard library, ASCII only; imported by name from the hooks directory, wh
 puts first on sys.path for every hook it launches.
 """
 
-import re
+
+from lazy_load import lazy_re
 
 __all__ = ["CHECKPOINT_NAME", "IMPROVISED_PREFIX", "IMPROVISED_SUFFIX", "backup_name",
            "handover_name", "is_checkpoint_name", "session_part"]
@@ -39,7 +40,7 @@ IMPROVISED_SUFFIX = "-handover.md"
 IMPROVISED_PREFIX = "handover-"
 _MD = ".md"
 _BACKUP = ".prev.md"
-_UNSAFE = re.compile(r"[^A-Za-z0-9_]+")
+_UNSAFE = lazy_re(r"[^A-Za-z0-9_]+")
 _MAX_PART = 60          # a file name holds 255 bytes on every platform; a title can be far longer
 _ID_CHARS = 8
 

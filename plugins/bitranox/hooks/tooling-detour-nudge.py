@@ -30,10 +30,10 @@ Fail-open on any error. ASCII only.
 import functools
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
+from lazy_load import lazy_re
 import self_improve_signals as sig
 from shell_text import (
     directory_change,
@@ -46,14 +46,14 @@ from shell_text import (
 
 _MARKETPLACE_MARKER = Path(".claude-plugin") / "marketplace.json"
 _EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
-_DREAM_SKILL = re.compile(r"meta-dream-")
+_DREAM_SKILL = lazy_re(r"meta-dream-")
 
 # A statement is a WRITE when one of these sits in it. Redirections count because `printf x > f`
 # is how a one-liner overwrites a hook (a redirect to /dev/null lands nothing); `tee` and `cp`/`mv`
 # because they land a file; the git verbs because a commit or push in the marketplace is the
 # detour's last step and the one that ships it. A verb must END at the word (`merge`, not
 # `merge-base`): the read-only question was measured firing as the write.
-_WRITE_VERB = re.compile(
+_WRITE_VERB = lazy_re(
     r"(?:^|[\s;&|(])(?:sed\s+(?:-[a-zA-Z]*i|--in-place)|tee|cp|mv|rm|rsync|install)\b"
     r"|(?:^|[\s;&|(])git\b.*?\s(?:commit|push|add|apply|am|cherry-pick|rebase|merge|checkout)(?=\s|$)"
 )
@@ -61,18 +61,18 @@ _WRITE_VERB = re.compile(
 # script> > scratch.log` names the tool and writes the log. Measured 35 of 549 corpus firings.
 #: `->` and `=>` are prose arrows, not redirects; a `$VAR` target cannot be resolved, so it is
 #: never claimed to land in the repo.
-_REDIRECT_TARGET = re.compile(r"(?<![<>=-])>>?\s*(?!&)['\"]?(?!\$)([^\s'\";|&()<>]+)")
+_REDIRECT_TARGET = lazy_re(r"(?<![<>=-])>>?\s*(?!&)['\"]?(?!\$)([^\s'\";|&()<>]+)")
 # Inside a heredoc body, a Python or shell write to a path is the shape that edits a shipped file.
-_BODY_WRITE = re.compile(r"write_text\(|write_bytes\(|open\([^)]*['\"][wa]|\.write\(|sed\s+-i|>\s*['\"]?/")
+_BODY_WRITE = lazy_re(r"write_text\(|write_bytes\(|open\([^)]*['\"][wa]|\.write\(|sed\s+-i|>\s*['\"]?/")
 #: A path token is POSIX-absolute, home-relative, dot-relative, or a Windows drive path - the last
 #: because a Bash tool on Windows (Git Bash) still carries `C:\...` paths, and a scanner that knows
 #: only `/` never sees the marketplace there: measured as three green-on-POSIX tests red on the
 #: windows-latest cell. A repr'd path doubles the backslashes; Path() collapses them.
-_PATH_TOKEN = re.compile(
+_PATH_TOKEN = lazy_re(
     r"(?<![\w./-])(/[^\s'\";|&()<>]+|~/[^\s'\";|&()<>]+|\.{0,2}/[^\s'\";|&()<>]+"
     r"|[A-Za-z]:[\\/][^\s'\";|&()<>]+)"
 )
-_GIT_VERB = re.compile(r"(?:^|[\s;&|(])git\b")
+_GIT_VERB = lazy_re(r"(?:^|[\s;&|(])git\b")
 
 _NOTICE = (
     "TOOLING DETOUR: this call writes into the plugin source at %(root)s from a session whose "

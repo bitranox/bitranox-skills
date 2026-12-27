@@ -34,17 +34,17 @@ the note as `hookSpecificOutput.additionalContext`, nothing on any other path. F
 """
 
 import json
-import re
 import sys
 
 from hook_event import parse_post_tool_batch
+from lazy_load import lazy_re
 from shell_text import is_gated_command, is_shell_tool
 
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 _ERROR_PREFIX = "<tool_use_error>"
 # What the model sees for a call a PreToolUse hook refused (`PreToolUse:Bash hook error: ...`):
 # that call did not run. Matched at the START only, so a commit subject naming the words is output.
-_HOOK_REFUSAL = re.compile(r"PreToolUse:\w+ hook error:")
+_HOOK_REFUSAL = lazy_re(r"PreToolUse:\w+ hook error:")
 
 
 def _text_of(response):

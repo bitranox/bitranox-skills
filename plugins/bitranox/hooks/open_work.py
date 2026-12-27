@@ -38,14 +38,20 @@ Decisions:
 import datetime
 import os
 import re
-import subprocess
 import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module, lazy_re
 import self_improve_signals as sig
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 FILENAME = "OPEN-WORK.md"
 
@@ -86,16 +92,16 @@ HEADER = (
 
 #: The `(date)` is optional: a ranked line written without one (by hand, or by an older tool) is
 #: still an item. Read as no item, close reported its rank "not found" while the line stood there.
-_ITEM_RX = re.compile(r"-\s*\[([ xX])\]\s*(?:\(([^)]*)\)\s*)?\[(\d+)\]\s*(.*)$")
-_ORIGIN_RX = re.compile(r"(USER|FOUND)(?:\s*(\([^()]*\)))?:\s*(.*)$")
-_FIELD_RX = re.compile(r"(?<!\s)\s+\|\s+(size|open|next|closed|due):\s*")
-_FENCE_RX = re.compile(r" {0,3}(`{3,}|~{3,})")
-_CHECKBOX_RX = re.compile(r"-\s*\[([ xX])\]\s")
+_ITEM_RX = lazy_re(r"-\s*\[([ xX])\]\s*(?:\(([^)]*)\)\s*)?\[(\d+)\]\s*(.*)$")
+_ORIGIN_RX = lazy_re(r"(USER|FOUND)(?:\s*(\([^()]*\)))?:\s*(.*)$")
+_FIELD_RX = lazy_re(r"(?<!\s)\s+\|\s+(size|open|next|closed|due):\s*")
+_FENCE_RX = lazy_re(r" {0,3}(`{3,}|~{3,})")
+_CHECKBOX_RX = lazy_re(r"-\s*\[([ xX])\]\s")
 #: a list marker and the indent before it; an entry ends at one no deeper than its own line
-_LIST_MARKER_RX = re.compile(r"([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
-_HEADING_RX = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+_LIST_MARKER_RX = lazy_re(r"([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
+_HEADING_RX = lazy_re(r" {0,3}#{1,6}(?:[ \t]|$)")
 #: a rank an item's text cites, e.g. "same blocker as [60]"; at most MAX_RANK's six digits
-_CITED_RX = re.compile(r"\[(\d{1,6})\]")
+_CITED_RX = lazy_re(r"\[(\d{1,6})\]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,7 +313,7 @@ def list_items(path: PathArg, state: str = "open") -> list[Item]:
     return [it for _, it in iter_items(lines) if state == "all" or it.state == state]
 
 
-_DUE_RX = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(?::\d{2})?Z)?", re.ASCII)
+_DUE_RX = lazy_re(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(?::\d{2})?Z)?", re.ASCII)
 #: due_notice sits above a listing with a byte budget, so what it may name is bounded
 _DUE_SHOWN = 5
 _DUE_TEXT_CHARS = 24
@@ -438,7 +444,7 @@ def main_checkout_of(cwd: PathArg) -> Path | None:
     return common.parent
 
 
-_RAISED_RX = re.compile(r"(\d{4})-(\d{2})-(\d{2})\??", re.ASCII)
+_RAISED_RX = lazy_re(r"(\d{4})-(\d{2})-(\d{2})\??", re.ASCII)
 
 
 def require_one_line(value: object, name: str) -> str:

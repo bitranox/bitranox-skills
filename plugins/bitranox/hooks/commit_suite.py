@@ -44,13 +44,15 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from lazy_load import lazy_re
+
 __all__ = ["Selection", "select"]
 
 _PLUGIN = PurePosixPath("plugins/bitranox")
 _HOOKS = _PLUGIN / "hooks"
 _SKILLS = _PLUGIN / "skills"
 _ALIASES = "_HOOK_MODULES"
-_PY_NAME_RX = re.compile(r"([A-Za-z0-9_-]+)\.py\b")
+_PY_NAME_RX = lazy_re(r"([A-Za-z0-9_-]+)\.py\b")
 #: Names too common to say which file a string means.
 _GENERIC_NAMES = frozenset({"SKILL.md", "__init__.py", "conftest.py"})
 #: Directories whose .py are documentation, which the gate's pytest call ignores too.

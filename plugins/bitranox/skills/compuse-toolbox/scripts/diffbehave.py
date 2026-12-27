@@ -50,7 +50,6 @@ LAUNCH_WITH = "python3"
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
@@ -341,6 +340,9 @@ def _check_command(flag: str, command: str) -> None:
     exits 2 from the interpreter itself, which no exit code can tell apart from the program's own
     answer - so a missing script would read as a behaviour difference.
     """
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         argv = _split_command(command)
     except (ValueError, OSError) as exc:  # shlex raises ValueError, CommandLineToArgvW WinError

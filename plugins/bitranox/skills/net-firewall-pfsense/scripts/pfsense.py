@@ -84,7 +84,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import socket
 import subprocess
 import sys
@@ -96,7 +95,6 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, cast
-from urllib.parse import urlparse
 
 _DTD_RE = re.compile(r"<!DOCTYPE|<!ENTITY", re.IGNORECASE)
 _DIGITS_RE = re.compile(r"[0-9]+")
@@ -1325,6 +1323,9 @@ def instance_dir_from_ps(ps_text: str) -> str | None:
 
 def normalize_target(target: str) -> str:
     """A bare host from a URL, a host, or an IP."""
+
+    from urllib.parse import urlparse  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     text = target.strip()
     if "://" in text:
         return urlparse(text).hostname or text
@@ -2771,6 +2772,9 @@ def inside_git_worktree(directory: Path, *, run: Runner = _run) -> bool:
     Fail-open by design: this is the SECOND layer, behind a default that already points outside any
     checkout. A machine with no git must still be able to take a snapshot.
     """
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if not shutil.which("git"):
         return False
     try:

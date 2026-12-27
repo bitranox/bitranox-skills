@@ -47,13 +47,11 @@ import os
 import posixpath
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from _cli_envelope import EXIT_ERROR, EXIT_YES, guarded
 
@@ -354,6 +352,9 @@ def default_output_name(url: str) -> str:
     Raises ValueError when the path names no file (a trailing slash, a bare host), because
     curl would then be handed an empty or directory-like -o.
     """
+
+    from urllib.parse import urlsplit  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     name = posixpath.basename(urlsplit(url).path)
     if name in ("", ".", ".."):
         raise ValueError(f"cannot derive a file name from {url!r}; pass -o NAME")
@@ -404,6 +405,8 @@ def build_fetch_args(url: str, out: str, rate_bps: int | None) -> list[str]:
 
 
 def cmd_fetch(args: argparse.Namespace) -> int:
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if shutil.which("curl") is None:
         print("fetch: curl not found on PATH", file=sys.stderr)
         return 2
@@ -457,6 +460,8 @@ def build_push_args(src: str, dest: str, rate_bps: int | None,
 
 
 def cmd_push(args: argparse.Namespace) -> int:
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if shutil.which("rsync") is None:
         print("push: rsync not found on PATH", file=sys.stderr)
         return 2

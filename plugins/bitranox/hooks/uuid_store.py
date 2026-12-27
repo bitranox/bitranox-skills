@@ -29,12 +29,18 @@ import errno
 import os
 import re
 import stat
-import tempfile
 import uuid as _uuid
 from collections.abc import Iterable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module, lazy_re
 import self_improve_signals as sig
+
+if TYPE_CHECKING:
+    import tempfile
+else:
+    tempfile = lazy_module("tempfile")
 
 type _StrPath = str | os.PathLike[str]
 """A file or directory as callers pass it: a string or a path object."""
@@ -94,19 +100,19 @@ def slugify(title: str | None, type_: str | None = None) -> str:
     return base
 
 
-_NON_SLUG_RUN = re.compile(r"[^a-z0-9]+")
-_TOPICS_LINE = re.compile(r"(?m)^TOPICS:")
+_NON_SLUG_RUN = lazy_re(r"[^a-z0-9]+")
+_TOPICS_LINE = lazy_re(r"(?m)^TOPICS:")
 # A slug names a FILE (`facts/<slug>.md`), so it may carry no path: lowercase letters, digits,
 # hyphens and dots, starting and ending with a letter or digit. Dots are allowed because real stores
 # carry version numbers in slugs (`starlette-1.2-httpx2-testclient`); a leading dot would hide the
 # file and a trailing one is stripped by Windows, so both ends must be alphanumeric. `slugify` output
 # always matches.
-_SLUG_RX = re.compile(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")
+_SLUG_RX = lazy_re(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")
 
 # Windows maps these names to DEVICES whatever follows the first dot, so `con.md` or `nul.1.2.md`
 # cannot be a file there: creating one fails, or the write vanishes into the device. The store is
 # shared across machines, so a slug any one of them cannot hold is not a slug.
-_WINDOWS_DEVICE_RX = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
+_WINDOWS_DEVICE_RX = lazy_re(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
 
 
 def is_valid_slug(slug: object) -> bool:
@@ -219,12 +225,12 @@ _ORDINAL_WORDS = {"second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6,
 _RECURRENCE_RX = (
     # The count must not run on into a date: "Recurrence 2026-10-24" is a dated heading, and
     # reading it as 2026 told the author prose had failed two thousand times.
-    re.compile(r"\brecurrence:?\s+(\d+)(?![\d.:/-]?\d)", re.I),   # recurrence: 3 / recurrence 3
-    re.compile(r"\b(\d+)\s*(?:st|nd|rd|th)\s+occurrence", re.I),   # 4th occurrence
-    re.compile(r"\bhit\s+(\d+)\s+times?", re.I),           # hit 4 times
-    re.compile(r"\b(\d+)\s+recurrences\b", re.I),          # 3 recurrences
+    lazy_re(r"\brecurrence:?\s+(\d+)(?![\d.:/-]?\d)", re.I),   # recurrence: 3 / recurrence 3
+    lazy_re(r"\b(\d+)\s*(?:st|nd|rd|th)\s+occurrence", re.I),   # 4th occurrence
+    lazy_re(r"\bhit\s+(\d+)\s+times?", re.I),           # hit 4 times
+    lazy_re(r"\b(\d+)\s+recurrences\b", re.I),          # 3 recurrences
 )
-_ORDINAL_RX = re.compile(r"\b(%s)\s+occurrence" % "|".join(_ORDINAL_WORDS), re.I)
+_ORDINAL_RX = lazy_re(r"\b(%s)\s+occurrence" % "|".join(_ORDINAL_WORDS), re.I)
 
 
 def recurrence_count(body: str | None) -> int | None:
@@ -251,9 +257,9 @@ SCOPE_END = sig.SCOPE_MARK_END                   # model already knows from the 
 # `<!--` (a hook may legitimately contain bare `<placeholders>`, so a tempered scan is used, never
 # a plain `[^<]` class - that truncated real hooks); anything after the first meta comment is
 # trailing garbage, dropped on canonical re-render (heal repairs hand-edit damage).
-_PTR_RX = re.compile(r"^- \[(?P<title>[^\]]*)\]\((?P<scheme>mem|uuid):(?P<target>[^)]+)\) - "
-                     r"(?P<hook>(?:(?!<!--).)*)"
-                     r"(?:<!--\s*(?P<meta>bx:[^>]*?)\s*-->)?(?P<trail>.*)$")
+_PTR_RX = lazy_re(r"^- \[(?P<title>[^\]]*)\]\((?P<scheme>mem|uuid):(?P<target>[^)]+)\) - "
+                  r"(?P<hook>(?:(?!<!--).)*)"
+                  r"(?:<!--\s*(?P<meta>bx:[^>]*?)\s*-->)?(?P<trail>.*)$")
 
 
 # ---- identity + sharded central paths -----------------------------------------------------------

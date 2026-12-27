@@ -13,7 +13,6 @@ of those two imports the other. Standard library only; the store readers come fr
 meta-self-improve/.
 """
 
-import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -116,6 +115,9 @@ def load_site(name: str) -> Site:
     Raises:
         SiteError: No such site, or its file is not the documented shape.
     """
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     path = SITES_DIR / (f"{name}.json")
     if name not in site_names():
         raise SiteError(

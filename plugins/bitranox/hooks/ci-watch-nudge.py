@@ -47,17 +47,13 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import sys
 from enum import StrEnum
 from pathlib import Path
-from typing import NamedTuple
+from types import ModuleType
+from typing import TYPE_CHECKING, NamedTuple
 
-try:
-    import yaml as _yaml
-except ImportError:                     # a hook provisions no dependencies; without it, decide nothing
-    _yaml = None
-
+from lazy_load import lazy_module, lazy_re
 from hook_event import parse_post_tool_use
 import ci_watch_state as state
 from shell_text import (
@@ -71,43 +67,48 @@ from shell_text import (
     resolve_path,
 )
 
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
+
 __all__ = ["Notice", "PushedRef", "TriggerState", "main", "notice", "push_trigger_state"]
 
 _BYPASS_ENV = "BITRANOX_CI_WATCH"
 
 # `git push`, allowing the option forms that carry their own argument before the subcommand.
-_PUSH = re.compile(r"\bgit\s+(?:(?:-C|-c|--git-dir|--work-tree)[= ]\S+\s+)*push\b")
+_PUSH = lazy_re(r"\bgit\s+(?:(?:-C|-c|--git-dir|--work-tree)[= ]\S+\s+)*push\b")
 # A push that starts no CI run: nothing is uploaded, or a ref is being removed.
-_NOT_A_BUILD = re.compile(r"--dry-run\b|--delete\b|\bpush\s+--delete\b")
+_NOT_A_BUILD = lazy_re(r"--dry-run\b|--delete\b|\bpush\s+--delete\b")
 # What looking at CI actually looks like in the record.
-_WATCHING = re.compile(r"ci_wait\.py|ci_triage\.py|\bgh\s+run\s+(?:watch|list|view)\b|\bgh\s+pr\s+checks\b")
+_WATCHING = lazy_re(r"ci_wait\.py|ci_triage\.py|\bgh\s+run\s+(?:watch|list|view)\b|\bgh\s+pr\s+checks\b")
 # A wrapper that EXECUTES a quoted command string. The watcher then sits INSIDE the quotes, which
 # the data-region masking erases, so the watch was never counted: measured, `gate.py --gate "uv run
 # ci_wait.py --sha X"` matches the pattern in the raw text and not after masking, and a correctly
 # watched push kept drawing Stop blocks. The `-- <cmd ...>` form was already seen, because those
 # tokens are real argv rather than a quoted string. This is the exception `commands_only` names in
 # its own docstring: for an execute-this-string form, the quoted argument IS a command.
-_WRAPPER = re.compile(r"\bgate\.py\b")
+_WRAPPER = lazy_re(r"\bgate\.py\b")
 
 _CI_WAIT = Path(__file__).resolve().parent.parent / "skills" / "compuse-toolbox" / "scripts" / "ci_wait.py"
 
 # Pushing tags in bulk, versus naming refs explicitly. A tag push builds the TAG ref, which is a
 # different run from its branch's - and at release time it is the run that matters most.
-_BULK_TAGS = re.compile(r"--tags\b|--follow-tags\b")
+_BULK_TAGS = lazy_re(r"--tags\b|--follow-tags\b")
 # Everything after a `git push`, up to the end of its statement, so the remote and refspecs can be
 # read off it. Options are dropped, not guessed at.
-_PUSH_OPERANDS = re.compile(r"[^\n;|&]*")
+_PUSH_OPERANDS = lazy_re(r"[^\n;|&]*")
 
 
 # `git -C <dir> push` is the shape the corpus is full of, and its repo is NOT the call's cwd.
-_DASH_C = re.compile(r"\bgit\b(?:\s+-c[= ]\S+)*\s+-C[= ]\s*(\S+)")
+_DASH_C = lazy_re(r"\bgit\b(?:\s+-c[= ]\S+)*\s+-C[= ]\s*(\S+)")
 # A path that came from an expansion cannot be resolved from the text; guessing is how the wrong
 # repository gets asked. These are checked on the RAW token, at the masked token's own offsets.
 _UNRESOLVABLE = ("$", "`", '"', "'")
 
 
 # Only a push BEFORE which a `cd` ran is moved by it, so the walk stops at the first one.
-_GIT_PUSH = re.compile(r"\bgit\b[^\n;|&]*\bpush\b")
+_GIT_PUSH = lazy_re(r"\bgit\b[^\n;|&]*\bpush\b")
 
 
 def _cwd_after_any_cd(command: str, cwd: str, tool_name: str = "Bash") -> str | None:
@@ -334,20 +335,34 @@ def _push_filter_admits(push, branch: str) -> bool | None:
     return None
 
 
+def _load_yaml() -> ModuleType | None:
+    """PyYAML, or None: a hook provisions no dependencies, and without it nothing is decided.
+
+    Imported here and not at the top because it is the slowest import of a Bash call's
+    PostToolUse event, and only a push ever needs it.
+    """
+    try:
+        import yaml  # noqa: PLC0415 - optional, and needed after a push only
+    except ImportError:
+        return None
+    return yaml
+
+
 def push_trigger_state(repo: str, branch: str) -> TriggerState:
     """RUNS when any workflow's push trigger admits ``branch``; PR_ONLY or NO_RUN when every file
     was read and none does (PR_ONLY: a pull_request trigger could still run for an open pull
     request); UNKNOWN when any file could not be judged, or PyYAML is missing."""
-    if _yaml is None:
+    yaml = _load_yaml()
+    if yaml is None:
         return TriggerState.UNKNOWN
     root = _git(["rev-parse", "--show-toplevel"], repo)
     if not root:
         return TriggerState.UNKNOWN
     try:
         files = sorted((Path(root) / ".github" / "workflows").glob("*.y*ml"))
-        answers = {_workflow_builds_branch(_yaml.safe_load(path.read_text(encoding="utf-8")),
+        answers = {_workflow_builds_branch(yaml.safe_load(path.read_text(encoding="utf-8")),
                                            branch) for path in files}
-    except (OSError, UnicodeDecodeError, _yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return TriggerState.UNKNOWN
     # One workflow that certainly runs settles it; only then does an unjudged file block a no.
     for state_name in (TriggerState.RUNS, TriggerState.UNKNOWN, TriggerState.PR_ONLY):
@@ -356,10 +371,10 @@ def push_trigger_state(repo: str, branch: str) -> TriggerState:
     return TriggerState.NO_RUN if answers else TriggerState.UNKNOWN
 
 
-_SCP_LIKE = re.compile(r"^[^/]+@([^:/]+):")
-_FULL_SHA = re.compile(r"[0-9a-f]{40}")
+_SCP_LIKE = lazy_re(r"^[^/]+@([^:/]+):")
+_FULL_SHA = lazy_re(r"[0-9a-f]{40}")
 #: a top-level key of gh's hosts.yml: the only unindented lines it holds
-_HOSTS_YML_KEY = re.compile(r"^([A-Za-z0-9._-]+):", re.M)
+_HOSTS_YML_KEY = lazy_re(r"^([A-Za-z0-9._-]+):", re.M)
 
 
 def _gh_hosts() -> set[str]:

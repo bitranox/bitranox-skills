@@ -62,16 +62,13 @@ Decisions:
 """
 from __future__ import annotations
 
-import concurrent.futures as cf
 import fnmatch
 import json
 import os
 import re
 import shutil
-import statistics
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -252,6 +249,8 @@ class Sandbox:
 
     @classmethod
     def create(cls, path: Path | None = None) -> Sandbox:
+        import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
         root = Path(tempfile.mkdtemp(prefix="hookbench-")) if path is None else path
         box = cls(root.resolve())
         for sub in (".claude", "work", "AppData/Roaming", "AppData/Local", ".config", ".local/state",
@@ -310,6 +309,9 @@ class Sandbox:
 def _run_round(bash: str, commands: Sequence[str], env: Mapping[str, str], stdin: bytes, cwd: Path,
                timeout: float) -> tuple[float, list[int]]:
     """Start every command at once, as Claude Code does; seconds until the last returned, exit codes."""
+
+    import concurrent.futures as cf  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     def one(command: str) -> int:
         return subprocess.run([bash, "-c", command], input=stdin, capture_output=True, env=dict(env),
                               cwd=cwd, check=False, timeout=timeout).returncode
@@ -339,6 +341,8 @@ def _per_script(bash: str, commands: Sequence[str], env: Mapping[str, str], stdi
 
 def _measure(scenario: Scenario, arms: Mapping[str, Path], box: Sandbox, *, bash: str, reps: int,
              timeout: float, per_script: bool) -> dict[str, Any]:
+    import statistics  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     stdin = box.payload(scenario)
     commands = {name: registered_commands(root, scenario.event, scenario.value) for name, root in arms.items()}
     envs = {name: box.env_for(root, os.environ) for name, root in arms.items()}

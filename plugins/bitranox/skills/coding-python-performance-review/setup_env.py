@@ -49,7 +49,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 # The oldest interpreter the finders and the profiling steps are exercised on.
@@ -131,6 +130,9 @@ def make_scratch_dir():
     Uses tempfile.mkdtemp so the location honours TMPDIR / TEMP / TMP and is
     valid on every OS (never a hardcoded /tmp).
     """
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     tmpdir = Path(tempfile.mkdtemp(prefix="bx-perf-"))
     for sub in SUBDIRS:
         (tmpdir / sub).mkdir(parents=True, exist_ok=True)

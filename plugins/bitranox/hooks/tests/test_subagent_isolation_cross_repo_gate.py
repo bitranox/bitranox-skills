@@ -167,7 +167,9 @@ def test_a_word_that_only_contains_a_write_word_does_not(repos: dict[str, Path],
 
 
 def test_a_control_character_in_the_line_cannot_start_a_line_of_its_own(repos: dict[str, Path]) -> None:
-    prompt = f"commit in {repos['other']}/src \x1b[2Jcleared"
+    # Ahead of the path: the quoted line is cut to a fixed length, and a long temp path (Windows under
+    # xdist) would push a control character behind it out of the message.
+    prompt = f"\x1b[2Jcleared commit in {repos['other']}/src"
     reason = G.assess(_dispatch(prompt), str(repos["own"]), "s") or ""
     assert "\x1b" not in reason and "\\x1b[2Jcleared" in reason
 

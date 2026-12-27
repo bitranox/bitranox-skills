@@ -49,11 +49,8 @@ import json
 import os
 import random
 import re
-import shutil
-import subprocess
 import sys
 import tarfile
-import tempfile
 from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
@@ -350,6 +347,8 @@ def _scratch_env() -> dict[str, str]:
 
 
 def _scratch_git(repo: Path, *args: str) -> str:
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     proc = subprocess.run(["git", "-C", str(repo), *args], env=_scratch_env(), capture_output=True,  # nosec B603
                           text=True, encoding="utf-8", errors="surrogateescape", check=False)
     if proc.returncode != 0:
@@ -360,6 +359,10 @@ def _scratch_git(repo: Path, *args: str) -> str:
 @contextmanager
 def _git_stream(repo: Path, *args: str) -> Generator[IO[bytes]]:
     """git's stdout as a stream; raises when git failed, so a cut stream never reads as a whole one."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(["git", "-C", str(repo), *args], env=_scratch_env(),  # nosec B603
                                 stdout=subprocess.PIPE, stderr=err)
@@ -517,6 +520,8 @@ class _Solution:
                     self._copy(source, fh)
 
     def _copy(self, source: IO[bytes], fh: IO[bytes]) -> None:
+        import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
         head = source.read(BINARY_PROBE)
         if b"\0" in head:
             self.built.counts.binary_files += 1
@@ -664,6 +669,10 @@ def _write_key(key: Path, arms: list[Arm], built: list[Built]) -> None:
 
 def _build(args: argparse.Namespace, rng: random.Random) -> tuple[JsonObject, list[str], bool]:
     """Build the dir; returns the report, the notes, and whether a person must still read something."""
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     arms = _load_arms(args.arm)
     if any(not t.strip() for t in args.name_term):
         raise JudgeDirError("--name-term: an empty term would match every line")

@@ -29,9 +29,7 @@ The pin gate's recorded decision (the rejected `bx:owner=human` partition it rep
 Pure standard library; cross-platform (pathlib, UTF-8, the O_EXCL lock in self_improve_signals).
 """
 
-import argparse
 import contextlib
-import hashlib
 import json
 import os
 import re
@@ -41,14 +39,22 @@ from collections.abc import Callable, Collection, Container, Generator, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import NamedTuple, NoReturn, TypedDict, cast
+from typing import TYPE_CHECKING, NamedTuple, NoReturn, TypedDict, cast
 
 import capture_constraints
+from lazy_load import lazy_module, lazy_re
 import self_improve_signals as sig
 import tell_chars
 import topic_placement as tp
 import topic_store
 import uuid_store as us
+
+if TYPE_CHECKING:
+    import argparse
+    import hashlib
+else:
+    argparse = lazy_module("argparse")
+    hashlib = lazy_module("hashlib")
 
 type _StrPath = str | os.PathLike[str]
 """A path as the engine's callers pass it: a str (most of them) or a Path (the tests, reconcile)."""
@@ -419,7 +425,7 @@ def _require_known_type(type_: str | None) -> None:
 # A skill name as the Skill tool takes it: `name` or `plugin:name`, lower case. Checked with fullmatch
 # on [a-z0-9] classes (never `$`, which also matches before a trailing newline) because the value is
 # written as a frontmatter line: a newline in it would inject a second key.
-_SKILL_RX = re.compile(r"[a-z0-9][a-z0-9._-]*(?::[a-z0-9][a-z0-9._-]*)?")
+_SKILL_RX = lazy_re(r"[a-z0-9][a-z0-9._-]*(?::[a-z0-9][a-z0-9._-]*)?")
 _SKILL_MAX = 128
 
 
@@ -901,23 +907,23 @@ def _warn_dropped_invalid_pointers(local: _StrPath, text: str) -> None:
               % (local, raw), file=sys.stderr)
 
 
-_FRONTMATTER_BLOCK_RX = re.compile(r"---[ \t]*\r?\n(.*?\r?\n)?---[ \t]*(?:\r?\n|\Z)", re.S)
+_FRONTMATTER_BLOCK_RX = lazy_re(r"---[ \t]*\r?\n(.*?\r?\n)?---[ \t]*(?:\r?\n|\Z)", re.S)
 # One key of a front-matter block each, read or rewritten by the editors below.
-_NAME_KEY_RX = re.compile(r"(?m)^name:")
-_NAME_LINE_RX = re.compile(r"(?m)^(name:)[ \t]*[^\r\n]*")
-_DESCRIPTION_VALUE_RX = re.compile(r"(?m)^description:[ \t]*([^\r\n]*)")
-_DESCRIPTION_LINE_RX = re.compile(r"(?m)^(description:)[ \t]*[^\r\n]*")
-_TITLE_VALUE_RX = re.compile(r"(?m)^title:[ \t]*([^\r\n]*)")
-_TITLE_LINE_RX = re.compile(r"(?m)^(title:)[ \t]*[^\r\n]*")
-_TOPICS_VALUE_RX = re.compile(r"(?m)^topics:[ \t]*([^\r\n]*)")
-_TOPICS_LINE_RX = re.compile(r"(?m)^topics:[^\r\n]*")
-_METADATA_HEADER_RX = re.compile(r"(?m)^(metadata:)[ \t]*(?=\r?$)")
-_METADATA_INDENT_RX = re.compile(r"(?m)^metadata:[ \t]*\r?\n([ \t]+)[A-Za-z_]")
-_TYPE_VALUE_RX = re.compile(r"(?m)^[ \t]+type:[ \t]*(\S+)[ \t]*\r?$")
-_TYPE_LINE_RX = re.compile(r"(?m)^([ \t]+type:)[ \t]*[^\s]*[ \t]*(?=\r?$)")
-_TYPE_LINE_AND_INDENT_RX = re.compile(r"(?m)^(([ \t]+)type:[^\r\n]*)(?=\r?$)")
-_SKILL_VALUE_RX = re.compile(r"(?m)^[ \t]+skill:[ \t]*(\S+)[ \t]*\r?$")
-_SKILL_LINE_RX = re.compile(r"(?m)^([ \t]+skill:)[ \t]*[^\s]*[ \t]*(?=\r?$)")
+_NAME_KEY_RX = lazy_re(r"(?m)^name:")
+_NAME_LINE_RX = lazy_re(r"(?m)^(name:)[ \t]*[^\r\n]*")
+_DESCRIPTION_VALUE_RX = lazy_re(r"(?m)^description:[ \t]*([^\r\n]*)")
+_DESCRIPTION_LINE_RX = lazy_re(r"(?m)^(description:)[ \t]*[^\r\n]*")
+_TITLE_VALUE_RX = lazy_re(r"(?m)^title:[ \t]*([^\r\n]*)")
+_TITLE_LINE_RX = lazy_re(r"(?m)^(title:)[ \t]*[^\r\n]*")
+_TOPICS_VALUE_RX = lazy_re(r"(?m)^topics:[ \t]*([^\r\n]*)")
+_TOPICS_LINE_RX = lazy_re(r"(?m)^topics:[^\r\n]*")
+_METADATA_HEADER_RX = lazy_re(r"(?m)^(metadata:)[ \t]*(?=\r?$)")
+_METADATA_INDENT_RX = lazy_re(r"(?m)^metadata:[ \t]*\r?\n([ \t]+)[A-Za-z_]")
+_TYPE_VALUE_RX = lazy_re(r"(?m)^[ \t]+type:[ \t]*(\S+)[ \t]*\r?$")
+_TYPE_LINE_RX = lazy_re(r"(?m)^([ \t]+type:)[ \t]*[^\s]*[ \t]*(?=\r?$)")
+_TYPE_LINE_AND_INDENT_RX = lazy_re(r"(?m)^(([ \t]+)type:[^\r\n]*)(?=\r?$)")
+_SKILL_VALUE_RX = lazy_re(r"(?m)^[ \t]+skill:[ \t]*(\S+)[ \t]*\r?$")
+_SKILL_LINE_RX = lazy_re(r"(?m)^([ \t]+skill:)[ \t]*[^\s]*[ \t]*(?=\r?$)")
 
 
 def split_frontmatter(body: str | None) -> tuple[str, re.Match[str] | None]:
@@ -970,7 +976,7 @@ def framed_body(slug: str, hook: str | None, type_: str | None, body: str) -> st
 
 
 # Whole blank lines only: the first CONTENT line keeps its indentation (an indented code block).
-_LEADING_BLANK_LINES_RX = re.compile(r"\A(?:[ \t]*\r?\n)+")
+_LEADING_BLANK_LINES_RX = lazy_re(r"\A(?:[ \t]*\r?\n)+")
 
 
 def _synced_frame(slug: str, hook: str | None, type_: str | None, text: str) -> str:
@@ -1575,8 +1581,8 @@ def _with_stored_topics(text: str, stored: str) -> str:
     return _with_topics_line(text, _body_topics_line(stored))
 
 
-_FRAME_KEY_RX = re.compile(r"([A-Za-z_][\w-]*):")
-_FRAME_SUBKEY_RX = re.compile(r"[ \t]+([A-Za-z_][\w-]*):")
+_FRAME_KEY_RX = lazy_re(r"([A-Za-z_][\w-]*):")
+_FRAME_SUBKEY_RX = lazy_re(r"[ \t]+([A-Za-z_][\w-]*):")
 
 
 def _frame_blocks(inner: str) -> list[tuple[str | None, list[str]]]:
@@ -1813,8 +1819,8 @@ def _archive_legacy_body(anchor: _StrPath, entry: Entry) -> None:
 
 # ---- move: the dream's re-leveling primitive -----------------------------------------------------
 
-_WIKILINK_RX = re.compile(r"\[\[([^\]]+)\]\]")
-_SLUG_SEPARATORS_RX = re.compile(r"[\s_]+")
+_WIKILINK_RX = lazy_re(r"\[\[([^\]]+)\]\]")
+_SLUG_SEPARATORS_RX = lazy_re(r"[\s_]+")
 
 
 def canon_slug(s: str | None) -> str:
@@ -3338,7 +3344,7 @@ def _rename_entry(level: _StrPath, slug: str, to_slug: str) -> RenameReport:
     return rep
 
 
-_WIKILINK_SPAN = re.compile(r"\[\[[^\]\n]*\]\]")
+_WIKILINK_SPAN = lazy_re(r"\[\[[^\]\n]*\]\]")
 
 
 def prose_mentions(anchor: _StrPath, slug: str) -> list[tuple[str, int, str]]:
@@ -4065,7 +4071,7 @@ def _line_growth_refusal(verb: str, changes: Iterable[tuple[_StrPath, str, us.Po
                _ENGINE_ROUTE, level, MAX_RENDER_BLOCK_BYTES))
 
 
-_FRAME_OPEN_RX = re.compile(r"---[ \t]*\r?\n")
+_FRAME_OPEN_RX = lazy_re(r"---[ \t]*\r?\n")
 
 
 def _head_cuts_the_frame(head: str) -> bool:
@@ -5449,7 +5455,7 @@ def _refused(reason: object) -> int:
 # A USER ruling on the escalation ladder, as bodies record it: "**Escalation decided 2026-08-23
 # (USER): no guard and no jig - ...". Requires the phrase and the (USER) attribution on one line,
 # so a body that merely discusses escalating, or records an agent's own call, still escalates.
-_USER_ESCALATION_RX = re.compile(r"(?im)^[^\n]*\bescalation\s+decided\b[^\n]*\(user\)")
+_USER_ESCALATION_RX = lazy_re(r"(?im)^[^\n]*\bescalation\s+decided\b[^\n]*\(user\)")
 
 
 def _user_decided_escalation(body: str | None) -> bool:

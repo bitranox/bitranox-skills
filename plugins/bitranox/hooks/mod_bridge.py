@@ -10,15 +10,21 @@ Output is ASCII-escaped JSON, so no console code page can mangle it.
 import json
 import os
 import sys
-import traceback
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module
 import approval_claims as AC
 import memory_engine as ME
 import open_work as ow
 import self_improve_signals as sig
 from decision_claims import Entry, decision_logs
+
+if TYPE_CHECKING:
+    import traceback
+else:
+    traceback = lazy_module("traceback")
 
 MEMORY_TYPES = (None, "user", "feedback", "project", "reference")
 

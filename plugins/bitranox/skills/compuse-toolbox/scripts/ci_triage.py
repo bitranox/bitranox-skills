@@ -38,7 +38,6 @@ LAUNCH_WITH = "python3"
 
 import argparse
 import re
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Sequence
@@ -215,6 +214,8 @@ def decode(data: bytes) -> str:
 
 
 def _run(argv: Sequence[str]) -> CapturedLog:
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     exe = shutil.which(argv[0])
     if exe is None:
         raise TriageError(f"command not found: {argv[0]}")

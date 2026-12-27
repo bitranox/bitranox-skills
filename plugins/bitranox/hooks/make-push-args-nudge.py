@@ -30,6 +30,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (
     argv_for_match,
     blank_heredoc_bodies,
@@ -45,9 +46,9 @@ _MESSAGE_TARGETS = frozenset({"push", "ship", "commit"})
 _VALUE_OPTS = frozenset({"-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile",
                          "--include-dir", "--old-file", "--what-if", "--assume-old",
                          "--assume-new", "--new-file"})
-_ASSIGNMENT = re.compile(r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>.*)$", re.S)
-_PROGRAM_WORD = re.compile(r"(?<![\w.-])make(?![\w.-])")
-_METACHARS = re.compile(r"[;()$`\"'|&<>\n]")
+_ASSIGNMENT = lazy_re(r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>.*)$", re.S)
+_PROGRAM_WORD = lazy_re(r"(?<![\w.-])make(?![\w.-])")
+_METACHARS = lazy_re(r"[;()$`\"'|&<>\n]")
 
 _NOTICE = (
     "This bmk commit message carries shell metacharacters in ARGS= (or as trailing words). Both "

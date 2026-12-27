@@ -29,17 +29,24 @@ stop was blocked for it. A key this release does not know is not carried over.
 """
 
 import contextlib
-import hashlib
 import json
 import math
 import os
-import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hook_event import HookEventBase
+from lazy_load import lazy_module
+
+if TYPE_CHECKING:
+    import hashlib
+    import tempfile
+else:
+    hashlib = lazy_module("hashlib")
+    tempfile = lazy_module("tempfile")
 
 __all__ = [
     "MAX_AGE_SECONDS",

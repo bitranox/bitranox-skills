@@ -45,7 +45,6 @@ import argparse
 import functools
 import json
 import sys
-import traceback
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
@@ -224,6 +223,8 @@ class EnvelopeArgumentParser(argparse.ArgumentParser):
 
 
 def _raising_frame(exc: BaseException) -> str:
+    import traceback  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     frames = traceback.extract_tb(exc.__traceback__)
     if not frames:
         return ""

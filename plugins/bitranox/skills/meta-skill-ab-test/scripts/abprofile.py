@@ -6,7 +6,6 @@ Pydantic import would fail the gate. Commands are argv lists and run without a s
 from __future__ import annotations
 
 import re
-import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
@@ -448,6 +447,9 @@ def _run(c: _Check, rn: TomlTable) -> Run:
 
 def load_profile(path: Path) -> Profile:
     """Parse and validate abtest.toml; raise ProfileError listing every problem."""
+
+    import tomllib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     c = _Check()
     try:
         data: TomlTable = tomllib.loads(path.read_text(encoding="utf-8"))

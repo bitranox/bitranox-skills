@@ -29,16 +29,13 @@ Pure standard library.
 
 import argparse
 import ast
-import doctest
 import fnmatch
 import io
 import json
 import os
 import re
-import subprocess
 import sys
 import textwrap
-import traceback
 import warnings
 from pathlib import Path
 
@@ -180,6 +177,9 @@ def _fragment_error(src):
 
 def _doctest_errors(src):
     """[(line offset in the block, message)] for each `>>>` example that does not parse."""
+
+    import doctest  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     out = []
     for example in doctest.DocTestParser().get_examples(textwrap.dedent(src)):
         try:
@@ -732,6 +732,9 @@ def _test_names(stem, test_files, blob, loaded=frozenset()):
 
 def _run(cmd, cwd, timeout=20):
     """Default subprocess seam, injectable so the tests never spawn anything."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     return subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=timeout)
 
@@ -776,6 +779,9 @@ def js_parse(paths, run=_run, room=".", unmeasured=None):
     (rel, reason) when a list is passed: every file when node cannot be launched at all (it is not
     on PATH), or the one file whose check timed out. Hits already found are kept either way - a
     timeout on the last file used to discard every earlier failure and report a clean zero."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     unmeasured = [] if unmeasured is None else unmeasured
     paths = list(paths)
     out = []
@@ -965,6 +971,9 @@ def _refuse(args, message):
 def main(argv=None):
     """Exit 0 after a scan (hits or not: a report), 2 when the room is refused or the scan
     crashes. Under --json every exit prints the envelope, the exit-2 one with ok false."""
+
+    import traceback  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     _tolerant_stdio()
     ap = argparse.ArgumentParser(
         description="Deterministic pre-pass over a shipped-script corpus.",

@@ -55,7 +55,6 @@ half-written last line is not counted as read, so it is indexed once it is compl
 """
 
 import argparse
-import hashlib
 import json
 import os
 import pathlib
@@ -205,6 +204,9 @@ _START = _Mark(0, 0)
 
 def _head_digest(fh, offset: int) -> str:
     """sha256 of the first `_HEAD_BYTES` bytes below `offset`: what an append never changes."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     fh.seek(0)
     return hashlib.sha256(fh.read(min(offset, _HEAD_BYTES))).hexdigest()
 

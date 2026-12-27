@@ -88,10 +88,11 @@ Decisions:
 import json
 import os
 import re
-import subprocess
 import sys
+from typing import TYPE_CHECKING
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_module, lazy_re
 import shell_text
 
 # Shared with the other command-scanning guards: a heredoc body is DATA, and scanning it makes a
@@ -106,6 +107,11 @@ from shell_text import (
     iter_segments,
     strip_heredoc_bodies,
 )
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 # Split a command line into statements so a rev-parse in one segment is judged
 # on its own operands, not tokens from a neighbouring command.
@@ -189,7 +195,7 @@ _COMMIT_VALUE_OPTS = frozenset({
 # With these the index is committed as well as (or instead of) the named paths, so no staged-only
 # state is lost by the pathspec.
 _INDEX_KEEPING = frozenset({"-i", "--include"})
-_GLOB = re.compile(r"[*?\[]")
+_GLOB = lazy_re(r"[*?\[]")
 _GIT_SCOPE_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
 _REGULAR = frozenset({"100644", "100755"})
 
@@ -394,8 +400,8 @@ _REV_VERBS = frozenset({
 # git matches the `@{upstream}` / `@{u}` suffix case-insensitively (at_mark uses strncasecmp).
 # The lookbehind starts a match only where a ref starts: the leftmost match always did, so the
 # captured ref is the same, and a long token no longer rescans from each of its characters.
-_UPSTREAM_MARK = re.compile(r"(?<![A-Za-z0-9._/+-])([A-Za-z0-9._/+-]*)@\{(?:u|upstream)\}",
-                            re.IGNORECASE)
+_UPSTREAM_MARK = lazy_re(r"(?<![A-Za-z0-9._/+-])([A-Za-z0-9._/+-]*)@\{(?:u|upstream)\}",
+                         re.IGNORECASE)
 _CURRENT = frozenset({"", "HEAD", "@"})
 
 

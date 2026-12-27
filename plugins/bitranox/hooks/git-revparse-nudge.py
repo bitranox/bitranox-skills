@@ -19,10 +19,10 @@ NON-BLOCKING: emits additionalContext and exits 0. Fail-open on any error. ASCII
 """
 
 import json
-import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (
     argv_for_match,
     drop_redirections,
@@ -34,7 +34,7 @@ from shell_text import (
 
 _REV_PARSE_VERB = frozenset({"rev-parse"})
 # Options that either make it safe, or make it a question about the repo rather than a ref.
-_SAFE_OPTS = re.compile(
+_SAFE_OPTS = lazy_re(
     r"--verify\b|--show-toplevel\b|--abbrev-ref\b|--git-dir\b|--git-common-dir\b"
     r"|--is-inside-work-tree\b|--is-bare-repository\b|--show-prefix\b|--show-cdup\b"
     r"|--absolute-git-dir\b|--path-format\b|--parseopt\b|--sq-quote\b"

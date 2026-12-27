@@ -14,9 +14,7 @@ exits 2 and writes nothing, as does a workspace or OUTFILE that cannot be writte
 The diff is kept byte-exact, so a line-ending change shows as one.
 """
 import os
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import sdd_workspace
@@ -28,6 +26,9 @@ class GitError(Exception):
 
 def _git(*args):
     """Run git. Raises GitError, never OSError, when git itself cannot be started."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     # Bytes, not text=True: universal-newline decoding turns "+a\r\n" into "+a\n" and a lone
     # "\r" into a line break, which hides exactly the CRLF regression a reviewer must see.
     try:
@@ -85,6 +86,9 @@ def _git_into(fh, *args):
 
     Raises GitError, never OSError, when git cannot be started or exits non-zero.
     """
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     fh.flush()  # the child writes through the shared descriptor, after what is buffered here
     start = fh.tell()
     try:
@@ -114,6 +118,9 @@ def _write_package(base, head, out):
 
     Returns the package size. Raises GitError or OSError; `out` is then untouched.
     """
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     with tempfile.NamedTemporaryFile(dir=out.parent, prefix=out.name + ".", suffix=".tmp",
                                      delete=False) as fh:
         tmp = Path(fh.name)

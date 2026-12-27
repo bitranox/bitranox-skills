@@ -106,6 +106,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 from shell_text import (
     argv_for_match,
@@ -132,14 +133,14 @@ from shell_text import (
 # taken whole, so `pgrep -f "foo)"` keeps its `)`; an unterminated quote (the call sits inside an
 # outer quote, as in `ssh host 'pgrep -f x'`) ends the call where it opens.
 _PROGRAM = r"(?<![\w-])(?:pgrep|pkill)(?![\w.-])"
-_NONBLANK_RUN = re.compile(r"\S+")
-_OUTPUT_FLAG_CLUSTER = re.compile(r"-[a-zA-Z]*o")
-_SHELL_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_FD_INPUT_PREFIX = re.compile(r"^\d*<")
-_GREP_VW_OWN_PID = re.compile(r"grep\s+-vw\s+[\"']?\$\$")
-_INVOCATION = re.compile(_PROGRAM + r"""(?:[^|;&\n)`'"]|'[^'\n]*'|"[^"\n]*")*""")
+_NONBLANK_RUN = lazy_re(r"\S+")
+_OUTPUT_FLAG_CLUSTER = lazy_re(r"-[a-zA-Z]*o")
+_SHELL_NAME = lazy_re(r"[A-Za-z_][A-Za-z0-9_]*")
+_FD_INPUT_PREFIX = lazy_re(r"^\d*<")
+_GREP_VW_OWN_PID = lazy_re(r"grep\s+-vw\s+[\"']?\$\$")
+_INVOCATION = lazy_re(_PROGRAM + r"""(?:[^|;&\n)`'"]|'[^'\n]*'|"[^"\n]*")*""")
 
-_BRACKET_TOKEN = re.compile(r"\[[^\]]\][A-Za-z0-9_./@:+-]+")
+_BRACKET_TOKEN = lazy_re(r"\[[^\]]\][A-Za-z0-9_./@:+-]+")
 
 # A git message argument (`-m`/`--message`, quoted or bare). Its TEXT is stored, never run. Kept
 # beside the shared sink stripper because that one stops at `git -C <dir> commit` - the `-C` value is
@@ -148,14 +149,14 @@ _BRACKET_TOKEN = re.compile(r"\[[^\]]\][A-Za-z0-9_./@:+-]+")
 # Applied ONLY inside a git statement whose verb takes a message: run over the whole command it
 # rewrote the `-m zz` INSIDE a pgrep pattern (`pgrep -f "[a]b -m zz"`) to `-m X`, so the pattern the
 # guard judged was not the one pgrep runs.
-_COMMIT_MSG = re.compile(r"(?:-m|--message)(?:=|\s+)(?:\"[^\"]*\"|'[^']*'|\S+)")
+_COMMIT_MSG = lazy_re(r"(?:-m|--message)(?:=|\s+)(?:\"[^\"]*\"|'[^']*'|\S+)")
 _MESSAGE_VERBS = frozenset({"commit", "tag", "merge"})
 
 # `$(` and a backtick RUN what they enclose, even inside a double-quoted message, so a message that
 # carries one is left for the invocation search: `git commit -m "$(pgrep -f x | wc -l) up"` runs a
 # real pgrep. A substitution inside SINGLE quotes runs nothing and is kept too, which errs toward a
 # visible false block rather than a silent miss.
-_RUNS_SUBSTITUTION = re.compile(r"\$\(|`")
+_RUNS_SUBSTITUTION = lazy_re(r"\$\(|`")
 
 
 def _blank_comments(text, tool_name):
@@ -206,7 +207,7 @@ def _rewrite_git_messages(text, tool_name):
 _SEARCH_PROGRAMS = frozenset({"grep", "egrep", "fgrep", "zgrep", "rg"})
 
 # rg's `--pre <command>` EXECUTES its value for every file, so such a statement is not inert.
-_EXECUTING_SEARCH_OPTION = re.compile(r"^--pre(?:=|$)")
+_EXECUTING_SEARCH_OPTION = lazy_re(r"^--pre(?:=|$)")
 
 
 def _search_program_index(tokens, tool_name):
@@ -274,7 +275,7 @@ def _pattern_leak(pattern, ignore_case, haystack):
 
 # A `$` that starts an expansion, not an ERE anchor: the shell substitutes it, so argv holds the
 # unexpanded text and what pgrep would run cannot be judged from the command.
-_EXPANSION = re.compile(r"\$[\w{(]")
+_EXPANSION = lazy_re(r"\$[\w{(]")
 
 
 def bracket_leaks(cmd, haystack=None):
@@ -322,7 +323,7 @@ _VALUE_LONG = frozenset({
     "--cgroup", "--env",
 })
 # pkill's signal forms (`-9`, `-TERM`, `-SIGKILL`) carry no value and select no pattern.
-_SIGNAL = re.compile(r"-(?:\d+|SIG[A-Z0-9+-]+|[A-Z][A-Z0-9+-]+)$")
+_SIGNAL = lazy_re(r"-(?:\d+|SIG[A-Z0-9+-]+|[A-Z][A-Z0-9+-]+)$")
 
 
 def _call_words(call):
@@ -451,7 +452,7 @@ _LEADING_KEYWORDS = frozenset({"do", "then", "else", "{", "!", "time", "sudo", "
 # it measured said the PIDs reach the kill.
 _SUBSTITUTION_OPENERS = frozenset({"$(", "`", "<("})
 _LOOP_OPENERS = frozenset({"for", "while", "until", "select"})
-_ASSIGNED_NAME = re.compile(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)=$")
+_ASSIGNED_NAME = lazy_re(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)=$")
 _FORMAT_OPTIONS = frozenset({"-o", "o", "-O", "O", "--format"})
 # ps options whose NEXT word is their value (a process name, user, PID list, sort key). Read as a
 # bare word, `ps -C sleep`'s `sleep` looked like a run of BSD format letters, so a comm-only
@@ -464,8 +465,8 @@ _PS_VALUE_OPTIONS = frozenset({
     "--quick-pid", "--cols", "--columns", "--rows", "--lines", "--width", "--date-format",
     "p", "q", "t", "U", "k",
 })
-_CMDLINE_FIELD = re.compile(r"(?:^|[,=\s])(?:args|cmd|command)\b")
-_AWK_REGEX = re.compile(r"(?<![\w)\]])/((?:\\.|[^/\n])+)/")
+_CMDLINE_FIELD = lazy_re(r"(?:^|[,=\s])(?:args|cmd|command)\b")
+_AWK_REGEX = lazy_re(r"(?<![\w)\]])/((?:\\.|[^/\n])+)/")
 _GREP_VALUE_OPTIONS = frozenset({"-m", "-A", "-B", "-C", "--max-count", "--label"})
 
 
@@ -674,7 +675,7 @@ def _substitution_consumed(segments, index, tool_name):
 
 
 # A redirection that writes the listing to a file: `> F`, `>> F`, `>| F`, or the same attached.
-_WRITE_REDIRECTION = re.compile(r"^1?>>?\|?(.*)$", re.DOTALL)
+_WRITE_REDIRECTION = lazy_re(r"^1?>>?\|?(.*)$", re.DOTALL)
 
 
 def _handoff_file(element_words, tool_name):
@@ -783,7 +784,7 @@ def ps_kill_leaks(executed, haystack, tool_name=None):
     return leaked
 
 
-_PS_CALL = re.compile(r"(?<![\w-])ps(?![\w.-])")
+_PS_CALL = lazy_re(r"(?<![\w-])ps(?![\w.-])")
 
 
 def main() -> int:

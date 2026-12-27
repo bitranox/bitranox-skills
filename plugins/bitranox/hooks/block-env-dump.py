@@ -60,10 +60,10 @@ any error included, exits 0.
 
 import enum
 import json
-import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 from shell_text import (
     argv_for_match,
@@ -100,9 +100,9 @@ _WRAPPERS = {
     "stdbuf": frozenset({"-i", "-o", "-e", "--input", "--output", "--error"}),
     "timeout": frozenset({"-s", "-k", "--signal", "--kill-after"}),
 }
-_INVERT_FLAG_CLUSTER = re.compile(r"^-[a-zA-Z]*v")
+_INVERT_FLAG_CLUSTER = lazy_re(r"^-[a-zA-Z]*v")
 # `command -v NAME` / `-V NAME` looks NAME up and prints where it is; it runs nothing.
-_LOOKUP_ONLY = re.compile(r"^-[pvV]*[vV][pvV]*$")
+_LOOKUP_ONLY = lazy_re(r"^-[pvV]*[vV][pvV]*$")
 # Value-taking options of `uv run` and `uvx` (from their --help): the value is a package, a path
 # or a version, never the program, so `uvx --from pwshpy pwshpy env` runs the SECOND pwshpy.
 _UV_VALUE_OPTS = frozenset({
@@ -120,16 +120,16 @@ _UV_VALUE_OPTS = frozenset({
 })
 _ENV_VALUE_OPTS = frozenset({"-u", "--unset", "-C", "--chdir"})
 # `env -i` with no assignment prints the EMPTY environment it was asked for.
-_ENV_EMPTIES = re.compile(r"^(?:-|--ignore-environment|-0*i[0i]*)$")
+_ENV_EMPTIES = lazy_re(r"^(?:-|--ignore-environment|-0*i[0i]*)$")
 _ENV_RUNS_A_STRING = frozenset({"-S", "--split-string"})
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+_ASSIGNMENT = lazy_re(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
 # `env "$(printf 'NAME=\\xff')" cmd`: the substitution expands to an assignment, not a program.
-_EXPANDS_TO_ASSIGNMENT = re.compile(r"^(?:\$\(|`)[^=]*[A-Za-z_][A-Za-z0-9_]*=")
-_ENVIRON = re.compile(r"/proc/[^/\s]+/environ\b")
+_EXPANDS_TO_ASSIGNMENT = lazy_re(r"^(?:\$\(|`)[^=]*[A-Za-z_][A-Za-z0-9_]*=")
+_ENVIRON = lazy_re(r"/proc/[^/\s]+/environ\b")
 # `.env` and `.env.local`, never the committed placeholder templates beside them.
-_ENV_FILE = re.compile(r"(?:^|[/\\])\.env(?:\.(?!(?:example|sample|template)$)[^/\\]+)?$")
+_ENV_FILE = lazy_re(r"(?:^|[/\\])\.env(?:\.(?!(?:example|sample|template)$)[^/\\]+)?$")
 # A file anywhere inside a credentials directory; the directory name alone is not a file to read.
-_CREDENTIALS_FILE = re.compile(r"(?:^|[/\\])\.?credentials[/\\][^/\\]")
+_CREDENTIALS_FILE = lazy_re(r"(?:^|[/\\])\.?credentials[/\\][^/\\]")
 # git's global options that take the next word as their value (`git -C dir remote -v`).
 _GIT_VALUE_OPTS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace",
                              "--config-env", "--super-prefix", "--attr-source"})
@@ -142,8 +142,8 @@ _READERS = frozenset({"cat", "head", "tail", "less", "more", "bat", "batcat", "t
 _PASS_THROUGH = frozenset({"sort", "uniq", "head", "tail", "tee", "cat", "less", "more", "column",
                            "nl", "tr", "fold", "tac", "xxd", "od", "strings", "hexdump", "bat",
                            "batcat", "expand", "unexpand", "fmt"})
-_OUT_REDIRECT = re.compile(r"^(?P<fd>\d*|&)>>?\|?(?P<dest>.*)$")
-_IN_REDIRECT = re.compile(r"^\d*<(?P<more><*)(?P<dest>.*)$")
+_OUT_REDIRECT = lazy_re(r"^(?P<fd>\d*|&)>>?\|?(?P<dest>.*)$")
+_IN_REDIRECT = lazy_re(r"^\d*<(?P<more><*)(?P<dest>.*)$")
 _PRINTING_TARGETS = frozenset({"/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/fd/1",
                                "/dev/fd/2"})
 

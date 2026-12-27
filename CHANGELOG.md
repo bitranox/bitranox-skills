@@ -29,6 +29,25 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.18.3]
+
+### Changed
+
+- `self-improve-gate`: the message that stops a turn names what caused it. A stop for an owed nap or
+  for a subagent's report no longer opens with "A learning signal was detected this turn", and an
+  owed nap says that the nap still runs when there is nothing to capture.
+- The hooks compile their patterns and load slow standard-library modules at first use, not at
+  start. An event answered by a new process takes about a sixth to a third less CPU time. The
+  PreToolUse checks usually run in a server that stays up, so there only its start gets shorter.
+- 61 of the skills' helper scripts load slow modules in the function that needs them, so `--help`
+  and short calls start faster.
+
+### Fixed
+
+- `subagent-capture` skips Claude Code's own helper runs (compaction summaries and the like). They
+  report no agent type and leave no transcript, but their text went to the classifier and could
+  stop the main session as if a subagent had learned something.
+
 ## [13.18.2]
 
 ### Fixed

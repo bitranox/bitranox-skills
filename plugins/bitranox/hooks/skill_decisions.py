@@ -23,23 +23,29 @@ Decisions:
 - The id hashes the whole entry, so two entries written the same day in two worktrees never
   collide, and an entry edited in place no longer matches its id.
 """
-import argparse
 import datetime
-import hashlib
 import json
 import os
-import re
-import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 import claude_paths
+from lazy_load import lazy_module, lazy_re
 import tell_chars
+
+if TYPE_CHECKING:
+    import argparse
+    import hashlib
+    import subprocess
+else:
+    argparse = lazy_module("argparse")
+    hashlib = lazy_module("hashlib")
+    subprocess = lazy_module("subprocess")
 
 LEDGER_REL = ".skillwriter/decisions.jsonl"
 
@@ -79,15 +85,15 @@ FIELDS = ("v", "id", "date", "kind", "topic", "decision", "why", "evidence", "re
           "anchors", "supersedes", "refs", "origin")
 ANCHOR_MIN, ANCHOR_MAX = 20, 200
 
-_ID = re.compile(r"d-[0-9]{8}-[0-9a-f]{8}")
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-_TOPIC = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
-_QUOTE_MARKERS = re.compile(r"^(?:>[ \t]?)+")
+_ID = lazy_re(r"d-[0-9]{8}-[0-9a-f]{8}")
+_DATE = lazy_re(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_TOPIC = lazy_re(r"[a-z0-9][a-z0-9-]{0,39}")
+_QUOTE_MARKERS = lazy_re(r"^(?:>[ \t]?)+")
 # No separate line-start list-marker strip: a list marker is always followed by whitespace, so it
 # is a whole token that _MARKER_TOKEN already drops, and a strip of it could never change the
 # result.
-_MARKER_TOKEN = re.compile(r"^(?:[-*+>]+|[0-9]+[.)])$")
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_MARKER_TOKEN = lazy_re(r"^(?:[-*+>]+|[0-9]+[.)])$")
+_CONTROL = lazy_re(r"[\x00-\x1f\x7f]")
 
 
 class LedgerError(ValueError):
@@ -674,9 +680,9 @@ def _ends_without_newline(path: Path) -> bool:
 # {ok, command, data, skipped} goes to stdout even on a failure; diagnostics go to stderr.
 
 _PROG = "skill_decisions.py"
-_SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+_SKILL_NAME = lazy_re(r"[a-z0-9][a-z0-9-]*")
 _SHORT_FIELDS = ("id", "kind", "topic", "decision")
-_PROBLEM_PLACE = re.compile(r"entry ([0-9]+): ")
+_PROBLEM_PLACE = lazy_re(r"entry ([0-9]+): ")
 
 
 class _RunError(Exception):
@@ -691,10 +697,16 @@ class _UsageError(Exception):
     """argparse refused the command line (exit 2)."""
 
 
-class _Parser(argparse.ArgumentParser):
-    # argparse's own error() prints usage and exits; this keeps the --json envelope possible.
-    def error(self, message: str) -> NoReturn:
-        raise _UsageError("%s: %s" % (self.prog, message))
+def _parser_class() -> type[argparse.ArgumentParser]:
+    """The parser of this command line, made on demand: a hook imports this file for its functions
+    alone, and a class statement at the top would import argparse for each of them."""
+
+    class _Parser(argparse.ArgumentParser):
+        # argparse's own error() prints usage and exits; this keeps the --json envelope possible.
+        def error(self, message: str) -> NoReturn:
+            raise _UsageError("%s: %s" % (self.prog, message))
+
+    return _Parser
 
 
 def _installed_plugins_dir() -> Path | None:
@@ -888,7 +900,7 @@ _VERBS = {"add": _cmd_add, "show": _cmd_show, "check": _cmd_check}
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = _Parser(prog=_PROG, description=(__doc__ or _PROG).split("\n")[0])
+    parser = _parser_class()(prog=_PROG, description=(__doc__ or _PROG).split("\n")[0])
     parser.add_argument("--json", action="store_true", help="print a JSON envelope")
     sub = parser.add_subparsers(dest="command", required=True)
     add = sub.add_parser("add", help="append entries from a JSON file")

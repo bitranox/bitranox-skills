@@ -49,9 +49,7 @@ on exit 2; `ok` means the run worked and is false only on exit 2.
 """
 
 import argparse
-import hashlib
 import json
-import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -162,6 +160,9 @@ BODY_ABSENT = "absent"
 
 def digest(data: bytes) -> str:
     """The sha256 hex digest a manifest records for a hook or a body. PURE."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     return hashlib.sha256(data).hexdigest()
 
 
@@ -490,6 +491,9 @@ def _check_same_tree(out: Path, anchor: Path) -> None:
 
 def backup(*, root: Path, scope: str, start: Path, out: Path) -> tuple[list[Entry], Path]:
     """Copy the store and every in-scope level file, then record the manifest."""
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     anchor = anchor_dir(root)
     store_src = anchor / STORE_DIR
     _check_out(out, store_src.resolve(), Path(anchor).resolve())

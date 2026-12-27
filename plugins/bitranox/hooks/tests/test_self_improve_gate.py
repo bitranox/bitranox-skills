@@ -1223,3 +1223,56 @@ def test_the_routing_hint_lists_every_level_when_few_control(tmp_path, monkeypat
     reason = _reason_of(capsys)
     assert all(str(lvl) in reason for lvl in made)
     assert "more level" not in reason
+
+
+# --- the reason names what really caused the block -------------------------------------------
+_SIGNAL_CLAIM = "A learning signal was detected this turn"
+_SUBAGENT_CLAIM = "A subagent of this session reported something that may be a learning"
+_NAP_CLAIM = "A CONTEXT COMPACTION happened"
+
+
+@pytest.mark.parametrize("nap", [None, "own", "earlier"])
+@pytest.mark.parametrize("subagent", [False, True])
+@pytest.mark.parametrize("signal", [False, True])
+def test_the_reason_names_exactly_the_causes_that_hold(tmp_path, monkeypatch, capsys,
+                                                       nap, subagent, signal):
+    import self_improve_signals as S
+    _iso_home(tmp_path, monkeypatch)
+    user = "No, that's wrong, the path is /etc not /opt" if signal else "ok thanks"
+    tp = make_transcript(tmp_path, user=user, asst="Done.")
+    if nap == "own":
+        S.mark_nap_owed(str(tmp_path), session_id="sc", transcript_path=tp)
+    elif nap == "earlier":
+        old = tmp_path / "old.jsonl"
+        old.write_text('{"type":"user"}\n', encoding="utf-8")
+        S.mark_nap_owed(str(tmp_path), session_id="sid-old", transcript_path=str(old))
+    if subagent:
+        S.buffer_subagent_learning("sc", {"agent_type": "Explore", "agent_id": "a1",
+                                          "matched": ["x"], "snippet": "the cache was stale"})
+    run_gate(monkeypatch, tmp_path, {"transcript_path": tp, "cwd": str(tmp_path),
+                                     "session_id": "sc"})
+    reason = _reason_of(capsys)
+    if not (nap or subagent or signal):
+        assert reason == ""
+        return
+    assert (_SIGNAL_CLAIM in reason) is signal
+    assert (_SUBAGENT_CLAIM in reason) is subagent
+    assert (_NAP_CLAIM in reason) is bool(nap)
+    # Whatever the cause, the block still asks for the capture and says how to end it.
+    assert "meta-self-improve" in reason
+    assert "say so in one line" in reason
+
+
+def test_an_owed_nap_block_never_reads_as_done_when_nothing_was_learned(tmp_path, monkeypatch,
+                                                                       capsys):
+    # "nothing worth recording -> then stop" is the way out of a CAPTURE. Under an owed nap the
+    # consolidation stands whatever the capture finds.
+    import self_improve_signals as S
+    _iso_home(tmp_path, monkeypatch)
+    S.mark_nap_owed(str(tmp_path))
+    tp = make_transcript(tmp_path, user="ok thanks", asst="Done.")
+    run_gate(monkeypatch, tmp_path, {"transcript_path": tp, "cwd": str(tmp_path),
+                                     "session_id": "s"})
+    reason = _reason_of(capsys)
+    assert "the rest of the nap still runs" in reason
+    assert "and then stop." not in reason

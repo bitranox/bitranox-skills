@@ -45,7 +45,6 @@ import json
 import random
 import re
 import sys
-import traceback
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
@@ -454,6 +453,8 @@ def _fail(command, exc, code, data=None):
 
 
 def main(argv=None):
+    import traceback  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     args = _parse(argv if argv is not None else sys.argv[1:])
     try:
         outcome = {"size": _size, "run": _run, "report": _report}[args.cmd](args)

@@ -31,13 +31,19 @@ Pure standard library; every failure degrades to the next source, never raises.
 import contextlib
 import json
 import os
-import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import classifier
 import claude_paths
+from lazy_load import lazy_module
 import self_improve_signals as sig
 import skill_frontmatter
+
+if TYPE_CHECKING:
+    import tempfile
+else:
+    tempfile = lazy_module("tempfile")
 
 OWN_PREFIX = "bitranox:"
 SOURCE_TRANSCRIPT = "transcript"

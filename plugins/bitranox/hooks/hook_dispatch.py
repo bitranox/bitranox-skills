@@ -167,12 +167,11 @@ import re
 import sys
 import threading
 import time
-import traceback
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import CodeType, ModuleType
-from typing import Final
+from typing import Final, TextIO
 
 __all__ = ["DISPATCH_LIST", "HOOK_MODULE_PREFIX", "RESIDENT_KEEP", "Answer", "HookRun", "RefreshResult",
            "ResidentRunner", "Runner", "dispatch_event", "listed_scripts", "main", "merge_runs",
@@ -210,6 +209,16 @@ DISPATCH_LIST: Final = _HERE / "dispatch.json"
 _ENTRY_KEYS: Final = frozenset({"script", "when"})
 # A plain list of names: anything else Claude Code would read as a regex, which `--when` is not.
 _WHEN_VALUE: Final = re.compile(r"[A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*")
+
+
+
+def _print_traceback(stream: TextIO) -> None:
+    """The exception being handled, with its traceback, on ``stream``."""
+    # Not through `lazy_load`: this file has to run, and to report a broken install, without any
+    # other file of the directory.
+    import traceback  # noqa: PLC0415 - slow to import, and only a crashed hook needs it
+
+    traceback.print_exc(file=stream)
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,7 +332,7 @@ def run_script(script: Path, payload: bytes) -> HookRun:
         except KeyboardInterrupt:
             raise
         except BaseException:  # noqa: BLE001 - a crashing script is its own failure, as in a process
-            traceback.print_exc(file=err.text)
+            _print_traceback(err.text)
             rc = 1
         stdout, stderr = out.value(), err.value()
     return HookRun(script.name, rc, stdout, stderr, time.perf_counter() - start)
@@ -445,7 +454,7 @@ def _outcome(code: CodeType, namespace: dict[str, object], err: io.TextIOWrapper
     except KeyboardInterrupt:
         raise
     except BaseException:  # noqa: BLE001 - a crashing script is its own failure, as in a process
-        traceback.print_exc(file=err)
+        _print_traceback(err)
         return 1
     return None
 
@@ -561,7 +570,7 @@ class ResidentRunner:
             try:
                 split = _split(script)
             except Exception:  # noqa: BLE001 - a script that cannot be read or compiled fails, as in a process
-                traceback.print_exc(file=err.text)
+                _print_traceback(err.text)
                 ended = 1
             if split is not None:
                 sys.modules[name] = module  # before the top level runs: a dataclass looks itself up here

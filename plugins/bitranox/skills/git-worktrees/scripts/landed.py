@@ -50,7 +50,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -108,6 +107,9 @@ def _git_env() -> dict[str, str]:
 def git(cwd: Path, *args: str, check: bool = True,
         stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
     """Run git read-only in `cwd`; bytes out, because file content is compared exactly."""
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     exe = shutil.which("git")
     if exe is None:
         raise CannotRun("git is not installed or not on PATH")

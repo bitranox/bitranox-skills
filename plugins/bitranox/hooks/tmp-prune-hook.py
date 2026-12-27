@@ -16,15 +16,21 @@ exits 0, because a cleanup chore must never wedge a turn.
 import enum
 import json
 import os
-import subprocess
 import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from lazy_load import lazy_module
 import tmp_prune  # noqa: E402 - needs the sys.path line above
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 WORKER = Path(__file__).resolve().with_name("tmp_prune.py")
 

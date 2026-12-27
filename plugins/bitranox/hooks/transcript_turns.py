@@ -12,6 +12,8 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from typing import IO, NamedTuple, TypeIs
 
+from lazy_load import lazy_re
+
 #: A path argument: a str or anything os.fspath turns into one.
 type StrPath = str | os.PathLike[str]
 #: A decoded transcript record or content block: its fields are checked where they are read.
@@ -78,7 +80,7 @@ NOT_TYPED_PREFIXES = ("<command-", "<local-command", "<task-notification",
 # literal to list. Measured over the corpus: 112 of 1,409 turns these readers called typed were
 # the harness talking, 14 of them this shape, and each one costs a keyword match, a classifier
 # request and a skill's once-per-session nudge.
-NOT_TYPED_PATTERNS = (re.compile(r"^\d+\s+background\s+agents?\s+(?:were|was)\s+stopped\b"),)
+NOT_TYPED_PATTERNS = (lazy_re(r"^\d+\s+background\s+agents?\s+(?:were|was)\s+stopped\b"),)
 
 
 def looks_typed(text: str | None) -> bool:
@@ -180,8 +182,8 @@ def _typed_text(text: str) -> str:
 
 # A slash command's transcript record: exactly these three tags (in either order, CLI 2.1.260 and
 # 2.1.283 differ), the arguments tag optional. Anything else in the record is some other shape.
-_COMMAND_TAG = re.compile(r"\s*<(command-name|command-message|command-args)>(.*?)</\1>\s*",
-                          re.DOTALL)
+_COMMAND_TAG = lazy_re(r"\s*<(command-name|command-message|command-args)>(.*?)</\1>\s*",
+                       re.DOTALL)
 
 
 def slash_command(text: str | None) -> str:

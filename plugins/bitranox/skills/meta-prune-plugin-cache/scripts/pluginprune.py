@@ -106,11 +106,9 @@ import errno
 import json
 import os
 import re
-import shutil
 import stat
 import sys
 import time
-import traceback
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -1151,6 +1149,9 @@ def apply_plan(plan: Plan) -> ApplyResult:
 def _remove_tree(path: Path) -> None:
     """rmtree that clears the read-only attribute Windows puts on git pack files, then retries,
     and survives Claude Code stamping its orphan marker into the directory mid-removal."""
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     shutil.rmtree(path, onexc=_retry_removal)
 
 
@@ -1421,6 +1422,9 @@ def _error_exit(message: str, *, json_output: bool) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line. An unexpected crash exits 2, never 1 ("refused or not removed")."""
+
+    import traceback  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     _tolerant_streams()
     raw = list(sys.argv[1:] if argv is None else argv)
     json_output = _wants_json(raw)

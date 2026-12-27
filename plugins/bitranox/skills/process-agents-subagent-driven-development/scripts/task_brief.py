@@ -51,7 +51,6 @@ working tree for the default OUTFILE, or an OUTFILE or workspace that cannot be 
 decisions file that cannot be found or read.
 """
 import argparse
-import hashlib
 import importlib.util
 import json
 import re
@@ -354,6 +353,9 @@ def extract_task(plan_text, n):
 
 def default_outfile(plan, n):
     """Per plan and task, so a second plan in the same working tree cannot clobber this brief."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     digest = hashlib.sha1(str(plan.resolve()).encode("utf-8")).hexdigest()[:8]
     return sdd_workspace.workspace_dir() / ("task-%s-%s-brief.md" % (n, digest))
 

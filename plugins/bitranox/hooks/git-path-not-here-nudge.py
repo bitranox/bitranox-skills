@@ -52,10 +52,10 @@ NON-BLOCKING: emits additionalContext and exits 0. Fail-open on any error. ASCII
 
 import json
 import os
-import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (
     blank_heredoc_bodies,
     commands_only_aligned,
@@ -67,12 +67,12 @@ from shell_text import (
     iter_segments,
 )
 
-_VERB = re.compile(
+_VERB = lazy_re(
     r"^\s*(?:\w+=\S*\s+)*(?:sudo\s+|timeout\s+\S+\s+)*git\s+"
     r"(?P<verb>ls-files|check-ignore|check-attr)(?P<rest>\s.*)?$"
 )
 # a path no static read can resolve, or that is not a plain path at all
-_UNKNOWABLE = re.compile(r"[$`<>*?]")
+_UNKNOWABLE = lazy_re(r"[$`<>*?]")
 
 
 def _statements(command, tool_name="Bash"):

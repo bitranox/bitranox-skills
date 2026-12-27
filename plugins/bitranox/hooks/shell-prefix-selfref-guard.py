@@ -37,6 +37,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 
 # Shared with the other command-scanning guards: a heredoc body is DATA, and scanning it makes a
@@ -51,9 +52,9 @@ from shell_text import (  # noqa: F401
 # command, so a reference after a separator is a deliberate use of the shell's own variable.
 
 # NAME=value at a command position. The value is optional (`VAR= cmd` is legal).
-ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=")
-_SINGLE_QUOTED = re.compile(r"'[^']*'")
-_NONBLANK_RUN = re.compile(r"\S+")
+ASSIGNMENT = lazy_re(r"^([A-Za-z_][A-Za-z0-9_]*)=")
+_SINGLE_QUOTED = lazy_re(r"'[^']*'")
+_NONBLANK_RUN = lazy_re(r"\S+")
 
 
 def strip_single_quoted(segment: str) -> str:
@@ -101,13 +102,13 @@ TEXT_FLAGS = (
 # longer flag sharing a prefix (`--body-file=`, `--notes=`) is a different flag and never matches.
 _SHORT_TEXT_FLAGS = tuple(f for f in TEXT_FLAGS if not f.startswith("--"))
 _LONG_TEXT_FLAGS = tuple(f for f in TEXT_FLAGS if f.startswith("--"))
-_TEXT_ARG_RX = re.compile(
+_TEXT_ARG_RX = lazy_re(
     r"(?<![\w-])(?:(?:%s)(?:\s+|=)|(?:%s)(?:\s*|=))\"([^\"]*)\"" % (
         "|".join(re.escape(f) for f in _LONG_TEXT_FLAGS),
         "|".join(re.escape(f) for f in _SHORT_TEXT_FLAGS),
     )
 )
-_SUBSTITUTION_RX = re.compile(r"`[^`]*`|\$\(")
+_SUBSTITUTION_RX = lazy_re(r"`[^`]*`|\$\(")
 
 # The short `-m` is prose only for a version-control MESSAGE. Elsewhere it is a mode (`mkdir -m`,
 # `install -m`), a module or pytest marker, a branch move (`git branch -m`) or `realpath -m`, and a
@@ -115,26 +116,26 @@ _SUBSTITUTION_RX = re.compile(r"`[^`]*`|\$\(")
 # were `git branch -m "$(git branch --show-current)"` and `realpath -m "$(cat gitdir)"`, both meant
 # to run, and no commit or tag message held a substitution. The long flags stay unscoped.
 _GIT_MESSAGE_VERBS = frozenset({"commit", "tag", "merge", "stash", "notes", "commit-tree"})
-_OTHER_VCS_MESSAGE = re.compile(r"^(?:\w+=\S*\s+)*(?:hg|svn)\s+(?:commit|ci)\b")
+_OTHER_VCS_MESSAGE = lazy_re(r"^(?:\w+=\S*\s+)*(?:hg|svn)\s+(?:commit|ci)\b")
 
 # gh's SHORT spellings of --title and --body. Scoped to the gh subcommands that take prose, because
 # elsewhere `-b` and `-t` carry a branch name, an image tag or a block size, where substituting a
 # value in is ordinary work (`git checkout -b "x-$(date +%s)"`, `docker build -t "img:$(...)"`).
-_GH_PROSE_COMMAND = re.compile(r"^\s*(?:\w+=\S*\s+)*gh\s+(?:pr|issue)\s+(?:create|edit|comment)\b")
-_GH_SHORT_TEXT_ARG_RX = re.compile(r"(?<![\w-])-[bt](?:\s*|=)\"([^\"]*)\"")
+_GH_PROSE_COMMAND = lazy_re(r"^\s*(?:\w+=\S*\s+)*gh\s+(?:pr|issue)\s+(?:create|edit|comment)\b")
+_GH_SHORT_TEXT_ARG_RX = lazy_re(r"(?<![\w-])-[bt](?:\s*|=)\"([^\"]*)\"")
 
 # Inside a heredoc body an opening backtick is enough: the closing one may sit on a later line,
 # so the paired form above would miss a multi-line span. Only the SUBSTITUTING forms are listed.
 # A bare `$VAR` also expands in a bare heredoc, but templating a value in is ordinary work, and a
 # guard that fires on ordinary work gets disabled rather than obeyed.
-_HEREDOC_SUBSTITUTION_RX = re.compile(r"`|\$\(")
+_HEREDOC_SUBSTITUTION_RX = lazy_re(r"`|\$\(")
 
 # Inside a BARE heredoc, a backslash still escapes `, $ and \ - so `\`` is a literal backtick that
 # runs nothing, and an author who wrote it already knew the delimiter was unquoted. Adjudicating
 # the firings against their source transcripts, this was 9 of 12: every one of them correctly
 # escaped. Blanking the escaped pairs before the search is what separates prose that WILL run from
 # prose that was already made safe.
-_HEREDOC_ESCAPED_RX = re.compile(r"\\[`$\\]")
+_HEREDOC_ESCAPED_RX = lazy_re(r"\\[`$\\]")
 
 
 def substitutes_inside_text_arg(command: str, *, tool_name: str = "Bash") -> bool:

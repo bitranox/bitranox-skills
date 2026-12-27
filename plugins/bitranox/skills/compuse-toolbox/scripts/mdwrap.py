@@ -77,7 +77,6 @@ import contextlib
 import errno
 import os
 import re
-import shutil
 import sys
 import tempfile
 import textwrap
@@ -472,6 +471,9 @@ def _write_file(path: Path, text: str, *, make_temp=tempfile.mkstemp) -> str:
     refuses the temp file or the rename although the file itself is writable. A read-only target
     is refused either way rather than silently replaced. `make_temp` is the temp-file seam.
     """
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     real = Path(os.path.realpath(path))
     if not os.access(real, os.W_OK):
         raise PermissionError(errno.EACCES, "file is not writable", str(real))

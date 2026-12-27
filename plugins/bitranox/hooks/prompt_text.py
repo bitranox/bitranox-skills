@@ -24,6 +24,7 @@ _HOOKS_DIR = Path(__file__).resolve().parent
 if str(_HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOKS_DIR))
 
+from lazy_load import lazy_re
 import transcript_turns  # noqa: E402
 
 # Tag markup, not the prose between tags: `<system-reminder priority="high">` carries `system`,
@@ -32,24 +33,24 @@ import transcript_turns  # noqa: E402
 # y > z") keeps the words between its `<` and a later `>`. An opening tag must also not be glued
 # to a word, which keeps the type in `Vec<String>`; a closing tag may be (`failed</x>`). Bounded so
 # an unclosed `<` cannot swallow the rest of the line.
-_TAG = re.compile(r"</[A-Za-z][^<>]{0,400}>|(?<!\w)<[A-Za-z!?][^<>]{0,400}>")
+_TAG = lazy_re(r"</[A-Za-z][^<>]{0,400}>|(?<!\w)<[A-Za-z!?][^<>]{0,400}>")
 
-_WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
-_FILENAME_TAIL = re.compile(r"/[^/]*\.[A-Za-z0-9]{1,8}$")
+_WINDOWS_DRIVE = lazy_re(r"^[A-Za-z]:[\\/]")
+_FILENAME_TAIL = lazy_re(r"/[^/]*\.[A-Za-z0-9]{1,8}$")
 # The `:12`, `:12:5` or `:84-85` a traceback, linter or `grep -n` appends to a file name, or the
 # `#L12` / `#L12-L20` a GitHub URL uses for the same thing. None of it is part of the name, and
 # left on it hid the file from the one-separator test and stuck to the file type.
 # The colon form is cut by `_strip_line_suffix`, not by an end-anchored `(?::\d+(?:-\d+)?)+$`
 # search: such a search retries from every colon of a run like `:0:0:0...x` and walks to its end
 # each time, quadratic in the run.
-_LINE_PART = re.compile(r"\d+(?:-\d+)?")
-_GITHUB_LINES = re.compile(r"#L\d+(?:-L\d+)?$")
+_LINE_PART = lazy_re(r"\d+(?:-\d+)?")
+_GITHUB_LINES = lazy_re(r"#L\d+(?:-L\d+)?$")
 
 # Opaque identifiers: a uuid, a long hex run (a sha or an id fragment), a Claude tool-use id. The
 # bar is 16 hex characters because the SHORT hex codes are real trigger keywords - `0xc1900200`
 # and `0x7b` are what a user in trouble types verbatim, and dropping them would silence exactly
 # the skill they need.
-_OPAQUE_ID = re.compile(
+_OPAQUE_ID = lazy_re(
     r"^(?:"
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
     r"|[0-9a-fA-F]{16,}"
@@ -152,7 +153,7 @@ def scorable_prose(prompt):
 # those must still recall. A leading list bullet, one label ending in a colon and a politeness word
 # open the sentence without changing it, so each is stripped first, as subagent-probe-capability-
 # gate does for its declarations.
-_LEAD_IN = re.compile(
+_LEAD_IN = lazy_re(
     r"^\s*(?:[-*+\u2022]\s+|\d+[.)]\s+)?(?:[A-Za-z][A-Za-z ]*:\s+)?(?:(?:please|kindly)\b,?\s*)?",
     re.IGNORECASE)
 # The "show open" tail, the dropped or swapped letters (wht, whast) and the German forms are the
@@ -161,7 +162,7 @@ _LEAD_IN = re.compile(
 # more often, swaying with the reply before the prompt. Re-propose a model here only with new
 # evidence, not to catch a paraphrase - add the paraphrase below instead.
 _SHOW_OPEN = r"show (?:the )?open(?: points| items)?"
-_OWN_BACKLOG = re.compile(
+_OWN_BACKLOG = lazy_re(
     r"read (?:the )?handover(?:\.md)?(?:,? (?:and|then) continue)?"
     r"|(?:ok,? )?continue"
     r"|wh(?:at|t|ast)(?:'?s| is)? next(?:[,.]? " + _SHOW_OPEN + r")?"

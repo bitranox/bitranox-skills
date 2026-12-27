@@ -26,9 +26,10 @@ apostrophe, is the commonest English tell of all and is still in the set, as is 
 curly PAIR still reports on its closing half. Only a curly opener closed with an ASCII quote gets
 through, which is a shape neither a person nor a model tends to produce.
 """
-import re
 from collections.abc import Callable, Iterator, Sequence
 from typing import Final, Literal, overload
+
+from lazy_load import lazy_re
 
 # Inclusive codepoint ranges to flag (the canonical tell set).
 RANGES: list[tuple[int, int]] = [
@@ -48,23 +49,23 @@ def _char_class() -> str:
     return "".join(chr(a) if a == b else "%c-%c" % (a, b) for a, b in RANGES)
 
 
-_TELL = re.compile("[" + _char_class() + "]")
+_TELL = lazy_re("[" + _char_class() + "]")
 
 # An inline code span: a run of N backticks closed by a run of EXACTLY N, as CommonMark reads it.
 # A single-backtick-only pattern scanned every ``double`` span as prose - the one form a writer
 # uses precisely when the code itself contains a backtick.
-_INLINE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+_INLINE = lazy_re(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 
 # A fence line, after its indentation: a run of three or more backticks or tildes, then an info
 # string. How deep the line may be indented is judged against the block it sits in (see
 # `code_line_flags`), not here: a fence nested in a list item sits deeper than three spaces.
-_FENCE_RUN = re.compile(r"(`{3,}|~{3,})(.*)")
+_FENCE_RUN = lazy_re(r"(`{3,}|~{3,})(.*)")
 # CommonMark: four columns of indentation beyond the enclosing block's content make indented code,
 # so a fence-looking line that deep is content, never an opener or a closer.
 _CODE_INDENT = 4
 _TAB_WIDTH = 4
 # A list item marker and the whitespace after it; group(0) ends where the item's content starts.
-_LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)")
+_LIST_ITEM = lazy_re(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)")
 
 type _Fence = tuple[str, int, int]
 """An open fenced block: its fence character, the opener's run length, and the content column of
@@ -82,10 +83,10 @@ the block the opener sits in (see `_opens`)."""
 # difference is the whole point: the tell scan skips code so a file documenting the tells does not
 # self-flag, and a split command lives in exactly that blind spot. 104 broken commands and paths
 # shipped through it.
-_CONTINUATION = re.compile("[ \t]\u2190(?=\\S)|^[ \t]*\u2190-?[ \t]*$")
+_CONTINUATION = lazy_re("[ \t]\u2190(?=\\S)|^[ \t]*\u2190-?[ \t]*$")
 
 
-_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+_LINE_BREAK = lazy_re(r"\r\n|\r|\n")
 
 
 def split_lines(text: str | None, keepends: bool = False) -> list[str]:

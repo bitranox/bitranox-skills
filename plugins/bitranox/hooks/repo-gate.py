@@ -152,33 +152,25 @@ Pure standard library; shells out to git and pytest via subprocess.
 """
 
 import contextlib
-import difflib
-import hashlib
-import importlib.metadata
 import importlib.util
 import json
 import os
 import re
 import shlex
-import shutil
-import subprocess
-import tempfile
 import time
-import tomllib
-import traceback
 import xml.etree.ElementTree as ET
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import Any, TypeIs
+from typing import TYPE_CHECKING, Any, TypeIs
 
 _HOOKS_DIR = Path(__file__).resolve().parent
 if str(_HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOKS_DIR))
 
+from lazy_load import LazyPattern, lazy_module, lazy_re
 import commit_suite  # noqa: E402
 import harness_checks as hc  # noqa: E402
 import mirrored_skills  # noqa: E402
@@ -187,6 +179,23 @@ import shell_text  # noqa: E402
 import secret_patterns  # noqa: E402
 import skill_decisions  # noqa: E402
 import skill_frontmatter  # noqa: E402
+
+if TYPE_CHECKING:
+    import difflib
+    import hashlib
+    import shutil
+    import subprocess
+    import tempfile
+    import tomllib
+    import traceback
+else:
+    difflib = lazy_module("difflib")
+    hashlib = lazy_module("hashlib")
+    shutil = lazy_module("shutil")
+    subprocess = lazy_module("subprocess")
+    tempfile = lazy_module("tempfile")
+    tomllib = lazy_module("tomllib")
+    traceback = lazy_module("traceback")
 
 # git commit / git push / gh pr create detection lives in `shell_text` now: a second hook asks the
 # same question for its own reason (a commit is when work concludes, which is when the
@@ -216,6 +225,18 @@ type PathFilter = Callable[[str], bool]
 type Blob = tuple[str, str]
 #: subprocess.run, or a stand-in for it, run in text mode.
 type Runner = Callable[..., subprocess.CompletedProcess[str]]
+
+
+# The defaults below name these two instead of `shutil.which` and `subprocess.run`: reading the
+# originals in a signature would import both modules while this file loads.
+def _which(name: str) -> str | None:
+    return shutil.which(name)
+
+
+def _run(*args: Any, **options: Any) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(*args, **options)
+
+
 #: One markdown table row: (leading whitespace, blockquote prefix, the row text).
 type TableRow = tuple[str, str, str]
 #: A mirrored skill's comparable files: repo-relative posix path -> bytes.
@@ -810,9 +831,9 @@ def check_skills_index(root: Path) -> list[str]:
 
 
 #: a backtick-quoted skill name on a roster bullet line
-_BACKTICKED_NAME_RX = re.compile(r"`([a-z][a-z0-9-]+)`")
-_CREDIT_RX = re.compile(r"(?m)^>\s*Adapted from .+\(.+\)\.")
-_NOTICE_HEADING_RX = re.compile(r"(?m)^###\s+([a-z][a-z0-9-]+)\s*$")
+_BACKTICKED_NAME_RX = lazy_re(r"`([a-z][a-z0-9-]+)`")
+_CREDIT_RX = lazy_re(r"(?m)^>\s*Adapted from .+\(.+\)\.")
+_NOTICE_HEADING_RX = lazy_re(r"(?m)^###\s+([a-z][a-z0-9-]+)\s*$")
 
 
 def check_attribution(root: Path) -> list[str]:
@@ -903,7 +924,7 @@ def check_skill_naming(root: Path) -> list[str]:
     return []
 
 
-_SENSITIVE_NAME_RX = re.compile(
+_SENSITIVE_NAME_RX = lazy_re(
     r"(^|/)(\.env(\.[^/]*)?|id_rsa|id_dsa|id_ecdsa|id_ed25519|.*\.pem|.*\.p12|.*\.pfx|"
     r"\.netrc|\.htpasswd|.*\.kdbx)$|credentials?\.(json|ya?ml|toml|txt)$",
     re.IGNORECASE,
@@ -946,7 +967,7 @@ def _read_capped(path: StrPath, cap: int) -> bytes | None:
     return None if len(raw) > cap else raw
 
 
-_HUNK_START_RX = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+_HUNK_START_RX = lazy_re(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
 @dataclass(frozen=True)
@@ -1222,8 +1243,8 @@ class SuiteLauncher:
 
 
 def pytest_interpreter(root: Path, is_installed: Callable[[str], bool] | None = None,
-                       which: Callable[[str], str | None] = shutil.which,
-                       run: Runner = subprocess.run) -> tuple[SuiteLauncher, list[str]]:
+                       which: Callable[[str], str | None] = _which,
+                       run: Runner = _run) -> tuple[SuiteLauncher, list[str]]:
     """(`SuiteLauncher` for the suite, could-not-run lines) for the marketplace at ``root``.
 
     The python3 this gate starts on is the SESSION's choice: launched from inside another project's
@@ -1297,9 +1318,9 @@ BASELINE_FILE = "pytest_baseline.json"
 #: pytest's closing count line ("2 failed, 1 passed in 0.1s", "1 error in 0.1s"). Matched on text
 #: with ANSI escapes removed (`_without_ansi`): pytest colours a pipe too under FORCE_COLOR, which
 #: the Claude Code harness exports, and the commit hook runs there.
-_PYTEST_SUMMARY_RX = re.compile(
+_PYTEST_SUMMARY_RX = lazy_re(
     r"^\d+ (?:failed|passed|skipped|deselected|xfailed|xpassed|warnings?|errors?)\b.*", re.MULTILINE)
-_ANSI_RX = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_ANSI_RX = lazy_re(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def _without_ansi(text: str) -> str:
@@ -1534,7 +1555,7 @@ def _check_pytest_run(root: Path, target: Sequence[Path], report: Path, baseline
 #: Where this plugin keeps its skills, relative to the repo root. Derived from once, so a
 #: relocation cannot leave one check looking in the old place.
 _SKILLS_DIR = "plugins/bitranox/skills"
-_SKILL_MD_RX = re.compile(r"^%s/([^/]+)/SKILL\.md$" % re.escape(_SKILLS_DIR))
+_SKILL_MD_RX = lazy_re(r"^%s/([^/]+)/SKILL\.md$" % re.escape(_SKILLS_DIR))
 
 
 def _merge_base(root: StrPath) -> str | None:
@@ -1718,27 +1739,27 @@ def table_repad_problem(root: Path, rel: str, shipped: bytes | None,
 
 
 #: An open GFM task-list item: a bullet or ordered marker, then `[ ]`, then a space or the line end.
-_OPEN_TASK = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[ \](?:[ \t]|$)")
+_OPEN_TASK = lazy_re(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[ \](?:[ \t]|$)")
 #: A fence opener (CommonMark: up to three spaces of indent, three or more backticks or tildes).
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_FENCE = lazy_re(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 #: The checklist line stating what a skill change decided (D4): the ledger ids it recorded, or
 #: `none - <reason>`. It may be indented and stand in a list item, ticked or not (`- Decisions:`,
 #: `1. Decisions:`, `- [x] Decisions:`): a checklist is a list, and its author writes it as one.
 #: Only non-capturing groups, so a match is the whole line; keep it that way.
-DECISIONS_LINE_RX = re.compile(
+DECISIONS_LINE_RX = lazy_re(
     r"^[ \t]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+(?:\[[xX]\][ \t]+)?)?"
     r"Decisions:[ \t]+(?:none[ \t]+-[ \t]+\S.*|"
     r"d-[0-9]{8}-[0-9a-f]{8}(?:,[ \t]*d-[0-9]{8}-[0-9a-f]{8})*)[ \t]*$",
     re.MULTILINE)
-_DECISION_ID_RX = re.compile(r"d-[0-9]{8}-[0-9a-f]{8}")
+_DECISION_ID_RX = lazy_re(r"d-[0-9]{8}-[0-9a-f]{8}")
 
 
 #: A fence opener at any indent: one nested in a list item stands at the item's own indent.
-_FENCE_ANY_INDENT = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+_FENCE_ANY_INDENT = lazy_re(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 #: A list item's marker and the whitespace after it; group 0's width is the item's content indent.
-_LIST_MARKER = re.compile(r"^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]+|$)")
+_LIST_MARKER = lazy_re(r"^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]+|$)")
 
 
 def _fence_step(fence: str | None, found: re.Match[str] | None) -> tuple[str | None, bool]:
@@ -1757,7 +1778,7 @@ def _fence_step(fence: str | None, found: re.Match[str] | None) -> tuple[str | N
     return None, False
 
 
-def _unfenced_lines(text: str, fence_rx: re.Pattern[str] = _FENCE) -> Iterator[str]:
+def _unfenced_lines(text: str, fence_rx: LazyPattern[str] = _FENCE) -> Iterator[str]:
     """Yield the lines of `text` outside fenced code blocks, as a Markdown reader sees them.
 
     A fence never closed hides the rest of the file, as it does from a Markdown reader. By default
@@ -2164,9 +2185,9 @@ MIRRORED_SKILLS = mirrored_skills.MIRRORED_SKILLS
 #: here it would tell a reader to add a marketplace they are already inside. Matched
 #: against a whole blockquote rather than one line, because it wraps over several and a
 #: line-at-a-time rule leaves the continuation behind and reports it as drift.
-_SELF_INSTALL_RX = re.compile(r"/plugin marketplace add|/plugin install", re.I)
+_SELF_INSTALL_RX = lazy_re(r"/plugin marketplace add|/plugin install", re.I)
 #: a trailing parenthetical on an H1, the per-repo part of a mirrored skill's title
-_H1_PAREN_RX = re.compile(r"(?<!\s)\s*\([^()]*\)\s*$")
+_H1_PAREN_RX = lazy_re(r"(?<!\s)\s*\([^()]*\)\s*$")
 
 
 def _public_tree(root: StrPath) -> Path | None:
@@ -2994,7 +3015,7 @@ def _twin_in_sync_in_tool_worktree(name: str, twin_dir: Path, mine_files: Files,
 
 #: Any file of a skill: a mirrored skill is a directory, so a change to its `references/` or
 #: `scripts/` touches it as surely as one to its SKILL.md.
-_SKILL_FILE_RX = re.compile(r"^%s/([^/]+)/" % re.escape(_SKILLS_DIR))
+_SKILL_FILE_RX = lazy_re(r"^%s/([^/]+)/" % re.escape(_SKILLS_DIR))
 
 
 def _index_changes(root: StrPath, env: Env = None) -> tuple[int, list[str]]:
@@ -3462,7 +3483,7 @@ def _commit_selection(segment: str, command: str, tool: str, cwd: str | None) ->
 # An OUTPUT redirection on the commit statement (`> log`, `>> $S/log`, `2>&1`, `&> log`): it moves
 # git's messages, never what git commits. Matched on the statement with quoted text masked, so a
 # `>` inside a quoted message is left alone (and still sends the statement to the index reading).
-_OUTPUT_REDIRECTION = re.compile(r"(?<!\S)(?:\d*>&\d+-?|(?:\d*|&)>>?[ \t]*[^\s;&|<>()]+)")
+_OUTPUT_REDIRECTION = lazy_re(r"(?<!\S)(?:\d*>&\d+-?|(?:\d*|&)>>?[ \t]*[^\s;&|<>()]+)")
 
 
 def _without_output_redirections(segment: str) -> str:
@@ -3477,9 +3498,9 @@ def _without_output_redirections(segment: str) -> str:
     return segment
 
 
-_ASSIGNMENT_WORD = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)\Z", re.DOTALL)
-_CD_VARIABLE = re.compile(r"\A\s*cd\s+(?:\$([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\}|\"\$([A-Za-z_]\w*)\""
-                          r"|\"\$\{([A-Za-z_]\w*)\}\")\s*\Z")
+_ASSIGNMENT_WORD = lazy_re(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)\Z", re.DOTALL)
+_CD_VARIABLE = lazy_re(r"\A\s*cd\s+(?:\$([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\}|\"\$([A-Za-z_]\w*)\""
+                       r"|\"\$\{([A-Za-z_]\w*)\}\")\s*\Z")
 
 
 def _assignments_resolved(command: str) -> str:
@@ -3671,7 +3692,7 @@ def _is_read_only(segment: str, here: str) -> bool:
     return True
 
 
-_VARIABLE_REF = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+_VARIABLE_REF = lazy_re(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
 
 
 def _expand_known(segment: str, known: dict[str, str]) -> str:
@@ -4223,8 +4244,8 @@ _CLAUDE_PLUGIN_STEPS = (
 )
 
 
-def check_claude_plugin(root: Path, which: Callable[[str], str | None] = shutil.which,
-                        run: Runner = subprocess.run) -> list[str]:
+def check_claude_plugin(root: Path, which: Callable[[str], str | None] = _which,
+                        run: Runner = _run) -> list[str]:
     """Run `claude plugin validate` and the mod's `claude plugin test`, where `claude` is installed.
 
     Local only in practice: a CI runner has no `claude`, so there the check is skipped and SAYS so
@@ -4315,12 +4336,14 @@ def _twin_state(public: Path | None, rel: str) -> str:
 
 
 def verdict_environment(root: Path, mirrors: Mapping[str, str],
-                        which: Callable[[str], str | None] = shutil.which) -> VerdictKey:
+                        which: Callable[[str], str | None] = _which) -> VerdictKey:
     """What outside the commit decides a pre-push run: the interpreter that runs the suite and its
     installed distributions, the `claude` that validates the plugin, the secret-scan denylist, and
     each mirror twin's commits. A verdict is reused only when every one of these is unchanged."""
+    from importlib.metadata import distributions  # noqa: PLC0415 - slow, and the push gate alone asks
+
     dists = sorted({"%s==%s" % ((d.metadata["Name"] or "?").lower(), d.version)
-                    for d in importlib.metadata.distributions()})
+                    for d in distributions()})
     public = _marketplace_public(root)
     key = [["python", sys.version], ["dists", " ".join(dists)],
            ["claude", _claude_version(which)], ["denylist", _denylist_digest(root)]]
@@ -4485,6 +4508,8 @@ def run_shards(root: Path, suite: HookSuite, check: Callable[..., list[str]],
     shards = _shards(suite.paths)
     if not shards:
         return []
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415 - slow, the suite run alone uses it
+
     with ThreadPoolExecutor(max_workers=len(shards)) as pool:
         results = list(pool.map(run, shards))
     failures: list[str] = []

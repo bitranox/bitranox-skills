@@ -44,6 +44,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from self_improve_signals import session_state_path
 from shell_text import (
     argv_for_match,
@@ -63,7 +64,7 @@ _HOOK_FILE_CAP = 8192
 
 # Assertions that a mechanism does not exist or does not run. Each needs a subject next to it, so
 # a bare "missing" in ordinary prose ("the missing piece was the timeout") does not match.
-_CLAIM = re.compile(
+_CLAIM = lazy_re(
     r"\bis missing\b|\bare missing\b|\bmissing entirely\b"
     r"|\bdefaults? (?:to )?off\b|\bdefault(?:s|ed)? to false\b"
     r"|\bis not used\b|\bare not used\b|\bnever used\b"
@@ -73,7 +74,7 @@ _CLAIM = re.compile(
 )
 
 # Evidence that the init path WAS read: a concrete file, module path, or line reference.
-_EVIDENCE = re.compile(
+_EVIDENCE = lazy_re(
     # A path is found from the start of its run, skipping leading punctuation to the word
     # character the old `\b` start needed; starting anywhere in the run rescanned it per start.
     r"(?<![\w./-])[./-]*\w[\w./-]*\.(?:py|rs|ts|js|go|sh|ps1|toml|json)\b"

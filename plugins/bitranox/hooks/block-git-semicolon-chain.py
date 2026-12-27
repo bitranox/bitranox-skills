@@ -97,6 +97,7 @@ import sys
 from typing import NamedTuple
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 
 # Shared with the other command-scanning guards. `mask_data_regions` replaces quoted strings,
@@ -180,11 +181,11 @@ BLOCK_KEYWORDS = frozenset(
      "case", "esac", "select", "function"}
 )
 # `name()` defines a function: its body is not run by this command, so its verbs are not a chain.
-FUNCTION_DEFINITION = re.compile(r"[\w.-]\s*\(\s*\)")
+FUNCTION_DEFINITION = lazy_re(r"[\w.-]\s*\(\s*\)")
 # An escaped character is data to the shell, a bracket included.
-ESCAPED = re.compile(r"\\.", re.DOTALL)
+ESCAPED = lazy_re(r"\\.", re.DOTALL)
 #: a bare duration operand of timeout(1): `60`, `1.5m`
-_DURATION = re.compile(r"[0-9.]+[smhd]?")
+_DURATION = lazy_re(r"[0-9.]+[smhd]?")
 
 # Group delimiters as they appear among the separators `_parts` yields. The walk reports a subshell
 # and a substitution by their own spellings; a brace group is recognised by `_parts` from its
@@ -201,8 +202,8 @@ PER_TARGET_VERBS = frozenset({"push", "fetch", "tag"})
 # The trailing `(?:\s|$)` is what stops `cdrecord` and `cd-hook` reading as a directory change; a
 # bare `\b` accepts both. The optional group captures the destination, because PRESENCE of a `cd`
 # is not evidence of a MOVE - see `_moves_before`.
-CD_COMMAND = re.compile(r"^\s*(?:\w+=\S+\s+)*(?:cd|pushd|popd)(?:\s+(\S+))?(?:\s|$)")
-DASHC_TARGET = re.compile(r"\bgit\s+(?:-c\s+\S+\s+)*(?:-C|--git-dir|--work-tree)\s+(\S+)")
+CD_COMMAND = lazy_re(r"^\s*(?:\w+=\S+\s+)*(?:cd|pushd|popd)(?:\s+(\S+))?(?:\s|$)")
+DASHC_TARGET = lazy_re(r"\bgit\s+(?:-c\s+\S+\s+)*(?:-C|--git-dir|--work-tree)\s+(\S+)")
 
 # Destinations that do not move anywhere. `cd` with no argument goes HOME, which IS a move, but
 # only from somewhere else - and a command that relied on that would not then run git in the repo
@@ -415,7 +416,7 @@ def _errexit_delta(segment: str) -> int:
 
 # A brace group's delimiter: a `{` or `}` standing as the FIRST word of a statement. Anywhere else
 # a brace is an ordinary word (`echo {`, `@{u}`, `find -exec rm {} +`).
-_BRACE_WORD = re.compile(r"\s*([{}])(?=\s|$)")
+_BRACE_WORD = lazy_re(r"\s*([{}])(?=\s|$)")
 
 
 def _append_statement(parts, raw_parts, masked, raw, start, end):

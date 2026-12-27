@@ -32,14 +32,31 @@ Decisions
   Evidence: test_self_improve_gate.py, the *_only_when_the_*_not_loaded tests.
   Reopen if: Claude Code starts re-injecting invoked skill bodies whole after a compaction, or
   stops writing compact_boundary records to the transcript.
+- Decision: the block reason names each cause that holds (this turn's text, a subagent's finding,
+  an owed nap) and no other; under an owed nap the capture is asked for as the nap's first step,
+  and finding nothing to capture does not end the nap.
+  Why: one fixed sentence claimed "a learning signal was detected this turn" on every block, and
+  in a two-week log of 2,066 blocks only 323 came from the turn's text; the rest sent the reader
+  looking for a correction nobody made.
+  Evidence: test_self_improve_gate.py, test_the_reason_names_exactly_the_causes_that_hold and
+  test_an_owed_nap_block_never_reads_as_done_when_nothing_was_learned.
+  Reopen if: a new cause of a block is added.
+- Decision: the hook stays Python and starts fast by loading patterns and slow modules at first
+  use (`lazy_load.py`).
+  - Rejected: a port of this gate to Rust. It was built and compared: a whole Stop event ran about
+    12% shorter, because the dispatcher and the other Stop hooks stay Python, and it would need a
+    compiled binary per platform in the plugin. Lazy loading saved about a quarter of the CPU time
+    of the same event with no build step.
+  Evidence: test_lazy_load_sweep.py for the lazy loading; the port itself was a measurement, which
+  no test can pin.
+  Reopen if: the whole Stop event, dispatcher included, stops being Python.
 """
 
-import hashlib
 import json
 import os
 import sys
-import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 # How many buffered subagent learnings one block reason quotes. Each is up to ~200 characters, and
 # a full queue (60) made a 13,735-character reason, past the 10,000-character hook output cap. The
@@ -60,6 +77,7 @@ _SKILL_HINT_MAX = 12
 # module and its tests use. Signals cluster in FAMILIES (user correction / "remember";
 # endorsement either side; assistant self-admission / realization); extend the family in
 # self_improve_signals, not here.
+from lazy_load import lazy_module
 from hook_event import StopEvent, parse_stop
 import self_improve_signals as _sig
 from self_improve_signals import (
@@ -71,19 +89,37 @@ from self_improve_signals import (
 import classifier as _classifier  # noqa: E402
 import transcript_turns as _turns  # noqa: E402
 
-_REASON_TEMPLATE = (
+if TYPE_CHECKING:
+    import hashlib
+    import tempfile
+else:
+    hashlib = lazy_module("hashlib")
+    tempfile = lazy_module("tempfile")
+
+_SIGNAL_CAUSE = (
     'A learning signal was detected this turn (a correction, an explicit "remember", a good idea '
     "endorsed by either side - you judging the user's suggestion good (adopt it), or the user "
     'endorsing yours (a confirmed approach) - a self-admitted miss, or a realization such as '
-    '"now I understand the real ..."). Before you '
-    "stop: %s to capture this "
-    "session's learnings per its procedure. Capture writes each fact at ONE project level, the level "
+    '"now I understand the real ..."). '
+)
+_SUBAGENT_CAUSE = (
+    "A subagent of this session reported something that may be a learning (quoted under SUBAGENT "
+    "LEARNINGS below). "
+)
+_CAPTURE_ASK = "Before you stop: %s to capture this session's learnings per its procedure. "
+# Under an owed nap the capture is no second job: the nap's own first step is the same capture.
+_NAP_CAPTURE_ASK = "The nap's first step is the capture: %s for that step. "
+_CAPTURE_RULES = (
+    "Capture writes each fact at ONE project level, the level "
     "of the fact's SUBJECT, kept concrete; raising it to a higher altitude is the dream's job, never "
     "capture's. A must-hold intermediate-subtree rule is proposed for that level's CLAUDE.md; "
     "unsure -> ask the user where it belongs. If a project-specific "
-    "extension skill exists (a repo-local *-self-improve), follow its bindings too. If on "
-    "reflection there is genuinely nothing worth recording, say so in one line and then stop."
+    "extension skill exists (a repo-local *-self-improve), follow its bindings too. "
 )
+_CAPTURE_END = ("If on reflection there is genuinely nothing worth recording, say so in one line "
+                "and then stop.")
+_NAP_CAPTURE_END = ("If on reflection there is genuinely nothing worth recording, say so in one "
+                    "line; the rest of the nap still runs.")
 
 
 def _run_skill(name, loaded, invoke):
@@ -101,15 +137,18 @@ def _run_skill(name, loaded, invoke):
     return invoke
 
 
-def _reason(loaded=frozenset()):
-    """The self-improve block reason, asking for the skill as `_run_skill` decides."""
-    return _REASON_TEMPLATE % _run_skill(
-        "meta-self-improve", loaded,
-        'invoke the self-improve skill (Skill tool, name "meta-self-improve")')
+def _reason(loaded, *, signal, subagent, nap):
+    """The self-improve block reason, asking for the skill as `_run_skill` decides.
 
-
-# The reason for a session that loaded no skill since its last compaction.
-_REASON = _reason()
+    `signal`, `subagent` and `nap` say which causes hold; each is named only when it does. The
+    nap's own cause is not worded here: `_nap_owed_hint` goes in front of this text and says it."""
+    run = _run_skill("meta-self-improve", loaded,
+                     'invoke the self-improve skill (Skill tool, name "meta-self-improve")')
+    return "".join((_SIGNAL_CAUSE if signal else "",
+                    _SUBAGENT_CAUSE if subagent else "",
+                    (_NAP_CAPTURE_ASK if nap else _CAPTURE_ASK) % run,
+                    _CAPTURE_RULES,
+                    _NAP_CAPTURE_END if nap else _CAPTURE_END))
 
 
 _NO_SKILL_USAGE = _sig.skill_usage(())
@@ -454,14 +493,14 @@ def main():
 
     out = {"systemMessage": dropped_note} if dropped_note else {}
     regex = _regex_verdict(last_user, last_asst)
-    fires = bool(nap_hint or sub_hint or regex["fires"])
+    signal = bool(regex["fires"])
     # After the once-per-message dedup, so a message already blocked is never asked about again;
     # a turn a hint already blocks needs no answer to decide it.
     cfg = _sig.load_config()
     if not (nap_hint or sub_hint) and _classifier.site_mode(cfg, "stop_signal") is _classifier.SiteMode.DECIDE:
-        fires = _decide_stop_signal(event, regex, _request(last_user, last_asst,
-                                                           turn.reply_before_prompt), cfg) or fires
-    if fires:
+        signal = _decide_stop_signal(event, regex, _request(last_user, last_asst,
+                                                            turn.reply_before_prompt), cfg) or signal
+    if nap_hint or sub_hint or signal:
         if sig:
             try:
                 with open(state, "w", encoding="utf-8") as fh:
@@ -474,7 +513,8 @@ def main():
         loaded = usage.loaded_since_compaction
         if nap_hint and "meta-dream-nap" in loaded:
             nap_hint = _nap_owed_hint(proj, event.get("session_id") or "", loaded)
-        out["reason"] = nap_hint + _reason(loaded) + hints
+        out["reason"] = nap_hint + _reason(
+            loaded, signal=signal, subagent=bool(sub_hint), nap=bool(nap_hint)) + hints
         if sub_hint:
             # A non-empty hint ALWAYS blocks, so the quoted findings are consumed here.
             _consume_subagent_hint(event.get("session_id") or "")

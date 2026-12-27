@@ -32,6 +32,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (
     argv_for_match,
     basename_for_tool,
@@ -43,18 +44,18 @@ from shell_text import (
     strip_heredoc_bodies,
 )
 
-_PS1 = re.compile(r"\.ps1$", re.IGNORECASE)
+_PS1 = lazy_re(r"\.ps1$", re.IGNORECASE)
 
 # `[user@]host:path` with a host of two or more characters (so `C:/temp` stays a local drive),
 # a bracketed IPv6 literal, `host::module` (rsync daemon), or a URL scheme scp/rsync accept.
-_REMOTE = re.compile(
+_REMOTE = lazy_re(
     r"^(?:(?:scp|sftp|rsync)://"
     r"|(?:[^@/\\\s]+@)?(?:\[[^\]/]+\]|[^/\\:\s\[]{2,}):)",
     re.IGNORECASE,
 )
 
 # A local syntax check of the script, written in the same command as the copy.
-_ALREADY_CHECKED = re.compile(
+_ALREADY_CHECKED = lazy_re(
     r"ScriptBlock\]::Create|Parser\]::Parse(?:File|Input)|Invoke-ScriptAnalyzer", re.IGNORECASE
 )
 

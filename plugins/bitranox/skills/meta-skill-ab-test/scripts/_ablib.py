@@ -6,7 +6,6 @@ imports from here and from nothing outside the directory, because a skill is ins
 from __future__ import annotations
 
 import fnmatch
-import hashlib
 import json
 import os
 import re
@@ -126,6 +125,9 @@ def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 def sha256_file(path: Path) -> str:
     """The hex sha256 of the file's bytes."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 

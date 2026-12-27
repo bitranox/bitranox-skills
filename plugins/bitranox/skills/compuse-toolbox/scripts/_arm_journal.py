@@ -38,7 +38,6 @@ directory first on sys.path, and the tests' conftest puts scripts/ there too.
 from __future__ import annotations
 
 import ctypes
-import hashlib
 import json
 import os
 import shutil
@@ -129,6 +128,8 @@ def _pid_alive_windows(pid: int) -> bool:
 
 
 def _sha256(data: bytes) -> str:
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     return hashlib.sha256(data).hexdigest()
 
 

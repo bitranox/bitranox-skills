@@ -85,7 +85,6 @@ import json
 import os
 import re
 import sys
-import tomllib
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable
@@ -366,6 +365,9 @@ def _requirement_names(lists: Iterable[object]) -> set[str]:
 def _record_pyproject(path: Path, reg: Registry) -> None:
     """Its [project] name at its version (a dynamic one is not guessed), and every name it depends
     on, recognised without a version."""
+
+    import tomllib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8", errors="replace"))
     except (OSError, tomllib.TOMLDecodeError):

@@ -26,10 +26,10 @@ run it, so a real call inside an ssh argument is still seen.
 """
 
 import json
-import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import is_shell_tool, strip_data_sink_statements, strip_heredoc_bodies
 
 FULL_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -41,11 +41,11 @@ _REQUIRED = tuple(FULL_PATH.split(":"))
 # the vmid and the `--` is what keeps a SENTENCE about the trap quiet ("a pct exec line with env
 # PATH=..." in some tool's --what argument fired on the first replay over real transcripts), while
 # every real call has both: pct needs `--` before a command that takes options.
-_PCT_EXEC = re.compile(r"(?<![\w-])pct\s+exec\s+\S+(?:\s+--keep-env(?:=\S+|\s+\S+))?\s+--(?=\s)")
+_PCT_EXEC = lazy_re(r"(?<![\w-])pct\s+exec\s+\S+(?:\s+--keep-env(?:=\S+|\s+\S+))?\s+--(?=\s)")
 
 # A PATH assignment: `PATH=` not preceded by a word character, so LD_LIBRARY_PATH= and MYPATH= are
 # not it. The value runs to the first character that ends a shell word.
-_PATH_ASSIGN = re.compile(r"""(?<![\w$])PATH=["']?(?P<val>[^\s'";&|)`]*)""")
+_PATH_ASSIGN = lazy_re(r"""(?<![\w$])PATH=["']?(?P<val>[^\s'";&|)`]*)""")
 
 
 def _missing_dirs(value):
