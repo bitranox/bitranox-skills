@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.18.5]
+
+### Fixed
+
+- Hooks on Python 3.15: `classifier.py` imported `ssl` at every start of the hooks that use it, although
+  it is loaded at first use. Python 3.15 looks up a quoted type of a dataclass field while the class is
+  made. A new test finds such a field on every Python version.
+- Tests of `compare_performance.py` that expect a clear verdict time five runs per side instead of
+  three, so one run slowed down by a busy machine no longer turns them red.
+
 ## [13.18.4]
 
 ### Changed

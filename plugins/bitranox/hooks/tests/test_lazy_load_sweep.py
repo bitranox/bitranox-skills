@@ -88,6 +88,26 @@ def _eager_compiles(tree: ast.AST) -> list[int]:
     return lines
 
 
+def _quoted_fields_naming(tree: ast.AST, modules: set[str]) -> list[int]:
+    """Lines of class fields whose quoted annotation starts with ``<one of modules>.``.
+
+    Python 3.15's dataclass looks such a name up while the class is made, and reading an attribute
+    of a lazy module imports it. Python 3.14 does not, so only this check sees it there."""
+    return [field.lineno for made in ast.walk(tree) if isinstance(made, ast.ClassDef)
+            for field in made.body
+            if isinstance(field, ast.AnnAssign) and isinstance(field.annotation, ast.Constant)
+            and isinstance(field.annotation.value, str)
+            and field.annotation.value.split(".")[0].strip() in modules]
+
+
+def _lazy_names(tree: ast.AST) -> set[str]:
+    """The names a file binds with ``x = lazy_module(...)``."""
+    return {target.id for node in ast.walk(tree)
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+            and ast.unparse(node.value.func) == "lazy_module"
+            for target in node.targets if isinstance(target, ast.Name)}
+
+
 @pytest.fixture(scope="module", params=_FILES, ids=lambda p: p.name)
 def swept(request):
     """(file, its syntax tree, what the probe reported) for one hook file."""
@@ -110,6 +130,11 @@ def test_every_lazy_pattern_compiles_and_every_lazy_module_exists(swept):
 def test_loading_a_hook_imports_no_slow_module(swept):
     path, _tree, report = swept
     assert set(report["loaded"]) & set(_SLOW) - _ALLOWED.get(path.name, set()) == set()
+
+
+def test_no_class_field_names_a_lazy_module_in_quotes(swept):
+    path, tree, _report = swept
+    assert _quoted_fields_naming(tree, _lazy_names(tree)) == [], path.name
 
 
 def test_no_module_of_this_directory_is_lazy(swept):
@@ -141,6 +166,11 @@ def test_the_probe_reports_a_planted_mistake(tmp_path, source, name):
                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     report = json.loads(done.stdout.splitlines()[-1])
     assert report[name] and (name == "bad" or set(report["loaded"]) & set(_SLOW))
+
+
+def test_the_quoted_field_check_sees_a_planted_one():
+    tree = ast.parse("ssl = lazy_module('ssl')\nclass A:\n    a: 'ssl.X | None' = None\n    b: 'X' = None\n")
+    assert _quoted_fields_naming(tree, _lazy_names(tree)) == [3]
 
 
 def test_the_eager_compile_check_sees_a_planted_one():

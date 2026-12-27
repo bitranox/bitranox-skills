@@ -57,6 +57,7 @@ import transcript_turns  # noqa: E402
 
 if TYPE_CHECKING:
     import ssl
+    from ssl import SSLContext
     import subprocess
     import tempfile
     import urllib.error
@@ -295,7 +296,9 @@ class JevClassifier:
     # One TLS context for every request this classifier makes. Building one loads the system
     # certificate store - 12 cost 0.25 s on a Windows dev box - and recall asks up to 30 at once
     # under DEFAULT_DEADLINE, so a context per request spent a large part of that budget on setup.
-    _tls: "ssl.SSLContext | None" = field(default=None, init=False, repr=False, compare=False)
+    # The bare name: Python 3.15's dataclass looks up a quoted "ssl.X" while the class is made, which
+    # imports the lazy `ssl`.
+    _tls: "SSLContext | None" = field(default=None, init=False, repr=False, compare=False)
     _tls_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False,
                                       compare=False)
 
