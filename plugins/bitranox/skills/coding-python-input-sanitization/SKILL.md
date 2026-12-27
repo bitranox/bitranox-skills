@@ -32,6 +32,10 @@ sink. It ships no scripts.
   Two boundaries that read the same value must agree: a form parser checking `[0-9]` beside a
   link parser leaning on the model's lax coercion refuses and accepts different strings.
   Measured on pydantic 2.14.3.
+- **Ask a `Decimal` itself whether it is finite.** `math.isfinite` converts to float first, so it
+  calls the valid `Decimal("1E+999")` infinite, and raises `OverflowError` for the int `10**400`.
+  Use `d.is_finite()` for a `Decimal` and `math.isfinite` for a float, and test that
+  `Decimal("1E+999")` is kept.
 - **Write a case rule per character.** "Upper case only" written as `s == s.upper()` refuses every
   character whose upper case is longer than one character: `chr(0xDF)` (German sharp s) becomes
   `"SS"`, and the ligatures U+FB00-U+FB06 to two or three letters, so such a value can
@@ -88,14 +92,33 @@ Compare element text against `html.escape(s, quote=False)` (the raw text itself 
 ### Shell / subprocess
 
 Use: `subprocess.run([argv...])` no shell; `shlex.split` a user template into list elements.
-Never: `shell=True` with untrusted input; f-string into a shell line. `shlex` builds an argv from
-a string; it is not an escape for a shell line.
+Never: `shell=True` with untrusted input; f-string into a shell line. `shlex.split` builds an argv
+from a string; it is not an escape for a shell line.
+
+**A command printed for a person to paste is a shell sink too.** Quote an outside name in it (a file
+name in a refusal or a hint) with `shlex.quote(name)`, never with `{name!r}`: for `a'$(touch x)`
+repr picks double quotes, and pasted into bash it runs `touch x`. When `name.isprintable()` is
+False, write the word for bash as `$'\xNN...'`, one `\xNN` per byte of `os.fsencode(name)`, so no
+line feed or escape code reaches the terminal. Test the printed word through a real `bash -c`.
 
 ### File path
 
 Use: confine to a base dir by resolving THEN checking: `p = Path(base, name).resolve()`, keep only
 if `p.is_relative_to(base.resolve())`; reject NUL. Never: trust the join to confine -
 `Path(base, "../../etc/passwd")` and `Path(base, "/etc/passwd")` both resolve OUTSIDE base.
+
+**A root job that changes modes or owners in a tree other accounts can write** (`/var/log`, `/tmp`)
+cannot check a path and then use it: an entry can become a symlink in between. `os.walk` works by
+path, `os.fwalk` opens each directory before it checks it, and `os.chmod(name, mode, dir_fd=fd)`
+follows a symlink. On Linux:
+
+- open the root, then each directory relative to its parent's fd (`dir_fd=`), with
+  `O_RDONLY | O_DIRECTORY | O_NOFOLLOW`, and list it with `os.scandir(fd)`;
+- open each file with `O_PATH | O_NOFOLLOW`, and require of its `os.fstat` a regular file, the
+  root's `st_dev` and `st_nlink == 1` (a hard link may name a file outside the tree);
+- change it through that fd: `os.chmod(f"/proc/self/fd/{fd}", mode)`;
+- count an entry that fails that check, vanished or changed kind (`ENOENT`, `ELOOP`, `ENOTDIR`) as
+  skipped, not as a failure, or any account can fail the job, and cap the depth.
 
 ### Deserialization
 
@@ -142,7 +165,8 @@ No Python-specific primitive: refuse the control bytes in every field, as the ge
 - [ ] Numeric and date text from a query or form is checked on the raw string, not left to a
       lax-mode model field; a case rule is written per character
 - [ ] Hand-built HTML: `html.escape(s, quote=False)` in element text, `html.escape(s)` in attributes
-- [ ] Shell via argv, never `shell=True` on untrusted input
+- [ ] Shell via argv, never `shell=True` on untrusted input; a command offered for pasting quotes
+      its names with `shlex.quote`, not repr
 - [ ] No `pickle` / `yaml.load` / `eval` on untrusted data
 - [ ] `csv.reader(f, strict=True)` with `except csv.Error` at the boundary
 

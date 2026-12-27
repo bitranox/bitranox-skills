@@ -231,6 +231,13 @@ These hold in every script, layered or single-file:
   while it is empty.
 - **Never silence a failure with `|| true`.** Handle an expected failure where it is expected:
   `if ! cmd; then ...; fi`, or `cmd || rc=$?` followed by a test of `rc`.
+- **Never end a function or a script on `test && action`.** When the test is false, which is often
+  the normal case, the list's status is 1: as the last line of a script it makes a run that did all
+  its work exit 1, and as the last line of a function it makes the CALL fail, so `set -e` stops the
+  caller there. A loop or branch body that ends the function counts too. `shellcheck` does not
+  report it. Write `if [[ -f "$tmp" ]]; then rm -- "$tmp"; fi`, which returns 0 when the test is
+  false. With another command after it the line does no harm, and a predicate (`is_ready`) ends on
+  its test on purpose: the status is its answer.
 - **Dependencies are checked first:** a `require_cmd` adapter runs `command -v` for each external
   tool at start and exits 127 naming the missing tool.
 - **GNU and BSD tools differ** (`sed -i`, `date`, `stat`, `xargs`, `mktemp`, `readlink -f`): a

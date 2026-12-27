@@ -34,12 +34,15 @@ config is verified from a fresh session:
 ```bash
 cp /etc/network/interfaces /root/interfaces.bak
 # edit /etc/network/interfaces, then dry-run it: ifreload -a -n
-systemd-run --on-active=300 --unit=net-rollback \
+systemd-run --on-active=300 --timer-property=AccuracySec=1s --unit=net-rollback \
     /bin/sh -c 'cp /root/interfaces.bak /etc/network/interfaces && ifreload -a'
 systemd-run --no-block --unit=net-apply ifreload -a
 # reconnect, verify address, route and DNS, then cancel the rollback:
 systemctl stop net-rollback.timer
 ```
+
+`AccuracySec=1s` makes the rollback fire when you expect it: a systemd timer may elapse up to
+1 minute late by default (measured: a 75 s timer fired after 120 s).
 
 A node reached over a VPN that rides the default route loses the tunnel together with the LAN when
 the change fails, so the armed rollback is the way back on a node with no console.
@@ -79,6 +82,28 @@ isolated mount and network namespace, which touches no real interface:
    slave with the bridge on top; present must give both slaves with that NIC as primary
    (`cat /sys/class/net/bond0/bonding/primary`).
 
+## An LACP bond with every link up that still loses packets
+
+One damaged port (a weak transceiver, a bad cable) keeps its link and stays in the bond, so only
+the flows hashed onto it lose frames. It reads as an unstable network: corosync logs
+`Retransmit List`, some connections crawl, and a single ping looks clean. The bond must hash by flow
+(`xmit_hash_policy layer3+4`), which places each ping session by its ICMP id.
+
+1. Ping one peer with about six ids at once, one per ping (`ping -e 7001 ...`, `ping -e 7002 ...`).
+   Loss that stays on some ids and is 0 on the others means one port; if every id is clean, try
+   more ids, since six can miss a port. Never give two running pings the same id: they take each
+   other's replies and both report heavy loss.
+2. Map the ids to ports, in both directions, because the switch picks the port for the replies:
+   `tcpdump -Q out -ni <slave> icmp` on each slave shows which ids it sends, `-Q in` which replies
+   it receives. The suspect is the port that carries the lossy ids and none of the clean ones in
+   one direction. When neither direction gives one, run the same test on the peer's bond.
+3. Repeat with three sizes (`-s 56`, `-s 700`, `-s 1400`). Loss that grows with the size is frames
+   being damaged, not congestion (measured on one bad port: 1.2 %, 6.6 %, 11.6 %).
+4. Confirm on the hardware, at the RECEIVING end of the suspect direction: the FCS or CRC error
+   counter of the switch port for frames the node sends, the CRC counters in `ethtool -S <slave>`
+   for frames it receives. For optics compare the receive power in `ethtool -m <slave>` with a
+   healthy port (measured: -8.2 dBm on the bad port, -2 to -3 dBm on the others).
+
 ## Bridge over an active-backup bond with a WLAN standby slave
 
 A WiFi station may transmit only frames carrying its own MAC. A WLAN standby slave therefore needs
@@ -108,12 +133,13 @@ the WLAN is associated, and the gateway stays unreachable for the whole failover
    takes the lowest port MAC and follows the bond's MAC changes.
 
 Verify after the reboot: `addr_assign_type` reads `1` and vmbr0's MAC equals bond0's. Then test
-the failover behind an automatic restore: arm `systemd-run --on-active=120 ip link set <nic> up`
-first (`<nic>` is the wired slave), then run `ip link set <nic> down`, and watch the bridge MAC
-switch to the radio's. Two limits hold either way. Bridged guests stay dark on the WLAN slave,
-because a station cannot carry their MACs, so it is a host management lifeline only. And the
-host's DHCP address may change on failover, since the new MAC renews its own lease, so reach the
-node by a stable address (a static one, or a VPN address).
+the failover behind an automatic restore: arm
+`systemd-run --on-active=120 --timer-property=AccuracySec=1s ip link set <nic> up` first (`<nic>`
+is the wired slave), then run `ip link set <nic> down`, and watch the bridge MAC switch to the
+radio's. Two limits hold either way. Bridged guests stay dark on the WLAN slave, because a station
+cannot carry their MACs, so it is a host management lifeline only. And the host's DHCP address may
+change on failover, since the new MAC renews its own lease, so reach the node by a stable address
+(a static one, or a VPN address).
 
 ## WLAN that must stay associated: run the supplicant as a unit
 

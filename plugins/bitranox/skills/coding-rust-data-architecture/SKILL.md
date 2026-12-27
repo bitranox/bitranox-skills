@@ -53,6 +53,9 @@ taken from documentation that was not run.
   and JSON `null` both decode to the outer `None` (measured), so `Some(None)` never arrives
   without a custom `deserialize_with`. `&Option<T>` in a signature is
   `Option<&T>` (`ref_option`, pedantic; `ref_option_ref`, pedantic, for `&Option<&T>`).
+  The doc comment of a public `Option` field answers two questions: which configuration or code
+  path makes it `None`, and what the code then does (a fallback, a no-op). "None when not set"
+  answers neither.
 - **Derive helpers can bypass the constructor.** A derived `From`, `Constructor` (derive_more) or
   `Deserialize` on an invariant-bearing newtype builds it without the check; route
   deserialization through `#[serde(try_from = "String")]`.

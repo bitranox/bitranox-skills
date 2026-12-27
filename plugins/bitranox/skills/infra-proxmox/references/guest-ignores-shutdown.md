@@ -9,6 +9,13 @@ the guest agent enabled (`agent: 1`) and running, Proxmox VE sends the shutdown 
 instead (`ch10-qemu/vm-settings-advanced.md`, QEMU Guest Agent), so the ACPI path below does not
 apply.
 
+With `agent: 1` and an agent that does NOT answer, PVE falls back to the ACPI button: it pings the
+agent first, and the `qmshutdown` task log then holds
+`QEMU Guest Agent is not running - VM <id> qga command 'guest-ping' failed - got timeout`. That
+line tells you which path ran; the agent path logs nothing. The shutdown task holds the VM's config
+lock while it waits, so a second `qm shutdown` sent meanwhile dies with
+`can't lock file ... got timeout` and never reaches the guest.
+
 ## Minimal guests: no acpid
 
 A minimal Alpine Linux guest ships no `acpid`, so it ignores the button. Install and enable it:

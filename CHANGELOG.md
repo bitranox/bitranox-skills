@@ -29,6 +29,52 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.19.0]
+
+### Added
+
+- **Shell and ssh**: `compuse-bash` covers live pipes that stay empty, `wait -n`, keep-list
+  deletes, dangling links, `\t` in `grep`, and `sort`/`find` on Windows. `compuse-ssh` covers
+  retries on exit 255, streaming into a remote file, `-J` jumps in refusal checks, process lists
+  that leak secrets, CRLF answers from Windows and access rights on
+  `administrators_authorized_keys`. `coding-bash-clean-architecture` warns about a function or
+  script that ends on `test && action`; `coding-bash-refactoring` about a block placed below a
+  top-level `exit`.
+- **Python**: `coding-python-resilience` explains why a thread cannot be timed out;
+  `coding-python-clean-architecture` lists output and exit-code traps for every CLI;
+  `coding-python-data-architecture` covers classes that hold a secret and `model_copy` with a
+  cached property; `coding-python-input-sanitization` covers printed commands, root jobs in shared
+  trees and `Decimal` checks; also `coding-python-use-modern-libraries` (`click.Choice` with an
+  Enum, a lazy `mcp` subcommand that works with rich-click), `coding-python-textual`,
+  `coding-python-refactoring` and `coding-python-rpyc` (5.x and 6.x do not talk to each other).
+- **Tests**: `process-test-design` gains entries on stand-ins that outlive the run, parameters that
+  are only passed on, thresholds, pins, globs, live data files, stdin hangs and peak memory;
+  `process-test-driven-development` on a RED arm that loads the fixed source.
+- **Any language**: `coding-input-sanitization` on what an elevated process reads from its caller;
+  `coding-failure-modes` on stored times in the future; `coding-resilience` on readiness checks;
+  `coding-full-review` loads the companion of every language in the change, keeps generated files
+  apart, tracks finding ids and sends a reviewer back for files it left out;
+  `coding-performance-review` alternates which arm runs first; also `coding-refactoring`,
+  `coding-use-modern-libraries` and the Rust skills for data architecture and dependencies.
+- **Infrastructure and web**: `infra-proxmox` covers lossy LACP bonds, leftover `-state-` volumes,
+  hookscript mounts after a stop-mode backup, cloned identities, PBS names and an empty
+  `pve-ssl.key`; `infra-proxmox-qemu-windows-storage` covers `StartOverride`;
+  `infra-windows-servicing` a 0-byte payload and WinRE after two quick reboots;
+  `net-firewall-pfsense` testing a resolver change; `web-frontend-responsive-ux` value sliders.
+
+### Fixed
+
+- `infra-windows-servicing` said an administrator's ssh session is not elevated (it is), and that
+  servicing is idle only when no `TiWorker` process exists.
+- `infra-proxmox` said the `die` text of a task arrives verbatim; its newlines become spaces.
+- `coding-python-use-modern-libraries` described a lazy-loading click group whose `get_command`
+  imports the module, which also loads it for `--help`.
+- `compuse-ssh` recommended `stdbuf -oL` for any filter and listed `\t` and `\d` as escapes GNU
+  `grep` knows without `-P`.
+- `process-test-design` said `--cov=` takes an importable module name; a directory or the top-level
+  package is the safe form.
+- Tests of `meta-skill-ab-test` load when one run names several test directories.
+
 ## [13.18.5]
 
 ### Fixed

@@ -106,7 +106,9 @@ src/lending_platform/
 ## Design Principles in Python
 
 **Keep the domain immutable.** Use `@dataclass(frozen=True, slots=True)` for entities and value
-objects.
+objects. With `slots=True` the class attribute `Cls.limit` is the slot's descriptor, not the
+default, so `value == Cls.limit` is never true and nothing raises: read a default from an instance
+or from `dataclasses.fields(Cls)`.
 
 **Use `Protocol` to invert dependencies.** Domain and application layers import only `Protocol`s
 and dataclasses; the `Protocol` lives in the inner layer and the outer layer implements it.
@@ -465,7 +467,7 @@ and run them clean.
 | `port-contracts.md`     | Standard Protocol definitions with full code: UnitOfWork, Outbox, IdempotencyStore, IdProvider, Clock, repository               |
 | `canonical-example.md`  | Complete Money Transfer example (domain through composition)                                                                    |
 | `library-mode.md`       | Library/SDK development: public API, versioning, plugins, packaging                                                             |
-| `script-mode.md`        | Single-file scripts: PEP 723, exit codes, logical layout                                                                        |
+| `script-mode.md`        | Single-file scripts: PEP 723, logical layout. Every CLI: exit codes, `--json` output, broken pipe, click usage errors           |
 | `review-checklists.md`  | REVIEW mode checklists: architecture, reliability, boundaries, observability, tests, error handling, imports                    |
 | `import-enforcement.md` | import-linter contracts in full: layer order, `forbidden` contracts for third-party packages, submodule bans, vacuous contracts |
 

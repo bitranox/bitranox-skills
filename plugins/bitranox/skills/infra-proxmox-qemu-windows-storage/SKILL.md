@@ -102,6 +102,19 @@ entry or BCD. If the disk is not visible in a WinRE `diskpart`, it is the driver
 controller reporting `Status OK` at PnP time; a `CriticalDeviceDatabase` entry for
 `pci#ven_1af4&dev_1004`. All three can hold while the move still fails.
 
+**`Start=0` can also be overruled.** When a boot storage driver's controller is absent at a boot,
+Windows can write `3` (demand start) into the driver's `StartOverride` subkey, which wins, while
+`Start` still reads 0. The tell is `sc.exe qc <driver>` showing `DEMAND_START`. In the last run
+before the move, delete the subkey and shut down cleanly: one more boot without the NEW controller
+writes it back. Measured with the VMware `pvscsi` driver; not tested for `vioscsi`, so read the
+key there rather than assume it:
+
+```powershell
+reg query  HKLM\SYSTEM\CurrentControlSet\Services\<driver>\StartOverride    # absent = nothing to do
+reg delete HKLM\SYSTEM\CurrentControlSet\Services\<driver>\StartOverride /f
+reg query  HKLM\SYSTEM\CurrentControlSet\Services\<driver>\StartOverride    # must fail: key gone
+```
+
 **If it already failed:** one Safe Mode boot repairs the binding for the instance that exists.
 Afterwards clear the flag, or the guest boots Safe Mode forever:
 

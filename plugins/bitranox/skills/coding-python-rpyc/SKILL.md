@@ -132,6 +132,13 @@ For SSL, zero-deploy, service discovery examples see `security-and-connections.m
 | Cross-Python-version connections (2<->3)           | Not supported; 3.x<->3.y works if shared types/modules used                          |
 | Not closing connections (resource leak)            | Use `with rpyc.connect(...) as conn:` or try/finally with `conn.close()`             |
 
+**rpyc 5.x and 6.x do not talk to each other.** `rpyc.connect()` still returns; the first use of
+the connection fails, with `ValueError: invalid message type: 18` on a 6.x client and
+`ValueError: not enough values to unpack (expected 3, got 0)` on a 5.x client (measured, 5.3.1
+against 6.0.2). Run the same major on both ends and cap it in both requirements (`rpyc>=6,<7`, or
+`rpyc>=5,<6` while one end has to stay on 5.x). Check a new connection by fetching `conn.root`,
+not by `connect()` returning.
+
 ---
 
 ## Key Concepts

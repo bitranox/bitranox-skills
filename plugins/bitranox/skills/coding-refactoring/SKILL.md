@@ -108,7 +108,8 @@ limits win over its fallback targets.
    helper's tests), all passing, no assertion changed, the gate green. Where the inputs can be
    enumerated or generated, run old and new side by side on the same inputs: `diffbehave.py`
    (same home) runs two commands on the same stdin cases and diffs what they did, or keep the old
-   body under a test-only name and compare both in a test.
+   body under a test-only name and compare both in a test. Read a pure move with
+   `git diff --color-moved` (`references/refactoring-job.md`, "Splitting a module").
 4. **Check what the compiler or type checker cannot see** (the next section) before the last step
    of a move deletes anything.
 

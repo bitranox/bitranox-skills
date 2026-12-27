@@ -158,6 +158,25 @@ history it observed pins the loss as expected behaviour. Test the callback from 
 Measured (textual 8.2.8): `call_from_thread` from `on_mount` raised the error above; from a
 `threading.Thread` it returned the callable's result.
 
+### A scroll, a refit and a picture that come out differently than asked
+
+Measured on textual 8.2.8.
+
+- `scroll_to(..., animate=False)` still waits for the next refresh: `scroll_y` read right after it
+  is the old value, and a rewind beside a text update can paint one frame of the new text still
+  scrolled. Pass `immediate=True` (also on `scroll_home` and `scroll_end`) to apply it at once.
+- A disabled `OptionList` option draws at 38% alpha (`$text-disabled`), so a header row made
+  `disabled=True` to keep the cursor off it is dimmed too. Style `option-list--option` and
+  `option-list--option-disabled` alike when it must not be.
+- `App.export_screenshot()` and `save_screenshot()` lay the SVG out at a fixed 20px font: every x
+  position is computed from it, so editing `font-size` or the font family in the file misplaces the
+  text. Scale the whole picture instead.
+- A test that calls `pilot.resize_terminal(...)` and one `pilot.pause()` can read a view that refits
+  in its resize handler at the OLD width, on a slow machine only. Have the view expose the width it
+  was last fitted to and pause in a bounded loop until it equals the widget's `size.width` (already
+  new after that one pause), failing with both numbers. To reproduce the race delay the refit with
+  `set_timer(0.3, ...)`: `pause()` already drains `call_later`, so that one stays green.
+
 ### The vendored docs carry one local fix
 
 `widgets/progress_bar.md` diverges from upstream by two lines, deliberately. Its reactive-attributes

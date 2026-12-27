@@ -29,6 +29,8 @@ APPLIES - an untrusted boundary, data from outside your control:
   cache, state or a next-page URL read back from disk. It skipped every check the live path runs
   unless the read-back is parsed through the same boundary model, so put the check in that model
   (bitranox:coding-data-architecture, Definition of Done)
+- what an elevated process reads from the account that started it - see "Elevated code reads what
+  the caller controls"
 
 DOES NOT APPLY - internal seams between trusted code:
 - a domain/application function called by your own validated code
@@ -121,6 +123,39 @@ tries each base64 alphabet in turn reads a mixed blob differently from Python co
 it first. Review rounds that probe one input at a time find these one mismatch per round: when
 successive rounds keep finding one more, stop probing by hand and build the replica.
 
+## Elevated code reads what the caller controls
+
+A program that relaunches itself with more rights (UAC `runas`, `sudo`), or an installer run as
+administrator, still takes input the unprivileged account can change, before its own checks run.
+List every one and close it:
+
+- **The program itself.** An interpreter, package or script the user can write is the user's code.
+  Run the elevated copy from an installation only administrators can write.
+- **Start folder.** With no folder given, Windows `ShellExecuteEx` starts the copy in the caller's
+  folder (measured between two elevated processes, not through a real UAC prompt), where a loader
+  that searches upward finds a planted `.env` or package. Start it in a folder only administrators
+  can write.
+- **Environment.** On Windows a user's own variables reach the elevated copy, so `PYTHONPATH` can
+  run a planted `sitecustomize.py` first. Start `python.exe -I -m <pkg>` itself, not a launcher
+  `.exe`, which still honours `PYTHONPATH` (measured on Windows with uv's launcher), and PowerShell
+  with `-NoProfile`. Ignore the app's own override variables.
+- **The user's configuration and arguments.** Read only the bundled defaults and the
+  administrator-owned files. A command handed on for the elevated copy to run goes through as data
+  that copy parses, never as extra switches, and never with a secret in it.
+- **The programs it starts.** Ask the same of each child: it may load the account's profile or
+  modules in its own way.
+
+**Mark the relaunch.** Pass the copy a hidden flag, and when it is set and the rights are still
+missing, stop with one error. Where elevation grants nothing (UAC switched off for a standard user)
+an unguarded "not elevated, so relaunch" never ends.
+
+**Creating a folder below one that users can write** (`%ProgramData%`, `/tmp`): a user may have put
+a link or junction at that name first, so `mkdir -p` followed by setting rights by path changes the
+rights of the link's target. Go down one component at a time, refuse a link or a foreign owner,
+create a missing folder with its final rights in the create call, and set rights on an existing one
+through a handle opened without following links. Files already inside keep their own rights: write
+each file under a new name there and rename it into place.
+
 ## On the way OUT - escape at the SINK, for that sink's context
 
 The same value is safe for one sink and dangerous for another, so escaping belongs at the sink, not
@@ -173,6 +208,8 @@ it keeps.
 - [ ] Every read-back of a stored outside value (cache hit, 304, state on disk) passes the same
       checks as the live input
 - [ ] CR/LF + control chars stripped before writing user data to a log line or response header
+- [ ] An elevated relaunch starts in an admin-only folder, ignores the caller's environment and user
+      configuration, and carries a flag that stops a second relaunch
 - [ ] Internal library calls NOT re-sanitized (type contract trusted)
 
 ## Common mistakes

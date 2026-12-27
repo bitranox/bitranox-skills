@@ -57,6 +57,23 @@ volume lives depends on the storage, so take it from `pct config <id>` if you ne
 6. **The application's own site data.** Registrations, presets and any address the service
    advertises. Blank an address rather than keep the source's, so a premature start fails loudly
    instead of answering for the machine still serving that site.
+7. **Docker containers.** A container with a `restart:` policy starts again with the environment it
+   was CREATED with (the source's addresses, names and tokens), whatever the compose and `.env`
+   files say after your edits. After the first start, and before any client can reach the copy,
+   recreate every stack (`docker compose down && docker compose up -d`), then check each variable
+   you changed by name: `docker exec <container> printenv <VAR>`. Do not dump the whole
+   environment, which can hold secrets.
+
+On a CT or VM cloned from one base, two more identities are shared, and neither shows an error:
+
+- **The iSCSI initiator name**, `/etc/iscsi/initiatorname.iscsi`. A target takes two machines with
+  one name for one host. Write a new one before the first login to a target:
+  `echo "InitiatorName=$(iscsi-iname)" > /etc/iscsi/initiatorname.iscsi`, then restart `iscsid`.
+- **root's own key pair**, `/root/.ssh/id_*`. Every clone can log in wherever the first one can.
+  Generate a new pair per clone and authorize each one where it is needed.
+
+To find what else a base passes on, run `sha256sum` over the per-machine files on two clones
+(add `/etc/hostid` where ZFS is in use): an equal hash is an identity they still share.
 
 Archive everything you remove into a dated tar inside the guest rather than deleting it, so a
 wrong call about whose data it was costs one restore.

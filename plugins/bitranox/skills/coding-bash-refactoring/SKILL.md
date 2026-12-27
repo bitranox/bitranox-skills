@@ -61,6 +61,13 @@ the one home of the numbers. Measuring them in Bash:
   (`uc__deploy read_config`), and `trap '...' ERR`, `complete -F`, `export -f` and `declare -f`
   hold a name as text. Search the bare word across the repository (`grep -rnw -- name .`), not
   only the call sites, and rename every hit.
+- **A block placed below a top-level `exit` never runs.** `bash -n` passes and the script still
+  exits 0; shellcheck says so only at info level (SC2317), which `-S warning` hides. Before you
+  add code at the end of a script, list every `exit` and `exec`
+  (`grep -nE '(^|[;&|[:space:]])(exit|exec)\b' script.sh`) and look for one that always runs:
+  outside every function and branch, and not an `exec` that only redirects. Insert above it, or at
+  the end when there is none. Record a failure the way the file does (`|| rc=1` before an
+  `exit "$rc"`), then run the script and check the block's effect.
 
 ## Proving the refactor changed nothing
 

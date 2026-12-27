@@ -70,6 +70,13 @@ the platform's own disk, memory and CPU figures.
   range check, and never put the refused value into the error; name the field and the allowed
   range. Test a value just over the cap, a huge integer, infinity and NaN, and run the test on the
   platform with the low limit too.
+- **Readiness is an ANSWERED request, not a socket file and not a connect.** A unix socket file
+  outlives the server that made it, so testing for the file passes on a dead one. A connect
+  succeeds as soon as the server listens, before it serves: the kernel queues the connection with
+  nobody accepting it, and a start that then hangs reads as up. Send the cheapest real request (a
+  ping, a greeting, a health URL) under a short timeout, repeat it up to an overall deadline, and
+  count only an answer that means "serving": a 503 is not one. Test the check against a fake that
+  listens and never answers (not ready) and against one that answers (ready).
 - **Health-check, evict, replace.** Probe a member before/while using it; drop a faulty, flaky, or
   slow one and pull in a fresh one. Track per-member success/failure and evict on a failure ratio,
   not just on a hard-dead connection.

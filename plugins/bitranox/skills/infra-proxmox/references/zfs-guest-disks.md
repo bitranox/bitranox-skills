@@ -29,6 +29,24 @@ destroy the later ones for you. Delete every later snapshot first, newest first
 (`qm delsnapshot <vmid> <name>`), then roll back. Those snapshots are GONE afterwards; if you may
 still need one, clone it out first (next section).
 
+## `qm snapshot --vmstate 1` fails with `dataset already exists`
+
+A snapshot with RAM first allocates the volume `<pool>/vm-<vmid>-state-<snap>` and only then writes
+the snapshot into the conf. A run that dies in between leaves the volume with no snapshot naming it,
+and every later try with that snapshot name fails with `dataset already exists`. PVE does not show
+the leftover: `qm listsnapshot` and `qm delsnapshot` do not know it, and `qm rescan` skips
+`-state-` volumes. A snapshot still being taken looks the same, so first make sure no task of the VM
+is running. Then look for the volume, and destroy it only when it is provably unused:
+
+```bash
+pvesh get /nodes/<node>/tasks --vmid <vmid> --source active    # must succeed, no task
+qm listsnapshot <vmid>          # must succeed AND not list <snap>; otherwise stop here
+zfs list -H -o name -t volume | grep -- '/vm-<vmid>-state-<snap>$'
+zfs destroy <the name printed>  # without -f or -r
+```
+
+If the snapshot is listed, the volume is its saved RAM: remove both with `qm delsnapshot`.
+
 ## Full clone from a snapshot
 
 `qm clone <vmid> <newid> --snapname <snap> --full` cannot copy from a `zfspool` snapshot: the

@@ -57,7 +57,7 @@ my $rpcenv = PVE::RPCEnvironment->setup_default_cli_env();
 $rpcenv->fork_worker('mytask', '100', 'root@pam', sub {
     print "doing the work\n";                 # goes to the task log
     log_warn("something worth flagging\n");   # counted as a warning
-    die "the reason it failed\n";             # becomes the task status, verbatim
+    die "the reason it failed\n";             # becomes the task status, on one line
 });
 ```
 
@@ -65,7 +65,9 @@ $rpcenv->fork_worker('mytask', '100', 'root@pam', sub {
   `systemd-run --collect --no-block <helper>`; no TTY is needed. Passing `background => 1` to
   `fork_worker` instead lets the worker be killed along with the transient unit, and the task then
   ends `received interrupt`.
-- **The status is the full `die` text, untruncated.** End it in `"\n"`, or Perl appends
+- **The status is the whole `die` text, on one line.** Nothing is cut, but `fork_worker` turns every
+  newline inside it into a space. `print` a multi-line explanation first (the task log keeps its
+  lines), then `die` with one short sentence. End it in `"\n"`, or Perl appends
   ` at <file> line <N>.` to what the user reads.
 - **Warnings and a `die` do not combine.** With warnings followed by a `die`, the status shows
   only the die text and the warning count is lost. With N `log_warn` calls and no `die`, the status

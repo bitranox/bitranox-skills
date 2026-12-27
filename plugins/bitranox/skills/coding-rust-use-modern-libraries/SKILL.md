@@ -22,6 +22,13 @@ RustSec advisory database.
 - **Feature-gate optional heavy deps** so a lightweight consumer can opt out (`[features]` +
   `#[cfg(feature = "...")]`), rather than pulling a web framework or rich-CLI crate into every
   build.
+- **Declare every dependency feature a crate uses in that crate's own `Cargo.toml`.** Cargo builds
+  a dependency once, with the union of the features the selected crates ask for. A crate that uses
+  a feature it never declared therefore compiles in `cargo check --workspace`, because a sibling
+  enables it, and fails alone (measured, E0425). After a dependency change, or
+  when code starts to use a feature-gated item, run `cargo check -p <crate>` for each touched
+  crate, one call per crate, beside the workspace gate. Read the declaration too: the single-crate
+  check also passes when another dependency of that crate enables the feature (measured).
 - Forking/extending an upstream crate: keep changes at the edges (new files, additive methods,
   existing extension points) rather than editing core types, to keep the merge-conflict surface
   small.

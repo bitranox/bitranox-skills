@@ -1,7 +1,8 @@
-# The firewall's own DNS: Tailscale Accept DNS and a stuck pfSense-upgrade
+# The firewall's own DNS, and testing a resolver change
 
-Read from SKILL.md's Diagnose table: both show as public names that do not resolve on the box
-itself while LAN clients notice nothing. `doctor` reports both.
+Read from SKILL.md's Diagnose table. The first two sections show as public names that do not
+resolve on the box itself while LAN clients notice nothing; `doctor` reports both. The last one is
+about what LAN clients get.
 
 ## Tailscale's Accept DNS has to be turned off twice
 
@@ -23,3 +24,27 @@ package-metadata job runs `pfSense-upgrade`, hangs on a repository it cannot res
 the upgrade lock, and every later check then reports another instance. Fix the box's DNS first
 (`doctor`). Remove a lock only once the box resolves public names and no `pfSense-upgrade` process
 is still running (`ps -ax | grep '[p]fSense-upgrade'`).
+
+## Testing a resolver change: compare the status, not `dig +short`
+
+`dig +short` prints nothing for `NXDOMAIN` (the name does not exist) and for an empty `NOERROR` (the
+name exists, without that record type). The difference breaks clients: some resolvers, musl's in
+Alpine containers among them, take `NXDOMAIN` on the AAAA query as "no such host" although the A
+record is there. Observed with `local-zone: "<domain>" typetransparent`, which passes the AAAA query
+of a name that has only a local A record upstream, where the name does not exist.
+
+For every overridden name, query A, AAAA, TXT and MX before and after the change and compare the
+status and the records:
+
+```bash
+for t in A AAAA TXT MX; do
+  echo "== $t"; dig +noall +comments +answer @<resolver> <name> $t | grep -E 'status:|IN'
+done
+```
+
+An internal-only name must answer `NOERROR` for every type. The zone type `transparent` gives that:
+for a name with local data it answers a missing type itself with an empty `NOERROR`
+(`unbound.conf` manual). For the same reason it hides every other public record (MX, TXT, AAAA, CAA)
+of an overridden name that also exists outside: keep `transparent` and add those records as
+`local-data` too. `typetransparent` would show them, but brings the `NXDOMAIN` back for the
+internal-only names.

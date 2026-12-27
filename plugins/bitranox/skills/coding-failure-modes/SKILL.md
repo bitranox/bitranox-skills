@@ -36,13 +36,21 @@ fails without an error.
 | 9  | Locale and convention        | Which decimal sign, date order, alphabet, sort order, time zone, encoding?    | `12,5` read as text; an A-to-Z index that drops names starting with another script |
 | 10 | Platform and configuration   | Which operating system, filesystem, version, permission, unset setting?       | A rename across filesystems; an optional setting absent in production              |
 
-Five of them hide behind the normal case:
+Six of them hide behind the normal case:
 
 - **Axis 2 is not axis 1.** A rule over a span or a share ("below 5 for the last 3 minutes",
   "no login in 30 days", "more than 10% of the rows") has a number of samples behind it.
   Decide the fewest samples that may carry the verdict and, for a span, the widest gap between
   two of them. Checking that the samples reach both ends of the span says nothing about what
   lies between.
+- **Axis 4 includes a stored time that lies in the future.** The clock ran ahead when it was
+  written, or it is behind now; one reading cannot tell which. A freshness test `now - t < max`
+  passes for the whole lead plus `max`, so a cache tests `0 <= now - t < max` and reloads. A
+  cooldown must not use that test, since failing it means acting at once, and must not clamp the
+  stored time to now and save it: one run on a clock that is behind moves it back for good, and
+  the action repeats too early. Keep the original time and save beside it when it was first seen
+  in the future: count the cooldown from that sighting while the stored time is still ahead, and
+  from the stored time, dropping the sighting, once the clock has passed it.
 - **Axis 8 includes names the environment changes for you.** The same object can be reported
   under another identifier depending on what happened before it (a renamed temporary file, an
   event that carries a different code when another one preceded it, a path with and without a
