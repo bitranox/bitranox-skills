@@ -1,13 +1,25 @@
-"""Process helpers the suite shares: is a pid still running, clean up after a failed test, SIGINT on a marker.
+"""Helpers the suite shares: run git, is a pid still running, clean up after a failed test, SIGINT on a marker.
 
 Imported by its bare name (conftest puts this directory on sys.path), never as tests.<module>:
-a bare `pytest` run does not make `tests` a package.
+a bare `pytest` run does not make `tests` a package. Never import a helper from `conftest`: every tests
+directory has one, and a run over several directories hands out whichever was loaded last.
 """
 import os
 import signal
+import subprocess
 import threading
 import time
 from pathlib import Path
+
+
+def git(repo: Path, *args: str) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@x"})
+    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,  # nosec B603
+                          encoding="utf-8", env=env, check=False)
+    assert proc.returncode == 0, f"git {' '.join(args)}: {proc.stderr}"
+    return proc.stdout.strip()
 
 
 def alive(pid):

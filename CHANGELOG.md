@@ -73,6 +73,7 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   `grep` knows without `-P`.
 - `process-test-design` said `--cov=` takes an importable module name; a directory or the top-level
   package is the safe form.
+- Tests of `meta-skill-ab-test` load when one run names several test directories.
 
 ## [13.18.2]
 

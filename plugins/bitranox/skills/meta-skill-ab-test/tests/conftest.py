@@ -1,7 +1,6 @@
 """Put scripts/ and this dir on sys.path; provide the fake claude binary, a scratch workpiece and a skills repo."""
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -14,6 +13,8 @@ SCRIPTS = HERE.parent / "scripts"
 for _dir in (SCRIPTS, HERE):
     if str(_dir) not in sys.path:
         sys.path.insert(0, str(_dir))
+
+from abproc_testkit import git as _git  # noqa: E402
 
 FIXTURES = HERE / "fixtures"
 FIXTURE_SUFFIX = ".fixture"
@@ -28,16 +29,6 @@ WINDOWS_SKIP_REASON = "the A/B harness is Linux only (POSIX fake claude binary, 
 def _skip_on_windows() -> None:
     if sys.platform == "win32":
         pytest.skip(WINDOWS_SKIP_REASON)
-
-
-def _git(repo: Path, *args: str) -> str:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t",
-                "GIT_COMMITTER_EMAIL": "t@x"})
-    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,  # nosec B603
-                          encoding="utf-8", env=env, check=False)
-    assert proc.returncode == 0, f"git {' '.join(args)}: {proc.stderr}"
-    return proc.stdout.strip()
 
 
 @pytest.fixture

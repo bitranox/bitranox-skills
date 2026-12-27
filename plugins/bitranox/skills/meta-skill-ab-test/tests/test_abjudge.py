@@ -8,7 +8,7 @@ from pathlib import Path
 
 import abjudge
 import pytest
-from conftest import _git
+from abproc_testkit import git as _git
 
 SKILL = "coding-sample-skill"
 RUN_A, RUN_B = "sample-p1-r5", "sample-p1-r7"
