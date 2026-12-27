@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.18.4]
+
+### Changed
+
+- `coding-python-pwshpy`: the install section gives the full uv lines with pwshpy's own Python and the
+  package cooldown, says to install or update uv first, and shows the cooldown for a project that uses
+  the library. The pip line is gone. The help commands name a form that works for each kind of install.
+
 ## [13.18.3]
 
 ### Changed
