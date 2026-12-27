@@ -108,13 +108,14 @@ that names the step (config, ssh, share mapping, sync or timeout).
 
 ### Executables (`make build-exe`, and `make release` attaching them)
 
-A `[tool.bmk.nuitka]` table in `pyproject.toml` asks for onefile executables compiled with Nuitka;
+A `[tool.bmk.nuitka]` table in `pyproject.toml` asks for standalone executables compiled with Nuitka;
 `make release` then builds every target before it pushes anything and, after creating the GitHub
 release, uploads them plus a `SHA256SUMS` file. `make build-exe` builds them without a release.
 
 ```toml
 [tool.bmk.nuitka]
 targets = ["windows-x86_64", "linux-x86_64-manylinux", "linux-x86_64-debian"]
+form = "onefile"            # optional (default), or "folder"
 entry = "mytool"            # optional, a [project.scripts] name; default the first one
 nuitka-args = []            # optional, extra Nuitka flags; what is refused is listed below
 include-package-data = true # optional (default): ship the entry package's data files
@@ -130,10 +131,20 @@ include-package-data = true # optional (default): ship the entry package's data 
   `--script-name` and `--main-entry-point`, also abbreviated as Nuitka reads them (`--output-fi`);
   and a bare word or `--`, which Nuitka would read as the file to compile, so
   `["--include-package-data", "mytool"]` is refused and `["--include-package-data=mytool"]` is not.
-  bmk has no folder (standalone) build. To try one, run `python -m nuitka --mode=standalone` by
-  hand on the build host, and keep no launcher script named after the package in the launcher's
-  folder: Nuitka takes that file for the package and stops with
-  `'<pkg>' is a module not a package, cannot have package data`.
+- `form = "folder"` builds a folder with the program and its libraries in place of a single file,
+  for every executable of the table (needs a bmk whose CHANGELOG lists it; an older one refuses the
+  key, exit 78). It comes out as one archive holding one folder: `mytool-1.2.3-windows-x86_64.zip`
+  starts with `mytool-1.2.3\mytool.exe`, `mytool-1.2.3-linux-x86_64-glibc2.28.tar.gz` with
+  `mytool-1.2.3/mytool.bin`. Take it when the start time of a onefile program matters (that one
+  unpacks itself to a temporary folder at each start). The `.bin` is needed: Nuitka stops with
+  `data file to be placed in distribution as 'mytool' conflicts with executable 'mytool'` when a
+  Linux program is named like the package whose data files it ships. `--output-folder-name` is then
+  refused in `nuitka-args` too, and a version may have at most 98 characters.
+- Building by hand with `python -m nuitka --mode=standalone`: keep no launcher script named after
+  the package in the launcher's folder. Nuitka takes that file for the package and stops with
+  `'<pkg>' is a module not a package, cannot have package data`. On Linux, name the program
+  `--output-filename=<name>.bin` too: named like the package, it runs into the data file conflict
+  above.
 - Several executables from one project (a console and a window program, like `python.exe` and
   `pythonw.exe`) go under `executables` instead of `entry` (the two together are refused):
 
@@ -156,7 +167,7 @@ include-package-data = true # optional (default): ship the entry package's data 
   once with `--version`, so a window program must exit 0 on `--version` without a console.
 - That `--version` run is the first time the compiled program imports its dependencies, and it
   catches what the compile does not:
-  - A onefile build carries a package's metadata only when Nuitka sees it asked for, so a
+  - A build carries a package's metadata only when Nuitka sees it asked for, so a
     dependency that reads its own version on import (`importlib.metadata.version()`,
     `Distribution.from_name()`) can die with `PackageNotFoundError`. Add one
     `--include-distribution-metadata=<distribution name>` per such package to `nuitka-args`;
@@ -172,8 +183,8 @@ include-package-data = true # optional (default): ship the entry package's data 
   name: a letter or digit first, then only letters, digits and `. _ + -`, at most 64 characters.
   Any other name is refused before anything builds, exit 78, from `entry`, an `executables` item,
   `ARGS="--entry NAME"` and the first `[project.scripts]` name alike. The version goes into the
-  file names too: one with an epoch (`1!2.0`) or over 105 characters is refused before anything
-  builds, exit 22.
+  file names too: one with an epoch (`1!2.0`) or over 105 characters (98 with
+  `form = "folder"`) is refused before anything builds, exit 22.
 
 - Targets are `<os>-<arch>[-<base>]`. Linux targets build in docker on this machine (docker and uv
   on PATH): `manylinux` is the oldest-glibc build (manylinux_2_28 by default, for old

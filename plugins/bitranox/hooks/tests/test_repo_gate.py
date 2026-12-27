@@ -1015,10 +1015,15 @@ def test_an_added_line_that_looks_like_a_file_header_is_still_judged(tmp_path, m
     assert _denylisted(root) == ["  new.md:2: denylisted infra term 'acmeinternal-host'"]
 
 
-def test_a_path_git_quotes_is_still_judged(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", [
+    "caf\xe9.md",
+    pytest.param('say "hi".md', marks=pytest.mark.skipif(
+        sys.platform == "win32", reason="Windows allows no double quote in a file name")),
+])
+def test_a_path_git_quotes_is_still_judged(tmp_path, monkeypatch, name):
     root = _published_with_term(tmp_path, monkeypatch)
-    _stage_text(root, 'say "hi".md', "via acmeinternal-host\n")
-    assert _denylisted(root) == ["  say \"hi\".md:1: denylisted infra term 'acmeinternal-host'"]
+    _stage_text(root, name, "via acmeinternal-host\n")
+    assert _denylisted(root) == ["  %s:1: denylisted infra term 'acmeinternal-host'" % name]
 
 
 def test_a_text_file_marked_binary_is_still_judged(tmp_path, monkeypatch):

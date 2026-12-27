@@ -109,7 +109,7 @@ forwarded (e.g. `make push fix login bug`). Most have short aliases.
 | `make release` \| `r`                   | Tag `v` + the current version, push, make the entry (GitHub or a Gitea); needs a `test-all` pass                    |
 | `make ship` \| `sh`                     | push -> test-all if needed -> release -> wait for a tag-triggered release workflow; `--ci` adds a dispatched CI run |
 | `make build` \| `bld`                   | Build wheel + sdist                                                                                                 |
-| `make build-exe` `[TARGET="..."]`       | Compile onefile executables with Nuitka (`references/windows-and-executables.md`)                                   |
+| `make build-exe` `[TARGET="..."]`       | Compile standalone executables with Nuitka (`references/windows-and-executables.md`)                                |
 | `make clean` \| `cl`                    | Remove build artifacts and caches                                                                                   |
 | `make clean-all`                        | Remove build artifacts, caches AND every virtualenv (`.venv*`)                                                      |
 | `make dependencies` \| `deps` `[-u]`    | Check (or `--update`) project dependencies                                                                          |

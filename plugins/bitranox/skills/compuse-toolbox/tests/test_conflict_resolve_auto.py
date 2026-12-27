@@ -456,15 +456,20 @@ def test_the_repo_variables_a_git_hook_exports_do_not_redirect_the_lookup(tmp_pa
     assert code == 0, err
 
 
+# Base, ours and theirs that histogram and myers cut into different hunks. Many such inputs stop
+# differing with another git (2.54 changed how histogram shifts a hunk); these differ on both sides
+# of that change.
+_CUT_DIFFERENTLY = ("c\nb\nb\n", "b\nc\nb\n", "b\nb\nb\n")
+
+
 def test_a_conflict_cut_by_the_histogram_diff_is_reproduced(tmp_path):
-    # `git merge` uses histogram; for these three versions myers cuts another hunk.
-    f = _conflict(tmp_path, "c\n}\nb\n", "b\nc\nb\n", "c\n", name="m.txt")
+    f = _conflict(tmp_path, *_CUT_DIFFERENTLY, name="m.txt")  # `git merge` uses histogram
     shown = IO.diff3_form(f, f.read_bytes(), ("HEAD", "other"))
     assert shown is not None and b"|||||||" in shown
 
 
 def test_a_conflict_cut_by_the_myers_diff_is_reproduced(tmp_path):
-    f = _conflict(tmp_path, "c\n}\nb\n", "b\nc\nb\n", "c\n", name="m.txt")
+    f = _conflict(tmp_path, *_CUT_DIFFERENTLY, name="m.txt")
     histogram = f.read_bytes()
     _git(f.parent, "merge", "--abort")
     _git(f.parent, "merge", "-q", "-X", "diff-algorithm=myers", "other", check=False)
@@ -475,7 +480,7 @@ def test_a_conflict_cut_by_the_myers_diff_is_reproduced(tmp_path):
 
 def test_a_hand_edited_merge_style_file_is_refused_with_the_edit_kept(tmp_path):
     f = _additions(tmp_path)
-    f.write_text(f.read_text() + "# a fix made by hand\n")
+    f.write_bytes(f.read_bytes() + b"# a fix made by hand\n")
     assert "--conflict=diff3" in _refused(f)
 
 
@@ -523,7 +528,8 @@ def test_a_diff3_file_outside_a_merge_is_refused(tmp_path):
 
 def test_an_edit_outside_the_hunks_of_a_diff3_file_is_kept(tmp_path):
     f = _conflict(tmp_path, *FIXTURES, style="diff3")
-    f.write_text(f.read_text().replace("# note", "# my note"))
+    # In bytes: on Windows write_text turns every line end into CRLF, which edits each hunk too.
+    f.write_bytes(f.read_bytes().replace(b"# note", b"# my note"))
     code, _out, err = _auto(f)
     assert code == 0, err
     assert "# my note" in f.read_text() and f.read_text().count("@pytest.fixture") == 2
@@ -531,7 +537,7 @@ def test_an_edit_outside_the_hunks_of_a_diff3_file_is_kept(tmp_path):
 
 def test_an_edit_inside_a_diff3_hunk_is_refused(tmp_path):
     f = _conflict(tmp_path, *FIXTURES, style="diff3")
-    f.write_text(f.read_text().replace("return 1", "return 7"))
+    f.write_bytes(f.read_bytes().replace(b"return 1", b"return 7"))
     assert "edited since the merge" in _refused(f)
 
 
@@ -592,16 +598,21 @@ def test_a_large_hunk_of_repeated_blank_lines_is_judged_without_comparing_them()
 
 
 def test_two_long_lists_of_additions_are_compared_in_linear_time():
-    """The ratio, not a limit: eight times the lines may not cost anything near 64 times the work."""
-    def cost(n):
+    """The ratio, not a limit: the same lines in one list may not cost far more than in eight.
+
+    Both arms judge the same number of lines, so linear work takes equally long in both and
+    quadratic work eight times as long in the large one. One small call alone ends within a tick
+    of a coarse clock (15.6 ms on Windows) and reads as 0 seconds."""
+    def cost(n, calls):
         ours, theirs = ["a%d = 1\n" % i for i in range(n)], ["b%d = 1\n" % i for i in range(n)]
         best = float("inf")
         for _ in range(3):
             began = time.process_time()
-            assert J(ours, [], theirs).shape is A.Shape.ADD_ADD
+            for _ in range(calls):
+                assert J(ours, [], theirs).shape is A.Shape.ADD_ADD
             best = min(best, time.process_time() - began)
         return best
-    assert cost(12000) < 28 * max(cost(1500), 1e-3)
+    assert cost(12000, 4) < 3 * cost(1500, 32)
 
 
 # --- the parse check ----------------------------------------------------------------------------
