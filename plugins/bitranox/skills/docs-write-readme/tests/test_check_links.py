@@ -639,8 +639,11 @@ def _one_core():
         os.sched_setaffinity(0, allowed)
 
 
-def _seconds(work, text):
-    """CPU seconds of one call, without Python's garbage collector.
+_GROWTH = 8  # the large text is this many times the small one
+
+
+def _seconds(work, text, calls=1):
+    """CPU seconds of `calls` calls, without Python's garbage collector.
 
     The collector also walks the objects the rest of the test run keeps alive, and the large text
     triggers it more often than the small one: with a million objects in memory a linear scan
@@ -650,7 +653,8 @@ def _seconds(work, text):
     gc.disable()
     try:
         start = time.process_time()
-        work(text)
+        for _ in range(calls):
+            work(text)
         return time.process_time() - start
     finally:
         if was_enabled:
@@ -658,12 +662,16 @@ def _seconds(work, text):
 
 
 def _arm_times(work, small, large):
-    """CPU seconds for both texts, from the round with the middle ratio.
+    """CPU seconds for the same amount of text in both arms, from the round with the middle ratio.
+
+    The small text is scanned _GROWTH times per round, so a linear scan takes equally long in both
+    arms. A single small scan ends within one tick of a coarse clock (15.6 ms on Windows) and then
+    reads as 0 seconds, which no large arm stays under.
 
     The arms take turns: a machine that changes speed once spoils one round of three, while the
     best time of each arm on its own would pair a fast small arm with a slow large one."""
     with _one_core():
-        rounds = [(_seconds(work, small), _seconds(work, large)) for _ in range(3)]
+        rounds = [(_seconds(work, small, _GROWTH), _seconds(work, large)) for _ in range(3)]
     rounds.sort(key=lambda arms: arms[1] / arms[0] if arms[0] > 0 else float("inf"))
     return rounds[1]
 
@@ -684,16 +692,16 @@ def _links(text):
     (cl.badge_text, "", "<title>", ""),
 ])
 def test_time_grows_linearly(work, head, unit, tail):
-    small, large = _arm_times(work, *(head + unit * count + tail for count in (4000, 32000)))
-    assert large < 0.05 or large < 25 * small
+    small, large = _arm_times(work, *(head + unit * count + tail for count in (4000, 4000 * _GROWTH)))
+    assert large < 0.05 or large < 3 * small
 
 
 def test_the_growth_check_sees_a_quadratic_scan():
     def scan(text):
         return [sum(1 for _ in text) for _ in range(len(text) // 200)]
 
-    small, large = _arm_times(scan, "a" * 4000, "a" * 32000)
-    assert large >= 0.05 and large >= 25 * small
+    small, large = _arm_times(scan, "a" * 4000, "a" * 4000 * _GROWTH)
+    assert large >= 0.05 and large >= 3 * small
 
 
 @pytest.mark.parametrize("url", ["http://[bad/x", "//[x", "http:///x", "http://h:99999/"])

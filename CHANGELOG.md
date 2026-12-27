@@ -29,6 +29,22 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.18.2]
+
+### Fixed
+
+- Tests only, no change to a skill or hook: five tests that failed in the nightly CI run on git 2.54
+  and newer or on Windows pass there again.
+  - `compuse-toolbox`: the test for a conflict cut by the myers diff used an input on which git 2.54
+    and newer cut the same hunk with both algorithms. The new input differs before and after that
+    git change.
+  - `compuse-toolbox`: a test that edits a conflicted file outside its hunks wrote it in text mode,
+    which on Windows changed every line end, so the hunks counted as edited too.
+  - `repo-gate`: the test for a path git quotes used a double quote, which Windows allows in no file
+    name. A name with an accented letter now covers the case on every system.
+  - `docs-write-readme`, `compuse-toolbox`: two growth tests timed a scan shorter than one tick of
+    the Windows clock and compared against 0 seconds. Both sizes now do the same amount of work.
+
 ## [13.18.1]
 
 ### Changed
