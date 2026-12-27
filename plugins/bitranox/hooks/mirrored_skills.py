@@ -9,8 +9,15 @@ one nobody runs.
 Pure standard library, so a hook can import it on a bare interpreter.
 """
 import os
-import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from lazy_load import lazy_module
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 __all__ = ["MIRRORED_SKILLS", "marketplace_name"]
 

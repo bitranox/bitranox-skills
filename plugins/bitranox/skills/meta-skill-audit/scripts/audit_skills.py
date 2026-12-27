@@ -24,9 +24,7 @@ Pure standard library.
 """
 
 import argparse
-import concurrent.futures as cf
 import fnmatch
-import hashlib
 import importlib.util
 import io
 import json
@@ -34,9 +32,7 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
-import traceback
 from pathlib import Path
 from typing import NamedTuple
 
@@ -167,6 +163,9 @@ def owning_repo(skills_dir):
 
 def _git(repo, *args):
     """stdout of a git command in `repo`, or None when git is absent or the command fails."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
                               encoding="utf-8", errors="replace",
@@ -358,6 +357,9 @@ def _decisions_module(path):
     the front of sys.path for that call only: the first copy of `tell_chars` loaded goes into
     sys.modules and every later room's module reuses it. That cannot change a brief, because only
     the ledger-writing path (`prepare_entries`, behind `add`) calls into `tell_chars`."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     path = Path(path)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
     module = _DECISION_MODULES.get(digest)
@@ -909,6 +911,9 @@ def room_manifest(room):
 
     A reviewer that "fixes" a shared module makes every later reviewer of an importing file review a
     different program, and nothing else would show it."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     room = Path(room)
     out = {}
     for path in sorted(_rglob_no_junction(room, "*")):
@@ -960,6 +965,9 @@ def _subprocess_runner(prompt, cwd, model, timeout):
     `.exe` and an npm install of the CLI is `claude.cmd`. `encoding` is explicit: `text=True` alone
     decodes with the machine's locale codec, which on a non-UTF-8 Windows returns stdout=None from a
     reader thread and raises on POSIX."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     exe = shutil.which("claude")
     if not exe:
         return RunnerOutcome("", "the claude CLI was not found on PATH")
@@ -1048,6 +1056,9 @@ def prepare_room_from_skills(skills_dir, room_root, hooks_dir=None, reuse=False)
 
 def _run_pool(jobs, items, work, log):
     """Run `work` over `items` at `jobs` concurrency, logging each result. Returns {key: count}."""
+
+    import concurrent.futures as cf  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     results = {}
     with cf.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         futs = {ex.submit(work, item): item for item in items}
@@ -1320,6 +1331,8 @@ def mode_conflicts(args):
 
 
 def main(argv=None):
+    import traceback  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     _tolerant_stdio()
     ap = _parser()
     args = ap.parse_args(sys.argv[1:] if argv is None else argv)

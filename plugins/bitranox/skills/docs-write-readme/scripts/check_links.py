@@ -69,7 +69,6 @@ Decisions:
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import datetime as dt
 import functools
 import html
@@ -80,7 +79,6 @@ import os
 import re
 import socket
 import string
-import subprocess
 import sys
 import time
 import urllib.error
@@ -437,6 +435,9 @@ def judge_own_section(link: Link, url: str) -> Optional[tuple[Result, str]]:
 
 def _git(root: Path, *arguments: str) -> str:
     """Return what a git command prints, or an empty string when it fails."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         return subprocess.run(["git", "-C", str(root), *arguments], capture_output=True,
                               encoding="utf-8", errors="replace", timeout=10,
@@ -568,6 +569,9 @@ Verdict = tuple[Result, str]
 
 def check(links: Iterable[Link], fetch: Fetch, max_age: dt.timedelta) -> list[Finding]:
     """Judge every link; each URL is fetched once and its text is dropped after judging."""
+
+    import concurrent.futures  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     _sections_of.cache_clear()
     links = list(links)
     urls = sorted({_absolute(link.url) for link in links if _is_web(link.url)})
@@ -807,6 +811,9 @@ def _arguments(argv: Optional[list[str]]) -> argparse.Namespace:
 
 def repository_pages() -> list[Path]:
     """Return the Markdown pages of the repository around the current folder, new ones too."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
                ":(icase)*.md"]
     try:

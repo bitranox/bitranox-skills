@@ -8,9 +8,7 @@ in" text as a bad token (401), and a run must PAUSE on the first and VOID nothin
 """
 from __future__ import annotations
 
-import http.client
 import json
-import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -48,6 +46,9 @@ class GuardError(RuntimeError):
 
 def _manifest(argv: list[str], manifest: Path, *, timeout: float = MANIFEST_TIMEOUT) -> tuple[int, JsonObject]:
     """Run the manifest script with --json; (exit code, parsed envelope or {})."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         proc = run([sys.executable, str(manifest), *argv, "--json"], timeout=timeout)
     except subprocess.TimeoutExpired as exc:
@@ -104,6 +105,9 @@ def _error_body(exc: urllib.error.HTTPError) -> str:
     The status already answers the question, so a body cut off mid-read (a reset, a short
     Content-Length) must not turn a 429 into an exception that escapes check_login.
     """
+
+    import http.client  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         return exc.read().decode("utf-8", "replace")[:500]
     except (OSError, ValueError, http.client.HTTPException):
@@ -112,6 +116,9 @@ def _error_body(exc: urllib.error.HTTPError) -> str:
 
 def _post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, str]:
     """POST body; (HTTP status, first 500 chars of the response). Status 0: no answer at all."""
+
+    import http.client  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310 - API_URL is a fixed https URL

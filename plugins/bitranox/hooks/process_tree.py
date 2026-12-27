@@ -17,9 +17,16 @@ Pure standard library.
 import contextlib
 import os
 import signal
-import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from lazy_load import lazy_module
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 __all__ = ["descendants", "end_tree", "run_bounded"]
 

@@ -32,11 +32,29 @@ and an earlier one the request cap left out, falls back to the STRICT patterns a
 ones are what the review showed to be noise, so they never decide. One row per subagent is
 appended to the shadow log, naming the path and each asked message's decision.
 
+Claude Code sends SubagentStop for its own helper runs too (the summary it writes for a compaction,
+a suggested prompt, the status line text). Those are skipped before anything is read or asked: see
+`is_internal_helper`.
+
+Decisions
+---------
+- Decision: an event with an empty agent_type AND no transcript file is no subagent and is skipped.
+  Why: over four days such runs were 83% of all SubagentStop events and took 6.3 M classifier
+  tokens; a compaction summary restates what the session's own transcript still holds, and the
+  owed nap reads that from disk. Either mark alone still counts as a subagent, so a run whose
+  file is late or whose type is missing is not lost.
+  Evidence: test_subagent_capture_decide.py, test_an_internal_helper_run_is_neither_buffered_nor_asked_about
+  and test_one_missing_mark_alone_still_counts_as_a_subagent.
+  Reopen if: Claude Code starts sending an agent type, or writing a transcript, for its helper runs.
+- Rejected: skipping by the text's shape (a leading `<summary>`). It names one helper and would
+  drop a real subagent that answers in that form.
+
 Pure standard library. ALWAYS exits 0 and never emits a decision: a subagent finishing must never be
 blocked or wedged by this.
 """
 import enum
 import json
+import os
 import sys
 from dataclasses import dataclass
 
@@ -125,6 +143,17 @@ class Hit:
                 "role": "assistant", "matched": list(self.matched), "snippet": self.snippet,
                 # control signal, kept OUT of the snippet
                 "escaped": self.escaped}
+
+
+def is_internal_helper(event):
+    """True when Claude Code ran this agent for itself: it has no agent type and left no transcript.
+
+    A dispatched subagent always has both. Requiring BOTH to be missing keeps a real subagent
+    whose file is not written yet, or whose type a future build leaves out."""
+    if event.get("agent_type"):
+        return False
+    path = event.get("agent_transcript_path")
+    return not (isinstance(path, str) and os.path.isfile(path))
 
 
 def event_messages(event):
@@ -319,7 +348,7 @@ def main() -> int:
         return 0
     try:
         session = event.get("session_id") or ""
-        if not session:
+        if not session or is_internal_helper(event):
             return 0
         cfg = sig.load_config()
         if classifier.site_mode(cfg, SITE) is classifier.SiteMode.DECIDE:

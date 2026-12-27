@@ -33,6 +33,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 import tell_chars
 
@@ -59,7 +60,7 @@ Message = collections.namedtuple("Message", "text from_file bad_byte path")
 # mention ("fix the Claude Code hook", "drop the `Generated with Claude Code` footer") and a human
 # co-author are not attribution, so both are matched as WHOLE lines: the trailer only with
 # Claude/Anthropic in it, the footer only with nothing but punctuation or an emoji around it.
-_ATTRIBUTION = re.compile(
+_ATTRIBUTION = lazy_re(
     r"^[ \t]*co-authored-by:[^\n]*\b(?:claude|anthropic)\b"
     r"|^[^\w\n]*generated with \[?claude code\]?(?:\(https?://[^)\s]*\))?[^\w\n]*$",
     re.IGNORECASE | re.MULTILINE,
@@ -313,7 +314,7 @@ def _messages(command, tool_name="Bash"):
 
 # A write whose target is a message file: a `>`/`>>` redirect or a `tee` operand. Read on the
 # command text (heredoc bodies stripped), because a split argv glues `>$M;` into one word.
-_WRITE_TARGET = re.compile(r"""(?:(?<![<>&\d])>>?|\btee(?:\s+-a)?)\s*(["']?)([^\s;&|<>"']+)\1""")
+_WRITE_TARGET = lazy_re(r"""(?:(?<![<>&\d])>>?|\btee(?:\s+-a)?)\s*(["']?)([^\s;&|<>"']+)\1""")
 
 
 def _message_file_values(toks):
@@ -404,7 +405,7 @@ _REMOTE_RUNNERS = {
 }
 
 # A Windows path this Python resolves the way the shell does: drive-qualified (`C:/x`, `C:\\x`).
-_WINDOWS_DRIVE_PATH = re.compile(r"[A-Za-z]:[\\/]")
+_WINDOWS_DRIVE_PATH = lazy_re(r"[A-Za-z]:[\\/]")
 
 
 def provably_missing(value, windows=None):

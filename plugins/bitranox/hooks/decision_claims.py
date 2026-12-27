@@ -20,13 +20,19 @@ from __future__ import annotations
 
 import collections
 import dataclasses
-import hashlib
 import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import LazyPattern, lazy_module, lazy_re
 from self_improve_signals import main_checkout_root
+
+if TYPE_CHECKING:
+    import hashlib
+else:
+    hashlib = lazy_module("hashlib")
 
 __all__ = ["LOG_NAME", "MARKER", "TRIGGER", "Entry", "Hit", "counts", "decision_logs", "entries",
            "chosen_texts", "find_hits", "iter_records", "marker_terms", "norm",
@@ -37,7 +43,7 @@ _MIN_TERM = 3
 _QUOTE_MAX = 400
 
 _APOS = "['" + chr(0x2019) + "]"          # straight and typographic apostrophe
-TRIGGER = re.compile(
+TRIGGER = lazy_re(
     r"\bnot\s+(?:a|the)\s+user(?:" + _APOS + r"s)?\s+decision\b"
     r"|\bno\s+user\s+decision\b"
     r"|\bmy\s+own\s+wording\b"
@@ -47,12 +53,12 @@ TRIGGER = re.compile(
     re.IGNORECASE,
 )
 _LDQ, _RDQ = chr(0x201C), chr(0x201D)              # typographic double quotes
-MARKER = re.compile(r"decision-check:\s*[\"" + _LDQ + r"]([^\"" + _RDQ + r"\n]*)[\"" + _RDQ + r"]",
-                    re.IGNORECASE)
-_ENTRY_START = re.compile(r"^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)")
-_FENCE = re.compile(r"^\s*(?:```|~~~)")
-_SENTENCE = re.compile(r"(?<=[.!?;])\s+")
-_SPACE = re.compile(r"\s+")
+MARKER = lazy_re(r"decision-check:\s*[\"" + _LDQ + r"]([^\"" + _RDQ + r"\n]*)[\"" + _RDQ + r"]",
+                 re.IGNORECASE)
+_ENTRY_START = lazy_re(r"^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)")
+_FENCE = lazy_re(r"^\s*(?:```|~~~)")
+_SENTENCE = lazy_re(r"(?<=[.!?;])\s+")
+_SPACE = lazy_re(r"\s+")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -102,7 +108,7 @@ def counts(text: str) -> collections.Counter[str]:
 
 
 def triggered_entries(text: str, before: collections.Counter[str],
-                      pattern: re.Pattern[str] = TRIGGER) -> list[Entry]:
+                      pattern: LazyPattern[str] = TRIGGER) -> list[Entry]:
     """Entries of `text` where `pattern` touches a line `before` did not hold. PURE."""
     excess = counts(text) - before
     hit = []
@@ -119,7 +125,7 @@ def triggered_entries(text: str, before: collections.Counter[str],
     return hit
 
 
-def _pattern_on_added(entry: Entry, added: list[bool], pattern: re.Pattern[str]) -> bool:
+def _pattern_on_added(entry: Entry, added: list[bool], pattern: LazyPattern[str]) -> bool:
     """True when a `pattern` match overlaps an added line (a match may wrap across lines)."""
     joined, owner = "", []
     for index, line in enumerate(entry.lines):

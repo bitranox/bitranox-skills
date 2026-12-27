@@ -69,7 +69,6 @@ internal error).
 """
 
 import argparse
-import hashlib
 import json
 import re
 import subprocess
@@ -272,6 +271,9 @@ class Rule:
     @property
     def digest(self) -> str:
         """A short hash naming the pattern without showing it (case-folded, as it matches)."""
+
+        import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
         return hashlib.sha256(fold_case(self.pattern).encode("utf-8")).hexdigest()[:12]
 
 

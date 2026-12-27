@@ -78,7 +78,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 from pathlib import Path
 from typing import NamedTuple
@@ -332,6 +331,9 @@ def _run_once(argv: list[str], run, *, own_log: bool) -> tuple[int, str] | None:
     is the REMOTE command's alone; without it, the piped stderr is all there is, and its last
     lines are ssh's own messages for the changed-key test.
     """
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     log_fd, log_path = tempfile.mkstemp(prefix="fleet_ssh-", suffix=".log") if own_log else (None, "")
     if log_fd is not None:
         os.close(log_fd)

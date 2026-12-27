@@ -87,7 +87,6 @@ Decisions:
 """
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -369,6 +368,9 @@ def _table_row(line: str) -> str:
 
 def section_hash(body: str) -> str:
     """sha256 of the whitespace-normalised body, hex-encoded."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     return hashlib.sha256(normalize_body(body).encode("utf-8")).hexdigest()
 
 

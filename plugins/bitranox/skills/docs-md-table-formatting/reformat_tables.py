@@ -49,7 +49,6 @@ import fnmatch
 import io
 import os
 import re
-import shutil
 import sys
 import unicodedata
 from pathlib import Path
@@ -583,6 +582,9 @@ def reformat_file(filepath, *, check_only=False, backup=False, warnings=None):
         OSError: the file cannot be read or written.
         UnicodeDecodeError: the file is not UTF-8.
     """
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     text, had_bom = _read_document(filepath)
     raw_lines = text.split("\n")
     carriage = [line.endswith("\r") for line in raw_lines]

@@ -35,6 +35,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 from shell_text import (
     BACKGROUND_GATE_RE,
@@ -52,7 +53,7 @@ LONG_SLEEP_SECONDS = 60
 # Both spellings: POSIX `sleep 300` / `sleep 10m`, and PowerShell `Start-Sleep -Seconds 300`.
 # The plugin registers this hook on a Bash|PowerShell matcher, so knowing only one of them makes
 # it run on Windows and find nothing, which is as silent as never firing at all.
-_SLEEP = re.compile(
+_SLEEP = lazy_re(
     r"\b(?:start-)?sleep\s+(?:-(?P<param>seconds|milliseconds|ms|s)\s+)?"
     r"(?P<n>\d+(?:\.\d+)?)(?P<unit>[smhd])?\b",
     re.IGNORECASE,
@@ -61,13 +62,13 @@ _SLEEP = re.compile(
 # A keyword counts only at a COMMAND POSITION - start of line, or after a separator. Matching the
 # bare word anywhere silenced the nudge on `sleep 300 && echo done`, which is the exact shape this
 # hook exists to catch, and left `/tmp/done` looking like a loop terminator.
-_DO = re.compile(r"(?:^|[;&|\n(])\s*(do)\b")
-_DONE = re.compile(r"(?:^|[;&|\n(])\s*(done)\b")
+_DO = lazy_re(r"(?:^|[;&|\n(])\s*(do)\b")
+_DONE = lazy_re(r"(?:^|[;&|\n(])\s*(done)\b")
 
 # PowerShell paces a poll with a brace BLOCK instead of do/done. Applied ONLY for the PowerShell
 # tool: excluding `;` from the run before the brace is not enough on its own, because an awk or jq
 # program pairs a loop word with a brace and is not a loop body at all.
-_BRACE_LOOP = re.compile(r"\b(?:while|until|for|foreach|do)\b[^{;\n]*\{", re.IGNORECASE)
+_BRACE_LOOP = lazy_re(r"\b(?:while|until|for|foreach|do)\b[^{;\n]*\{", re.IGNORECASE)
 
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 # PowerShell names the unit as a parameter instead of a suffix; -Milliseconds is not seconds.
@@ -163,14 +164,14 @@ def notice(command, tool_name="Bash"):
 
 # What a backgrounded unit must be to count as a WAITER: it starts with a sleep or a loop head, or
 # it runs one of the waiting jigs. A daemon (`nohup server &`) is none of these and is left alone.
-_WAITER = re.compile(
+_WAITER = lazy_re(
     r"^\s*\(?\s*(?:sleep\s+\d|until\b|while\b)"
     r"|\bgate\.py\b|\bbackstop\.py\b|\bci_wait(?:\.py)?\b|\bgh\s+run\s+watch\b")
-_LOOP_HEAD = re.compile(r"(?:^|[\s;&|(])(?:while|until|for|select)\b")
-_LOOP_CLOSE = re.compile(r"(?:^|[\s;&|(])done\b")
+_LOOP_HEAD = lazy_re(r"(?:^|[\s;&|(])(?:while|until|for|select)\b")
+_LOOP_CLOSE = lazy_re(r"(?:^|[\s;&|(])done\b")
 # `\s*` sits OUTSIDE the alternation so the text after the LAST `&` - ` wait`, space first - is
 # collected too; inside it, `^` had to meet `wait` with nothing between and a pair read as orphaned.
-_LATER_WAIT = re.compile(r"(?:^|[;&|\n(])\s*wait\b")
+_LATER_WAIT = lazy_re(r"(?:^|[;&|\n(])\s*wait\b")
 
 
 def _unit_start(masked, end, *, and_or=False):

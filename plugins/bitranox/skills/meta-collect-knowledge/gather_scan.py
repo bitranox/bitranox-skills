@@ -18,8 +18,6 @@ that cannot be listed, is skipped with a warning on stderr.
 Imports the shared helpers from the plugin's hooks dir, like the meta-dream-tree cadence CLI. Pure stdlib.
 """
 
-import argparse
-import hashlib
 import datetime
 import io
 import os
@@ -316,6 +314,9 @@ def discover_claude_md(self_cwd, cache_ttl=3600):
     cascade into the session already, so surfacing them would just echo loaded context. The expensive
     `os.walk` is CACHED per workspace root with a TTL (default 1h), so the per-prompt cost is reading a
     small path list, not a tree walk. Returns absolute path strings; empty if no workspace root found."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     root = _workspace_root(self_cwd)
     if root is None:
         return []
@@ -376,6 +377,9 @@ def _curated_store_dirs(root, cache_ttl=3600):
     skipped dirs are replayed as walk errors on every read and retried on the same TTL/generation
     schedule (see the notes above _SKIPPED). Cache sits with the other recall caches; any IO error
     falls back to a live walk."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     key = hashlib.sha1(("dirs:" + str(root)).encode("utf-8", "surrogatepass")).hexdigest()[:12]
     cache = sig.audit_dir() / ("curated-dirs.%s.txt" % key)
     stamp = "v3 gen:%d" % sig.stores_generation()   # v3: junctions and AppData no longer walked
@@ -497,6 +501,8 @@ def mark_gathered(proj, topic, when=None):
 
 
 def _parse(argv):
+    import argparse  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     ap = argparse.ArgumentParser(description="Cross-tree gather stage-1: keyword grep for candidates.")
     ap.add_argument("--topic", required=True, help="topic / scope-descriptor text to gather for")
     ap.add_argument("--self", dest="self_proj", default=None,

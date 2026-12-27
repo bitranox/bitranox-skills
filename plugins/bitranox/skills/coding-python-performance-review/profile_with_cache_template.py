@@ -24,7 +24,6 @@ checked before the first suite run, so a wrong edit costs nothing.
 """
 
 import os
-import statistics
 import sys
 import time
 from functools import lru_cache
@@ -178,6 +177,9 @@ def assess(uncached, cached):
     busy host into a REJECT of a 91% gain, and every extra repeat was one more chance of it.
     Under pure noise this rule reads separated 6 times in 252 at 5 runs (2.4%), the strict
     one 1 in 252; quartiles were rejected at 26 in 252 (10.3%)."""
+
+    import statistics  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     median_uncached = statistics.median(uncached)
     median_cached = statistics.median(cached)
     improvement = ((median_uncached - median_cached) / median_uncached * 100
@@ -237,6 +239,8 @@ def _measure(clock):
 
 
 def _spread(times):
+    import statistics  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     return f"median {statistics.median(times):.3f}s, range {min(times):.3f}-{max(times):.3f}s"
 
 

@@ -60,18 +60,28 @@ Exit codes: 0 bumped (or renumbered), 1 refused (nothing written), 2 could not r
 failed, a file is missing or unreadable).
 """
 
-import argparse
 import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
-import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from lazy_load import lazy_module, lazy_re
+
+if TYPE_CHECKING:
+    import argparse
+    import subprocess
+    import tempfile
+    import tomllib
+else:
+    argparse = lazy_module("argparse")
+    subprocess = lazy_module("subprocess")
+    tempfile = lazy_module("tempfile")
+    tomllib = lazy_module("tomllib")
 
 try:
     import tomlkit
@@ -93,9 +103,9 @@ HAVE_TOMLKIT = tomlkit is not None
 PLUGIN_JSON = Path("plugins") / "bitranox" / ".claude-plugin" / "plugin.json"
 PYPROJECT = Path("pyproject.toml")
 CHANGELOG = Path("CHANGELOG.md")
-_SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
-_RELEASE_HEADING = re.compile(r"^## \[", re.M)
-_ANY_H2 = re.compile(r"^## ", re.M)
+_SEMVER = lazy_re(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+_RELEASE_HEADING = lazy_re(r"^## \[", re.M)
+_ANY_H2 = lazy_re(r"^## ", re.M)
 BACKUP_REF = "refs/bump-version/pre-rebase"
 _VERSION_FILES = (PLUGIN_JSON, PYPROJECT, CHANGELOG)
 

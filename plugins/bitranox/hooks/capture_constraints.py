@@ -27,11 +27,13 @@ clause-initial "do not work" is an instruction, not a claim about a tool.
 
 import re
 
+from lazy_load import lazy_re
+
 __all__ = ["advise", "NEGATIVE_RX", "UNRESOLVED_RX", "VERSION_HISTORY_RX"]
 
 # Both patterns match the SPELLED-OUT forms. `advise` expands contractions first (`_spelled_out`),
 # so "isn't supported" and "can't be used" are read as "is not supported" and "cannot be used".
-NEGATIVE_RX = re.compile(
+NEGATIVE_RX = lazy_re(
     r"\b(?:"
     r"(?P<plain>do)\s+not\s+work|does\s+not\s+work"
     r"|is\s+broken|are\s+broken"
@@ -41,7 +43,7 @@ NEGATIVE_RX = re.compile(
     re.IGNORECASE,
 )
 
-UNRESOLVED_RX = re.compile(
+UNRESOLVED_RX = lazy_re(
     r"\b(?:"
     r"none\s+of\s+(?:them|these|which)\s+worked"
     r"|did\s+not\s+find\s+a\s+working"
@@ -57,7 +59,7 @@ UNRESOLVED_RX = re.compile(
 # as "pydantic>=2.13" or "Python 3.10" is a requirement, not history, and does not match; nor
 # does an interpreter boundary ("before Python 3.14"), which stays true while the supported
 # Python range spans it.
-VERSION_HISTORY_RX = re.compile(
+VERSION_HISTORY_RX = lazy_re(
     r"\b(?:(?:fixed|resolved|changed|added|removed|introduced)\s+in|from|since|before|until"
     r"|up\s+to)\s+(?!c?python\b)(?:[A-Za-z][\w.-]*\s+){0,2}v?\d+\.\d+(?:\.\d+)?\b(?!\.\d)",
     re.IGNORECASE,
@@ -111,7 +113,7 @@ def advise(hook: str, body: str) -> list[str]:
     return out
 
 
-_CONTRACTION_RX = re.compile(r"\b(\w+)n't\b", re.IGNORECASE)
+_CONTRACTION_RX = lazy_re(r"\b(\w+)n't\b", re.IGNORECASE)
 _IRREGULAR = {"ca": "cannot", "wo": "will not", "sha": "shall not"}
 
 
@@ -135,7 +137,7 @@ def _spelled_out(text: str) -> str:
 # condition clause. A comma alone is not the test - in "--foo and --bar, when combined, do not
 # work on Windows" the flags are the subject, and treating every comma as a clause start read
 # that claim as an instruction and dropped its advisory.
-_IMPERATIVE_PREFIX_RX = re.compile(
+_IMPERATIVE_PREFIX_RX = lazy_re(
     r"(?:^|[;:.!?(])\s*"
     r"(?:(?:when|if|before|after|once|unless|while|whenever)\b[^;:.!?]*(?:,|\s-))?\s*$",
     re.IGNORECASE,

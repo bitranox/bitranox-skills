@@ -37,7 +37,6 @@ that could not be read, zero added lines, or an internal error.
 import re
 import subprocess
 import sys
-import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -161,6 +160,9 @@ def target_lines(target: Target):
 
 def declared_dependencies(path: Path) -> tuple[set[str], str | None]:
     """Normalised dependency names from PATH/pyproject.toml, and a note when they were not read."""
+
+    import tomllib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     pyproject = path / "pyproject.toml" if path.is_dir() else None
     if pyproject is None or not pyproject.is_file():
         return set(), None

@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Final
 
 from hook_dispatch import listed_scripts
+from lazy_load import lazy_re
 
 __all__ = [
     "DISPATCHER", "DISPATCH_JSON", "HOOKS_JSON", "HOOK_SERVER", "DispatchGroup", "McpToolHook", "Registration", "dispatch_groups", "filtered_scripts_of",
@@ -53,10 +54,10 @@ _SHIM: Final = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" --hook '
 _ARG: Final = r'"\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([\w.-]+\.py)"'
 _WHEN: Final = r'"--when=([A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*)"'
 _FILTERED: Final = rf"(?:{_WHEN} )?{_ARG}"
-_COMMAND: Final = re.compile(re.escape(_SHIM) + rf"({_ARG}(?: {_FILTERED})*)")
+_COMMAND: Final = lazy_re(re.escape(_SHIM) + rf"({_ARG}(?: {_FILTERED})*)")
 _DISPATCH_PREFIX: Final = _SHIM + f'"${{CLAUDE_PLUGIN_ROOT}}/hooks/{DISPATCHER}"'
-_BY_EVENT: Final = re.compile(re.escape(_DISPATCH_PREFIX) + r' "--event=([A-Za-z]+)"')
-_ARGS: Final = re.compile(_FILTERED)
+_BY_EVENT: Final = lazy_re(re.escape(_DISPATCH_PREFIX) + r' "--event=([A-Za-z]+)"')
+_ARGS: Final = lazy_re(_FILTERED)
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,7 +209,7 @@ def unreadable(path: Path = HOOKS_JSON) -> list[tuple[str, str]]:
 
 # Claude Code reads a matcher of only these characters as an exact name or a `|` list; any other
 # character makes it an unanchored regex.
-_PLAIN_MATCHER: Final = re.compile(r"[A-Za-z0-9_\-|, ]*")
+_PLAIN_MATCHER: Final = lazy_re(r"[A-Za-z0-9_\-|, ]*")
 
 
 @dataclass(frozen=True, slots=True)

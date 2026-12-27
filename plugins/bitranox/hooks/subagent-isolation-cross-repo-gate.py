@@ -37,29 +37,36 @@ them the real failure.
 Exit 0 always; the refusal is a permissionDecision on stdout. ASCII only.
 """
 
-import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from claude_paths import config_dir
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_module, lazy_re
 from self_improve_signals import session_state_path
+
+if TYPE_CHECKING:
+    import hashlib
+    import subprocess
+else:
+    hashlib = lazy_module("hashlib")
+    subprocess = lazy_module("subprocess")
 
 __all__ = ["Hit", "assess", "common_dir", "cross_repo_hits", "main"]
 
-_WRITE = re.compile(
+_WRITE = lazy_re(
     r"\b(?:commit|push|branch|rebase|merge|cherry-pick|git add|git worktree add)\b", re.IGNORECASE)
 # An absolute path (POSIX, `~/`, or a drive letter), never a relative one: a relative path would be
 # resolved against the hook's own directory and name an unrelated repository.
-_PATH = re.compile(r"(?<![\w.~/\\?:-])((?:~|[A-Za-z]:)?[/\\][^\s`'\"<>()\[\]{},;|*?]+)")
+_PATH = lazy_re(r"(?<![\w.~/\\?:-])((?:~|[A-Za-z]:)?[/\\][^\s`'\"<>()\[\]{},;|*?]+)")
 _TRAILING = ".:!"
-_NETWORK = re.compile(r"(?:[A-Za-z]:)?[/\\]{2}")
+_NETWORK = lazy_re(r"(?:[A-Za-z]:)?[/\\]{2}")
 _MAX_PATHS = 20
 _GIT_TIMEOUT_S = 5
 _LINE_CHARS = 160

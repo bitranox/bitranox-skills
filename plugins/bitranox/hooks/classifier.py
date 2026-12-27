@@ -35,30 +35,39 @@ import json
 import math
 import os
 import re
-import ssl
-import subprocess
 import sys
-import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Buffer, Iterator, Mapping, Sequence, Sized
 from dataclasses import dataclass, field
 from enum import StrEnum
 from datetime import date, datetime, timedelta, UTC
 from pathlib import Path
-from typing import Any, Self, SupportsIndex, SupportsInt, TypeIs
-from urllib.parse import urlparse
+from typing import TYPE_CHECKING, Any, Self, SupportsIndex, SupportsInt, TypeIs
 
 _HOOKS_DIR = Path(__file__).resolve().parent
 if str(_HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOKS_DIR))
 
 import claude_paths  # noqa: E402
+from lazy_load import lazy_module, lazy_re
 import secret_patterns  # noqa: E402
 import skill_frontmatter  # noqa: E402
 import transcript_turns  # noqa: E402
+
+if TYPE_CHECKING:
+    import ssl
+    from ssl import SSLContext
+    import subprocess
+    import tempfile
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+else:
+    ssl = lazy_module("ssl")
+    subprocess = lazy_module("subprocess")
+    tempfile = lazy_module("tempfile")
+    urllib = lazy_module("urllib", "urllib.error", "urllib.parse", "urllib.request")
 
 #: A path argument: a str or anything os.fspath turns into one.
 type StrPath = str | os.PathLike[str]
@@ -100,7 +109,7 @@ SHADOW_LOG = "classifier-shadow.jsonl"
 # One file per UTC day. Writers are concurrent detached children, and a day file is never renamed,
 # so no two of them can race a rotation; retiring one is a delete, which a race cannot corrupt.
 SHADOW_DAY_PREFIX = "classifier-shadow-"
-_SHADOW_DAY_RE = re.compile(r"^classifier-shadow-(\d{4}-\d{2}-\d{2})\.jsonl$")
+_SHADOW_DAY_RE = lazy_re(r"^classifier-shadow-(\d{4}-\d{2}-\d{2})\.jsonl$")
 # Retention (user's choice, 2026-09-25): the choice-v1 accumulation, its blind labelling and the two
 # later site reviews each need rows from the weeks before, and a busy day logs about 11 MB.
 SHADOW_KEEP_DAYS = 30
@@ -287,7 +296,9 @@ class JevClassifier:
     # One TLS context for every request this classifier makes. Building one loads the system
     # certificate store - 12 cost 0.25 s on a Windows dev box - and recall asks up to 30 at once
     # under DEFAULT_DEADLINE, so a context per request spent a large part of that budget on setup.
-    _tls: ssl.SSLContext | None = field(default=None, init=False, repr=False, compare=False)
+    # The bare name: Python 3.15's dataclass looks up a quoted "ssl.X" while the class is made, which
+    # imports the lazy `ssl`.
+    _tls: "SSLContext | None" = field(default=None, init=False, repr=False, compare=False)
     _tls_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False,
                                       compare=False)
 
@@ -483,7 +494,7 @@ def _base_url(env: Mapping[str, str]) -> str:
     """The API base. The env override exists for tests and is honoured ONLY for a loopback
     host - honouring any host would let one environment variable send the key elsewhere."""
     override = (env.get(BASE_URL_ENV) or "").strip()
-    if override and urlparse(override).hostname in _LOOPBACK:
+    if override and urllib.parse.urlparse(override).hostname in _LOOPBACK:
         return override
     return DEFAULT_BASE_URL
 
@@ -793,7 +804,7 @@ def choice_pick[W](gate: object, winner: W | None, probabilities: Mapping[str, o
 # whole paragraphs, so they are cut to the opening clause; the frame states once what every one
 # of them otherwise repeats.
 SHORT_DESC_CAP = 120
-_USE_PREFIX = re.compile(r"^use\s+(?:when|to|for|on|at|after|before|if|while|during)\s+", re.I)
+_USE_PREFIX = lazy_re(r"^use\s+(?:when|to|for|on|at|after|before|if|while|during)\s+", re.I)
 
 
 def short_description(desc: object, cap: int = SHORT_DESC_CAP) -> str:

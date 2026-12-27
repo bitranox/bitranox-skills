@@ -45,26 +45,34 @@ target untouched (`shutil.rmtree` removes a junction without entering it); a jun
 in the temp dir is never a candidate.
 """
 
-import argparse
 import bisect
 import json
 import os
-import re
-import shutil
 import stat
-import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import claude_paths  # noqa: E402 - needs the sys.path line above
+from lazy_load import lazy_module, lazy_re
 from process_liveness import LiveSessions, live_session_ids  # noqa: E402 - needs the sys.path line above
+
+if TYPE_CHECKING:
+    import argparse
+    import shutil
+    import subprocess
+    import tempfile
+else:
+    argparse = lazy_module("argparse")
+    shutil = lazy_module("shutil")
+    subprocess = lazy_module("subprocess")
+    tempfile = lazy_module("tempfile")
 
 __all__ = [
     "INTERVAL_SECONDS",
@@ -115,7 +123,7 @@ class HolderMethod(StrEnum):
     RENAME = "rename"  # Windows: probed at delete time, when the rename of a held dir fails
     NONE = "none"
 
-_SESSION_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_SESSION_ID = lazy_re(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 # Never one-offs: pytest prunes its own basetemp, and the rest are Claude Code's own runtime dirs.
 _ONEOFF_EXCLUDED_PREFIXES = ("pytest-of-", "claude-", "cc-socks", "cc-daemon-")
 

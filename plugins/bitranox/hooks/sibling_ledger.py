@@ -26,21 +26,26 @@ refuse a later message.
 
 import json
 import os
-import re
 import stat
 import sys
-import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module, lazy_re
 from shell_text import is_shell_tool
+
+if TYPE_CHECKING:
+    import tempfile
+else:
+    tempfile = lazy_module("tempfile")
 
 #: An entry this old belongs to a message whose PostToolBatch never came (a crash, a kill).
 #: Generous, because one sibling can be a gate that runs for many minutes.
 MAX_AGE_SECONDS = 6 * 3600
 
 # Both ids become part of a file name; anything but a plain name could leave the temp dir.
-_PLAIN = re.compile(r"[A-Za-z0-9_-]+")
+_PLAIN = lazy_re(r"[A-Za-z0-9_-]+")
 
 
 # Not following a link where the platform can refuse one; Windows has no O_NOFOLLOW.

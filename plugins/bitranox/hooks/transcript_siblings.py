@@ -27,9 +27,9 @@ answers None ("nothing known"), which a guard must read as "allow".
 
 import json
 import os
-import re
 from pathlib import Path
 
+from lazy_load import lazy_re
 import sibling_ledger
 from shell_text import is_shell_tool
 
@@ -38,7 +38,7 @@ TAIL_BYTES = (256 * 1024, 4 * 1024 * 1024)
 
 # agent_id becomes a file-name segment and a glob pattern; anything but a plain name could leave
 # subagents/ or match another agent's file.
-_AGENT_ID = re.compile(r"[A-Za-z0-9_-]+")
+_AGENT_ID = lazy_re(r"[A-Za-z0-9_-]+")
 
 
 def agent_transcript(main_path, agent_id):

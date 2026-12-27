@@ -37,7 +37,6 @@ import base64
 import json
 import os
 import re
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -657,6 +656,9 @@ Generate an improved version that addresses all the critique points while mainta
         Returns:
             Dictionary with generation results and metadata
         """
+
+        import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
         output_path = Path(output_path)
         output_dir = output_path.parent
         output_dir.mkdir(parents=True, exist_ok=True)

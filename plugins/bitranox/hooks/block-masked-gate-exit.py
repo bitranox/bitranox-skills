@@ -49,6 +49,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 from shell_text import (
     BACKGROUND_GATE_RE,
@@ -71,45 +72,45 @@ GATE = GATE_RE
 
 # Filters that swallow the upstream status by becoming the pipeline's exit code. A filter written
 # as a subshell element (`gate | (tail -3)`) still sets the status - the subshell's is tail's.
-FILTER = re.compile(r"^[\s(]*(?:head|tail|grep|egrep|wc|cut|awk|sed|sort|uniq|tee)\b")
+FILTER = lazy_re(r"^[\s(]*(?:head|tail|grep|egrep|wc|cut|awk|sed|sort|uniq|tee)\b")
 
 # Statements that assert the gate passed, or act as though it did.
-CONSUMER = re.compile(
+CONSUMER = lazy_re(
     r"\bgit\s+(?:commit|push|tag)\b"
     r"|\becho\b[^|;&]*\b(?:OK|PASS|PASSED|GREEN|SUCCESS|CLEAN|ALL\s+GOOD)\b",
     re.IGNORECASE,
 )
 
-_NONBLANK_RUN = re.compile(r"\S+")
-_SHORT_FLAG_CLUSTER = re.compile(r"-[A-Za-z]+")
-_TAG_N_FLAG = re.compile(r"-n\d*")
-_ASSIGNMENT_WORD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?[:?!]?=")
+_NONBLANK_RUN = lazy_re(r"\S+")
+_SHORT_FLAG_CLUSTER = lazy_re(r"-[A-Za-z]+")
+_TAG_N_FLAG = lazy_re(r"-n\d*")
+_ASSIGNMENT_WORD = lazy_re(r"^[A-Za-z_][A-Za-z0-9_]*\+?[:?!]?=")
 # The correct handlings - if either is present the author is not making this mistake. They are
 # looked for where they can ACT, never in prose (see `handles_pipe_status`).
-_PIPEFAIL = re.compile(r"\bpipefail\b")
-_PIPESTATUS_READ = re.compile(r"\$\{?PIPESTATUS\b")
+_PIPEFAIL = lazy_re(r"\bpipefail\b")
+_PIPESTATUS_READ = lazy_re(r"\$\{?PIPESTATUS\b")
 
 # One pipeline element boundary: `|` or `|&` (which pipes stderr too). `||` never reaches here -
 # the statement split has already consumed it.
-_PIPE = re.compile(r"\|&?")
+_PIPE = lazy_re(r"\|&?")
 
 # The jig that returns the GATE's own status and can chain the follow-up itself. The file NAME
 # `gate.py`, never a longer name ending in it: `\b` sits between `-` and `g`, so a bare `\bgate`
 # read `hooks/repo-gate.py` (and `test_gate.py` is kept out by `_` being a word character).
 _JIG_NAME = GATE_JIG_NAME
 
-JIG = re.compile(_JIG_NAME)
+JIG = lazy_re(_JIG_NAME)
 
 # A gate whose verdict a BACKGROUND job's completion notice will misreport (shared:
 # shell_text.BACKGROUND_GATE_RE, which arbitrary-sleep-nudge reads for a gate detached with `&`).
 BACKGROUND_GATE = BACKGROUND_GATE_RE
 
 # The jig launched under `uv run`, which it asks never to be (its LAUNCH_WITH is python3).
-_JIG_UNDER_UV = re.compile(r"\buv\s+run\b[^\n;&|]*?" + _JIG_NAME)
+_JIG_UNDER_UV = lazy_re(r"\buv\s+run\b[^\n;&|]*?" + _JIG_NAME)
 
 # `gh run watch` exits 0 whatever the run concluded unless it is told --exit-status, so its OWN
 # status is no verdict either, even with nothing after it.
-_WATCH_WITHOUT_VERDICT = re.compile(r"\bgh\s+run\s+watch\b(?![^\n;&|]*--exit-status\b)")
+_WATCH_WITHOUT_VERDICT = lazy_re(r"\bgh\s+run\s+watch\b(?![^\n;&|]*--exit-status\b)")
 
 # The whole-command views every check reads. Each check is written to stand alone, so before this
 # cache main() derived the same view of one command up to five times; on a 121 KB heredoc that was
@@ -132,7 +133,7 @@ def _unexpanded(text: str, tool_name: str) -> str:
 
 
 # A backslash-newline continues the SAME command; it is not the newline that ends a statement.
-_LINE_CONTINUATION = re.compile(r"\\\r?\n")
+_LINE_CONTINUATION = lazy_re(r"\\\r?\n")
 
 # How the block tells a reader to launch that jig: the plain interpreter gate.py's docstring
 # asks for, never `uv run`. `python` on Windows, where `python3` is usually the Store stub.
@@ -216,7 +217,7 @@ def _runnable_view(joined: str, tool_name: str = "Bash") -> tuple[str, list[tupl
 
 # Words that RUN the command word after them, so a quoted path there is the program, exactly as
 # it is at the start of a statement. `uv run` is `uv` plus the `run` subcommand, skipped below.
-_LAUNCHER = re.compile(
+_LAUNCHER = lazy_re(
     r"python[\d.]*|py|uvx?|node|bash|sh|zsh|dash|pwsh|powershell"
     r"|nice|ionice|timeout|sudo|doas|env|stdbuf|nohup|setsid|chrt|taskset|time|command|exec",
     re.IGNORECASE,
@@ -260,7 +261,7 @@ def _program_words_kept(raw: str, masked: str, tool_name: str = "Bash") -> str:
     return out
 
 
-_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
+_ASSIGNMENT = lazy_re(r"[A-Za-z_]\w*=")
 _DECLARATIONS = frozenset({"export", "local", "declare", "readonly", "typeset"})
 
 
@@ -304,7 +305,7 @@ def _launched_word(tokens: list[tuple[int, int]], raw: str, at: int) -> int:
 # flag (`bash -lc`, `sh -c`); `bash script.sh "arg"` runs a file, not its argument.
 _REMOTE_RUNNERS = frozenset({"ssh"})
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
-_SHELL_COMMAND_FLAG = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
+_SHELL_COMMAND_FLAG = lazy_re(r"^-[A-Za-z]*c[A-Za-z]*$")
 
 
 def _runs_a_quoted_command(masked_segment: str, tool_name: str = "Bash") -> bool:
@@ -401,7 +402,7 @@ def gate_status_is_not_the_tasks(command: str, tool_name: str = "Bash") -> bool:
 
 # Split into statements on shell_text's list separators (; && || & and newlines), trimming the
 # whitespace around each. A pipeline stays one statement: whether it masks a gate is the question.
-SPLIT = re.compile(r"\s*(?:" + LIST_SEP.pattern + r")\s*")
+SPLIT = lazy_re(r"\s*(?:" + LIST_SEP.pattern + r")\s*")
 
 
 def handles_pipe_status(command: str, tool_name: str = "Bash") -> bool:
@@ -451,7 +452,7 @@ def _statements(command: str, tool_name: str) -> list[tuple[str, str]]:
 
 # A read of the previous command's status. `$?` after a pipeline is the LAST element's status,
 # so a pipe into a truncating filter makes it report the filter, not the command being measured.
-_STATUS_READ = re.compile(r"\$\?")
+_STATUS_READ = lazy_re(r"\$\?")
 
 
 def reads_masked_status(command: str, tool_name: str = "Bash") -> bool:
@@ -519,7 +520,7 @@ def _spans(masked: str) -> list[tuple[int, int]]:
 
 # A statement made only of `NAME=value` words: it runs no program, so its exit status is the one
 # its last command substitution left.
-_ASSIGNMENTS_ONLY = re.compile(r"^\s*(?:[A-Za-z_]\w*=\S*\s*)+$")
+_ASSIGNMENTS_ONLY = lazy_re(r"^\s*(?:[A-Za-z_]\w*=\S*\s*)+$")
 
 
 def _ends_in_a_filter(base: str, masked: str, start: int, end: int, *,
@@ -650,7 +651,7 @@ def _runs_a_gate(command: str, tool_name: str = "Bash") -> bool:
 # `make` only prints, is decided by options anywhere on the line, past values a regex cannot skip.
 # `(?![\w-])` keeps `merge-base` and `commit-tree` out.
 _GIT_OPTIONS = r"git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[A-Za-z]\b))*\s+"
-STATE_STEP = re.compile(
+STATE_STEP = lazy_re(
     _GIT_OPTIONS + r"(?:commit|merge|rebase|cherry-pick|push|bundle\s+create|(?P<tag>tag))"
     r"(?![\w-])"
     r"|(?P<make>make)(?![\w-])"
@@ -660,7 +661,7 @@ STATE_STEP = re.compile(
 )
 
 # A redirection word: `2>&1`, `>log`, or a bare `>` whose file is the next word.
-_REDIRECTION = re.compile(r"^(?:\d*|&)(?:>>?|<)(?P<rest>.*)$")
+_REDIRECTION = lazy_re(r"^(?:\d*|&)(?:>>?|<)(?P<rest>.*)$")
 
 # `git tag` (git-tag(1)). A listing or verifying option makes it read-only whatever else is given;
 # a create/delete option, or a tag-name operand without one, makes it write.
@@ -764,11 +765,11 @@ def _step_changes_state(step: re.Match[str], element: str) -> bool:
 
 
 # The filters the owner decision names: each exits 0 on output it was handed, so it hides the step.
-STATE_FILTER = re.compile(r"^[\s(]*(?:head|tail|grep|egrep|wc)(?![\w-])")
+STATE_FILTER = lazy_re(r"^[\s(]*(?:head|tail|grep|egrep|wc)(?![\w-])")
 
 # What a masked step must not be allowed to set off: publishing, merging, tagging, a release, a
 # delete, a copy or command on another host.
-STATE_CONSEQUENCE = re.compile(
+STATE_CONSEQUENCE = lazy_re(
     _GIT_OPTIONS + r"(?:commit|push|merge|tag)(?![\w-])"
     r"|make\s+release(?![\w-])"
     r"|(?:rm|scp|ssh)(?![\w-])"
@@ -776,7 +777,7 @@ STATE_CONSEQUENCE = re.compile(
 
 # A `grep -q` / `--quiet` / `--silent` that ENDS the pipeline is a deliberate predicate on the
 # step's output (`git pull | grep -q 'Already up to date' && ...`), not a filter hiding a status.
-_QUIET_FLAG = re.compile(r"^(?:-[A-Za-z]*q[A-Za-z]*|--quiet|--silent)$")
+_QUIET_FLAG = lazy_re(r"^(?:-[A-Za-z]*q[A-Za-z]*|--quiet|--silent)$")
 
 
 def _is_quiet_grep(element: str) -> bool:

@@ -22,7 +22,6 @@ again on resume rather than being voided (design S4).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -30,7 +29,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -246,6 +244,9 @@ class RunContext:
 
     def arm_meta(self, name: str) -> ArmMeta:
         """What every journal row and result.json of arm `name` records beside its outcome."""
+
+        import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
         task = self.tasks[name]
         note = self.profile.run.unattended_note
         return ArmMeta(sandbox=self.profile.run.sandbox, task_file=task.file, task_sha256=task.sha256,
@@ -724,6 +725,9 @@ def _ignored_as_symlink(repo: Path, entry: str) -> bool:
     work tree that holds a symlink at `entry` and copies of the .gitignore files on its way; the
     repository's own info/exclude and core.excludesFile apply through --git-dir as usual.
     """
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     git_dir = git(repo, "rev-parse", "--absolute-git-dir").stdout.strip()
     with tempfile.TemporaryDirectory(prefix="abtest-link-") as tmp:
         scratch = Path(tmp)

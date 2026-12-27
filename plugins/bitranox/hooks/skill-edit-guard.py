@@ -79,7 +79,6 @@ count as no evidence and the edit is blocked, because evidence that cannot be re
 the guard.
 Pure standard library; launched via run-python.sh so it works on Windows too.
 """
-import hashlib
 import json
 import os
 import posixpath
@@ -87,14 +86,21 @@ import re
 import shlex
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module, lazy_re
 import shell_text
 import splice_span
 from transcript_siblings import agent_transcript
 
+if TYPE_CHECKING:
+    import hashlib
+else:
+    hashlib = lazy_module("hashlib")
+
 # IGNORECASE because macOS and Windows filesystems are case-insensitive: there `Skills/x/skill.md`
 # opens the real SKILL.md, and the guard cannot tell from a path string which filesystem it names.
-_SKILL_MD = re.compile(r"(?:^|/)skills/[^/]+/SKILL\.md$", re.IGNORECASE)
+_SKILL_MD = lazy_re(r"(?:^|/)skills/[^/]+/SKILL\.md$", re.IGNORECASE)
 _TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 _BYPASS_ENV = "BITRANOX_SKILL_WRITER"
 _SKILL = "meta-skill-writer"
@@ -342,9 +348,9 @@ def _brief_refusal(event, path):
 
 
 _SKILL_PATH = r"""(?:[^\s'"<>|;&]*/)?skills/[^/\s'"]+/SKILL\.md"""
-_REDIRECT_INTO = re.compile(r""">>?\s*['"]?(%s)""" % _SKILL_PATH, re.IGNORECASE)
-_NAMES_SKILL_LITERAL = re.compile(r"""SKILL\.md['"]""")
-_PY_WRITE = re.compile(r"""\bwrite_text\(|\bwrite_bytes\(|\.write\(|\bopen\([^)\n]*['"][wa]b?\+?['"]""")
+_REDIRECT_INTO = lazy_re(r""">>?\s*['"]?(%s)""" % _SKILL_PATH, re.IGNORECASE)
+_NAMES_SKILL_LITERAL = lazy_re(r"""SKILL\.md['"]""")
+_PY_WRITE = lazy_re(r"""\bwrite_text\(|\bwrite_bytes\(|\.write\(|\bopen\([^)\n]*['"][wa]b?\+?['"]""")
 _FILE_WRITERS = ("sed", "gsed", "tee", "cp", "mv", "install", "dd")
 
 

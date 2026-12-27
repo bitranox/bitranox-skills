@@ -43,7 +43,6 @@ Decisions:
 import argparse
 import json
 import os
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -118,6 +117,9 @@ def _parse_raw(line: str) -> list[tuple[str, str, bool]]:
 def largest_versions(store: Path, since: str) -> dict[str, Largest]:
     """path -> its largest version inside the window. Streams `git log` into one
     `git cat-file --batch-check` process; holds one record per path."""
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     log_cmd = ["git", "-C", str(store), "log", "--since=" + since, "--no-renames", "--raw",
                "--no-abbrev", "--format=@%H %ad", "--date=short", "--", FACTS + "/"]
     cat_cmd = ["git", "-C", str(store), "cat-file", "--batch-check=%(objectsize)"]

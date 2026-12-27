@@ -41,7 +41,6 @@ import argparse
 import re
 import subprocess
 import sys
-import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -201,6 +200,9 @@ def _no_verdict_reason(rc: int, host: str, ran: bool) -> str:
 
 def execute(argv: Sequence[str] | None = None, *, runner: Runner = _run) -> int:
     """The whole run, with the ssh/scp/git runner as a seam."""
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     args = _parser().parse_args(argv)
     dest = windows_path(args.dest)
     bad_env = [pair for pair in args.env if "=" not in pair or '"' in pair]

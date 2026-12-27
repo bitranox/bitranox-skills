@@ -29,15 +29,21 @@ Each shell is named once per session. NON-BLOCKING: additionalContext only, exit
 any error. ASCII only.
 """
 
-import hashlib
 import json
 import os
 import re
 import sys
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from hook_event import parse_user_prompt_submit
+from lazy_load import lazy_module, lazy_re
 from self_improve_signals import session_state_path
+
+if TYPE_CHECKING:
+    import hashlib
+else:
+    hashlib = lazy_module("hashlib")
 
 __all__ = ["forgotten_backstops", "is_pure_deadline", "main"]
 
@@ -46,13 +52,13 @@ _STOP_TOOLS = frozenset({"TaskStop", "KillShell"})
 _NOTIFICATION = "<task-notification"
 
 # Leading literal assignments, one sleep, then at most an echo/printf of what fired.
-_PURE_DEADLINE = re.compile(
+_PURE_DEADLINE = lazy_re(
     r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s*;\s*)*sleep\s+\d+(?:\.\d+)?[smhd]?"
     r"\s*(?:(?:;|&&)\s*(?:echo|printf)\b[^;&|<>`$()]*)?\s*;?\s*$")
-_SHELL_ID = re.compile(r"running in background with ID: ([A-Za-z0-9_-]+)")
-_AGENT_ID = re.compile(r"agentId: ([A-Za-z0-9_-]+)")
-_ELEMENT = re.compile(r"<(task-id|tool-use-id)>\s*([^<\s]+)\s*</\1>")
-_BLOCK = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+_SHELL_ID = lazy_re(r"running in background with ID: ([A-Za-z0-9_-]+)")
+_AGENT_ID = lazy_re(r"agentId: ([A-Za-z0-9_-]+)")
+_ELEMENT = lazy_re(r"<(task-id|tool-use-id)>\s*([^<\s]+)\s*</\1>")
+_BLOCK = lazy_re(r"<task-notification>(.*?)</task-notification>", re.S)
 
 
 def is_pure_deadline(command):

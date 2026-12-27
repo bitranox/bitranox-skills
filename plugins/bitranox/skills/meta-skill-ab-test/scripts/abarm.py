@@ -6,13 +6,11 @@ ended by signalling its process group, and the refusing pre-push hook is a /bin/
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
 import signal
 import subprocess
-import tarfile
 import threading
 import time
 from collections.abc import Mapping
@@ -904,6 +902,9 @@ def context_files(ws: Path) -> dict[str, str]:
 
 def _context_digest(path: Path) -> str | None:
     """sha256 of path's bytes; None when no such file; UNREADABLE when it exists but will not open."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         return hashlib.sha256(path.read_bytes()).hexdigest()
     except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
@@ -1430,6 +1431,9 @@ def save_uncommitted(ws: Path, out_dir: Path, *, skip_prefixes: tuple[str, ...] 
         ArmError: git could not list or diff the worktree, or the tar could not be written.
         OSError: the patch file could not be written.
     """
+
+    import tarfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     out_dir.mkdir(parents=True, exist_ok=True)
     patch = out_dir / UNCOMMITTED_PATCH
     with patch.open("wb") as fh:

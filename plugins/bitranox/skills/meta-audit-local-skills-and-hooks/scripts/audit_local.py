@@ -41,7 +41,6 @@ import json
 import os
 import re
 import sys
-import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "hooks"))
@@ -174,6 +173,9 @@ def pep723_dependencies(skill):
     """The sorted union of the `dependencies` every PEP 723 script in `skill` declares (tests/
     excluded), or [] when none does. A block that is not valid TOML declares nothing: this feeds a
     retry, and guessing at a broken block would only change which error the retry reports."""
+
+    import tomllib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     deps = set()
     for script in sorted(_rglob_no_junction(Path(skill), "*.py")):
         if "tests" in script.relative_to(skill).parts or "__pycache__" in script.parts:

@@ -28,6 +28,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import commands_only, is_shell_tool, refuse, strip_data_sink_statements, strip_heredoc_bodies
 
 # `sed`/`gsed` at a command position, then a 1,/regex/ range ending in `d`. The end pattern is
@@ -46,14 +47,14 @@ from shell_text import commands_only, is_shell_tool, refuse, strip_data_sink_sta
 # at all. Widening a command anchor can only ever ADD a firing, never remove one, which is the
 # tolerable direction for a nudge; it is NOT the exec-carrier recursion that was declined, because
 # nothing here re-interprets the quoted text or changes what any other guard sees.
-_TRAP = re.compile(
+_TRAP = lazy_re(
     r"""(?<![\w-])g?sed\b(?P<flags>(?:\s+-[^\s]+)*)\s*['"]?\s*1\s*,\s*/(?P<end>(?:\\.|[^/\\])+)/\s*d""",
     re.M,
 )
 
 # An output redirect on the masked command: `>` or `>>` at a word start, not `2>`, `&>`-free `>&2`,
 # and not to /dev/null, where nothing is written that a later step could consume.
-_WRITES = re.compile(r"(?<![\w&<>])>>?\s*(?!&|/dev/null\b)[^\s<>&|]")
+_WRITES = lazy_re(r"(?<![\w&<>])>>?\s*(?!&|/dev/null\b)[^\s<>&|]")
 
 
 def _writes_a_file(text, match, tool_name):

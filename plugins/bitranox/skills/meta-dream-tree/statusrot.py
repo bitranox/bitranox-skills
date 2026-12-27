@@ -43,10 +43,8 @@ dream passes use, included.
 
 import argparse
 import datetime as dt
-import hashlib
 import json
 import re
-import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -221,6 +219,9 @@ def scan(levels: list[Path]) -> ScanResult:
 def hook_digest(hook: str) -> str:
     """Identity of a hook's TEXT. The baseline is keyed on this, never on the slug alone, so an
     edited hook cannot keep an old verdict: change one character and it reads as unexamined."""
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     return hashlib.sha256(hook.strip().encode("utf-8")).hexdigest()
 
 
@@ -340,6 +341,9 @@ def fact_added_on(store: Path | None, slug: str) -> str | None:
     under a pre-rename path - and the caller must read it as "still to check". An age nobody can
     establish must never buy an entry its way off the worklist.
     """
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if store is None or not (store / ".git").exists():
         return None
     try:
@@ -369,6 +373,9 @@ def facts_added_on(store: Path | None) -> dict[str, str]:
     exactly those slugs. An empty map covers every failure alike, which sends every slug to that
     per-slug fallback - the previous behaviour, never a guessed date.
     """
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if store is None or not (store / ".git").exists():
         return {}
     try:

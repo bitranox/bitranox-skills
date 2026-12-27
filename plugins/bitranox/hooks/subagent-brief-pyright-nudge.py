@@ -42,12 +42,13 @@ import json
 import re
 import sys
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 
 SUBAGENT_TOOLS = {"Task", "Agent"}
 
 # A pin anywhere in the brief. `venvPath` is the config spelling; a brief that names it is either
 # pinning through the config or telling the agent to.
-_PIN = re.compile(r"--pythonpath\b|--venvpath\b|\bvenvPath\b", re.IGNORECASE)
+_PIN = lazy_re(r"--pythonpath\b|--venvpath\b|\bvenvPath\b", re.IGNORECASE)
 
 # pyright in COMMAND SHAPE. The left side lists what may stand directly before the program word;
 # the right side refuses a hyphenated or longer word (`pyright-strict`, `pyrightconfig`) and the
@@ -55,7 +56,7 @@ _PIN = re.compile(r"--pythonpath\b|--venvpath\b|\bvenvPath\b", re.IGNORECASE)
 # A span holding ONLY the name, right after another span and a comma, is an enumeration of tool
 # names ("a gate (`make test`, `pytest`, `pyright`, gate.py)"): briefs quoting skill text carry it,
 # and it instructs no run. A span with arguments, or one opened after prose, still counts.
-_RUN = re.compile(
+_RUN = lazy_re(
     r"""
     (?: (?<=`,[ ])(?P<listed>`)            # a span right after another span and a comma
       | (?<!`,[ ])`                        # opening a code span: `pyright ...`

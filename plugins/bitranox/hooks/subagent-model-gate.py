@@ -57,6 +57,7 @@ import re
 import sys
 from pathlib import Path
 
+from lazy_load import lazy_re
 from hook_event import parse_pre_tool_use
 import claude_paths
 import skill_receipt
@@ -110,10 +111,10 @@ _DENY_MESSAGE = (
 # the reviewed text itself, which names these words for reasons of its own. Probe words win:
 # a RED/GREEN probe subject is the thing under test and keeps its tier pair.
 # RED and GREEN stay case-sensitive so the colour words in ordinary prose do not count.
-_REVIEW_RE = re.compile(
+_REVIEW_RE = lazy_re(
     r"\b(re-?review\w*|review\w*|skeptic\w*|adversarial|verif\w*|audit\w*|adjudicat\w*|"
     r"judge\w*|quote-back|red-team\w*|second opinion|cross-check\w*)\b", re.I)
-_PROBE_RE = re.compile(r"\b((?i:probe\w*|baseline|pressure)|RED|GREEN)\b")
+_PROBE_RE = lazy_re(r"\b((?i:probe\w*|baseline|pressure)|RED|GREEN)\b")
 _PROBE_TYPES = ("baseline-probe", "probe-effort")
 _REVIEW_EFFORT = "medium"
 # Only the head of the description and agent type is read: a review is named in its first words,
@@ -126,17 +127,17 @@ _MAX_LABEL_CHARS = 512
 # An optional bracket tag ("[29] Fix ...") and an optional "<label>:" prefix of up to 30
 # characters ("Task 15: Fix ...") are skipped first.
 _LABEL = r"^\W*(?:\[[^\]]{1,30}\]\s*)?(?:[^:]{1,30}:\s*)?"
-_FIXER_RE = re.compile(_LABEL + r"(?:fix|implement|apply|address)\s", re.I)
+_FIXER_RE = lazy_re(_LABEL + r"(?:fix|implement|apply|address)\s", re.I)
 # "Final-review fix round" names the fix round, not a review of it - unless a review verb leads.
-_REVIEW_FIX_RE = re.compile(r"\breview\w*[ -]fix(?:es)?\b(?:\s+(?:round|wave|batch)\b|\s*$)",
-                            re.I)
-_LEADING_REVIEW_RE = re.compile(_LABEL + _REVIEW_RE.pattern, re.I)
+_REVIEW_FIX_RE = lazy_re(r"\breview\w*[ -]fix(?:es)?\b(?:\s+(?:round|wave|batch)\b|\s*$)",
+                         re.I)
+_LEADING_REVIEW_RE = lazy_re(_LABEL + _REVIEW_RE.pattern, re.I)
 # A synthesis merges reviewers' findings into one verdict and keeps `xhigh`/`max` per the skill's
 # effort table, so it is not a review - unless a review verb leads ("Review the synthesis draft"
 # judges a finished draft). Synthesis words only: "synthetic" and "synthesizer" name no synthesis.
-_SYNTHESIS_RE = re.compile(r"\bsynthes(?:[ei]s|i[sz](?:e[sd]?|ing))\b", re.I)
+_SYNTHESIS_RE = lazy_re(r"\bsynthes(?:[ei]s|i[sz](?:e[sd]?|ing))\b", re.I)
 # The jev-judge product name (btx-skill-jev-judge, ai-llm-jev-judge) is not the act of judging.
-_PRODUCT_RE = re.compile(r"(?<![\w:-])[\w:-]*jev-judge[\w-]*", re.I)
+_PRODUCT_RE = lazy_re(r"(?<![\w:-])[\w:-]*jev-judge[\w-]*", re.I)
 
 _REVIEW_MESSAGE = (
     "Review-shaped dispatch: every judging review (task/final/code review, skeptic or adversarial "

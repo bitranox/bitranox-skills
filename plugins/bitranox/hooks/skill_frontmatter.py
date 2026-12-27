@@ -23,17 +23,19 @@ import os
 import re
 from pathlib import Path
 
+from lazy_load import lazy_re
+
 __all__ = ["description", "field", "frontmatter_block", "name", "read_frontmatter", "read_text",
            "scalar_text", "split_frontmatter"]
 
 _FIELD_RX: dict[str, re.Pattern[str]] = {}
 # A YAML block-scalar header: `|` or `>`, an optional chomping sign and indentation digit in
 # either order, then the end of the header.
-_BLOCK_HEADER = re.compile(r"^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+|$)")
+_BLOCK_HEADER = lazy_re(r"^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+|$)")
 # A YAML comment on a PLAIN scalar: `#` at the start of a line, or preceded by whitespace - never
 # a `#` glued to a word, which is ordinary text (`C#`, a hashtag). Comments do not exist inside a
 # quoted or block-scalar value, so this is applied only when `_is_plain_scalar` says so.
-_COMMENT_RX = re.compile(r"(?:^|(?<=[ \t]))#.*")
+_COMMENT_RX = lazy_re(r"(?:^|(?<=[ \t]))#.*")
 
 
 def _field_rx(key: str) -> re.Pattern[str]:

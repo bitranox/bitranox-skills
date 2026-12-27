@@ -19,21 +19,21 @@ stripped first, because they are data.
 """
 
 import json
-import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (argv_for_match, basename_for_tool, is_shell_tool, iter_segments,
                         program_word_at, strip_heredoc_bodies)
 
 # One TOKEN, matched whole: `-1`, `+2`, `-5f`, `-1q`, `-10c`. No nested quantifier, and fullmatch
 # keeps it from reading the digits inside `-n1` or a file name.
-_OBSOLETE_COUNT = re.compile(r"[-+][0-9]+[bcl]?[fqrv]?")
+_OBSOLETE_COUNT = lazy_re(r"[-+][0-9]+[bcl]?[fqrv]?")
 # Options whose value may be the NEXT token. Skipping it keeps `-n 1` from counting `1` as a file.
 _TAKES_VALUE = frozenset({"-n", "-c", "-s", "--lines", "--bytes", "--pid", "--sleep-interval",
                           "--max-unchanged-stats"})
 # A redirect token: `>`, `2>`, `>>`, `&>`, `<`, with or without its target glued on.
-_REDIRECT = re.compile(r"[0-9&]?[<>]")
+_REDIRECT = lazy_re(r"[0-9&]?[<>]")
 _PROGRAM = "tail"
 
 

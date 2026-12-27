@@ -58,6 +58,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (  # noqa: E402 - shared with the guards
     is_shell_tool,
     strip_heredoc_bodies,
@@ -117,7 +118,7 @@ GATED_TOOLS = ("Bash", "PowerShell", "Write", "Edit", "NotebookEdit")
 # A whole-line comment is PROSE. A guard that scans a script body must strip it or a comment warning
 # "robocopy /MIR follows junctions unless /XJ is passed" reads as running a mirror - measured: that
 # exact line in a read-only diagnostic script produced the reference session's only spurious firing.
-COMMENT_LINE = re.compile(r"^\s*(?:#|//|REM\b|::|<\#|\*)", re.I)
+COMMENT_LINE = lazy_re(r"^\s*(?:#|//|REM\b|::|<\#|\*)", re.I)
 
 
 def strip_comment_lines(text: str) -> str:
@@ -145,7 +146,7 @@ _OPS = (
     ("dbdrop", r"\bDROP\s+(?:TABLE|DATABASE|SCHEMA)\b|\bTRUNCATE\s+TABLE\b|\bDELETE\s+FROM\b"),
     ("gitwipe", r"\bgit\s+clean\s+-[a-z]*[fd]|\bgit\s+push\s+[^\n]*--force\b|\bgit\s+reset\s+--hard\b"),
 )
-_OPS = tuple((name, re.compile(pattern, re.I)) for name, pattern in _OPS)
+_OPS = tuple((name, lazy_re(pattern, re.I)) for name, pattern in _OPS)
 
 
 def destructive_ops(text: str) -> set:
@@ -173,11 +174,11 @@ _UNDO = (
     ("vm", (r"\bRestore-(?:Computer|VMSnapshot|VMCheckpoint)\b|\bvirsh\s+snapshot-revert\b"
             r"|\bvboxmanage\s+snapshot\s+\S+\s+restore\b")),
 )
-_UNDO = tuple((name, re.compile(pattern, re.I)) for name, pattern in _UNDO)
+_UNDO = tuple((name, lazy_re(pattern, re.I)) for name, pattern in _UNDO)
 
 # A search pattern is DATA. `grep 'qm rollback' log.jsonl` inspects rollbacks and performs none, and
 # without this the gate self-matches on the session's own investigation of its rollbacks.
-_SEARCH_ARG = re.compile(
+_SEARCH_ARG = lazy_re(
     r"\b(?:grep|egrep|fgrep|rg|ag|ack|awk|sed|echo|printf)\b[^|;&\n]*?(?:'[^']*'|\"[^\"]*\")"
 )
 
@@ -196,21 +197,21 @@ def recovery_class(tool: str, tool_input: Mapping[str, object]) -> str:
 
 # ----------------------------------------------------------------------------- subjects
 
-_GUEST = re.compile(r"\b(?:qm|pct)\s+[a-z-]+\s+(\d{3,6})\b")
-_SSHHOST = re.compile(r"(?<![\w.-])[a-z_][\w.-]*@([a-z0-9][\w.-]*)", re.I)
-_IPV4 = re.compile(r"(?<![\w.])((?:\d{1,3}\.){3}\d{1,3})(?![\w.])")
+_GUEST = lazy_re(r"\b(?:qm|pct)\s+[a-z-]+\s+(\d{3,6})\b")
+_SSHHOST = lazy_re(r"(?<![\w.-])[a-z_][\w.-]*@([a-z0-9][\w.-]*)", re.I)
+_IPV4 = lazy_re(r"(?<![\w.])((?:\d{1,3}\.){3}\d{1,3})(?![\w.])")
 # Tried only where a path token STARTS: unanchored, a long token holding no script name was
 # rescanned from each of its positions, quadratic in its length (9.8 s per hook run on a
 # transcript of 4000-character commands). The leftmost match always starts a token anyway.
-_FILEISH = re.compile(r"(?<![\w./\\~-])[\w./\\~-]+\.(?:ps1|py|sh|bash|psm1|cmd|bat)\b")
+_FILEISH = lazy_re(r"(?<![\w./\\~-])[\w./\\~-]+\.(?:ps1|py|sh|bash|psm1|cmd|bat)\b")
 # `ssh-ed25519 AAAA... root@buildhost` - the trailing word of a public key is its COMMENT, not a
 # host. Installing fleet keys made every such command "mention" the same phantom host, and that
 # phantom carried a false firing in the corpus.
-_PUBKEY = re.compile(r"\bssh-(?:rsa|ed25519|dss)\s+AAAA[\w+/=]+(?:\s+\S+@\S+)?")
+_PUBKEY = lazy_re(r"\bssh-(?:rsa|ed25519|dss)\s+AAAA[\w+/=]+(?:\s+\S+@\S+)?")
 # `user@thing` only names a LOGIN TARGET inside a remote-shell command. Everywhere else it is an
 # address: `git -c user.email="dev@example.com" commit` made the mail provider a subject, and a
 # subject that appears in every commit would link unrelated stretches of work.
-_REMOTE_VERB = re.compile(r"\b(?:ssh|scp|sftp|rsync)\b")
+_REMOTE_VERB = lazy_re(r"\b(?:ssh|scp|sftp|rsync)\b")
 
 
 def _basename(path: object) -> str:

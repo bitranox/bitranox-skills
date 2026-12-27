@@ -81,7 +81,6 @@ import math
 import os
 import re
 import sys
-import tempfile
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -131,6 +130,9 @@ def _read_or_report(reader, proj, what):
 def _home_note(path):
     """Why a queue's path is not where new entries go, or "": a key made from a worktree or a
     subdirectory before queues were keyed by repo, or a temp dir nothing will come back to."""
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     home = sig.queue_home(path)
     if home is not None and os.path.abspath(home) != os.path.abspath(path):
         return "  (inside %s: new entries go to that repo's queue)" % home

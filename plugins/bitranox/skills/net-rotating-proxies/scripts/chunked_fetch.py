@@ -23,18 +23,14 @@ whatever fails later on that attempt only rotates it. An origin that ignores Ran
 probe of a run without a manifest finds) gets one whole-file stream per attempt, rotated over
 the same pool, with no resume.
 """
-import concurrent.futures as cf
 import contextlib
-import hashlib
 import json
 import os
 import re
-import ssl
 import sys
 import threading
 import time
 import typing
-import urllib.parse
 
 import httpcore2
 import httpx2
@@ -103,6 +99,9 @@ def check_url(url):
 
     httpx2 would raise UnsupportedProtocol inside every attempt instead, which reads as a cut:
     the run would spend the pool and end with 'no proxy answered' for what is a typo."""
+
+    import urllib.parse  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         parts = urllib.parse.urlsplit(url)
         host = parts.hostname
@@ -233,6 +232,9 @@ def certificate_problem(exc):
     verification error is still its __context__, the exception it was raised while handling. So
     the walk follows __cause__ where one is set and __context__ otherwise (_httpx2_errors adds one
     more `from` link on top), and the verification error is never at the top."""
+
+    import ssl  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     seen = set()
     while exc is not None and id(exc) not in seen:
         if isinstance(exc, ssl.SSLCertVerificationError):
@@ -697,6 +699,8 @@ def _save_manifest(path, state):
 
 
 def _sha256_of(path):
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
@@ -947,6 +951,9 @@ def _run_chunks(run_chunk, count, workers, stop):
     """run_chunk(index) for every chunk on a thread pool; the number of chunks that completed.
 
     Returns or raises only once every worker has been joined (the with-block's exit)."""
+
+    import concurrent.futures as cf  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
         futures = [ex.submit(run_chunk, index) for index in range(count)]
         try:

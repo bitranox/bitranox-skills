@@ -27,18 +27,24 @@ BITRANOX_MEMORY_WRITES=off (one line, nothing backed up or moved; a dry run stil
 
 Pure standard library; mtime-neutral writers; ASCII output.
 """
-import argparse
 import os
-import shutil
 import sys
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
+from lazy_load import lazy_module
 import self_improve_signals as sig
 import uuid_store as us
+
+if TYPE_CHECKING:
+    import argparse
+    import shutil
+else:
+    argparse = lazy_module("argparse")
+    shutil = lazy_module("shutil")
 
 __all__ = ["BACKUP_PREFIX", "MigrateItem", "MigrateReport", "backup_rel", "find_pointer_files",
            "main", "migrate", "plan_level"]

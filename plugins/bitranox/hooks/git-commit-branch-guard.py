@@ -27,16 +27,22 @@ shell_text helper; launched via run-python.sh so it works on Windows too.
 """
 import json
 import os
-import subprocess
 import sys
+from typing import TYPE_CHECKING
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_module
 from shell_text import (
     git_verb_dir,
     is_git_verb,
     iter_segments,
     strip_heredoc_bodies,
 )
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 _COMMIT_VERBS = frozenset({"commit"})
 

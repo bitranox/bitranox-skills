@@ -70,19 +70,26 @@ Decisions:
   `test_a_git_that_cannot_say_whether_the_branch_exists_restyles_nothing` and
   `test_before_the_first_commit_every_file_is_new`.
 """
-import hashlib
 import importlib.util
 import json
 import os
-import subprocess
 import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hook_event import PostToolUseEvent, parse_post_tool_use
+from lazy_load import lazy_module
 import self_improve_signals as sig
 from shell_text import is_git_verb, iter_segments, strip_heredoc_bodies
+
+if TYPE_CHECKING:
+    import hashlib
+    import subprocess
+else:
+    hashlib = lazy_module("hashlib")
+    subprocess = lazy_module("subprocess")
 
 _MD_SUFFIXES = (".md", ".markdown", ".mdown", ".mkd")
 

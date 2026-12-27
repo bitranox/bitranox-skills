@@ -145,7 +145,6 @@ LAUNCH_WITH = "python3"
 
 import argparse
 import codecs
-import hashlib
 import io
 import os
 import re
@@ -153,7 +152,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -193,6 +191,9 @@ def default_log_path() -> str:
     whatever was set when the module was first loaded, which is the same "decided once, shared
     by everyone after" shape as the fixed log name being removed here.
     """
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     fd, path = tempfile.mkstemp(prefix=f"gate-{os.getpid()}-", suffix=".log")
     os.close(fd)                                    # only the NAME is wanted; run_gates reopens it
     return path
@@ -907,6 +908,8 @@ def worktree_state(top: str) -> dict[str, str] | None:
 
 
 def _digest(path: Path) -> str:
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         with path.open("rb") as handle:
             return hashlib.file_digest(handle, "sha1").hexdigest()
@@ -1375,6 +1378,8 @@ def main(argv=None) -> int:
 
 
 def _main(argv=None) -> int:
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     _tolerate_unencodable_stdout()
     raw = list(sys.argv[1:] if argv is None else argv)
     p = argparse.ArgumentParser(

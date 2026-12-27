@@ -34,16 +34,11 @@ Decisions:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 from collections.abc import Iterable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -205,6 +200,8 @@ def cut(text: str, start: str, end: str | None = None) -> str:
 
 
 def _read(path: Path, ref: str | None) -> str:
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if ref is None:
         return path.read_text(encoding="utf-8")
     # A GIT_DIR inherited from a hook would point git at another repository.
@@ -241,6 +238,9 @@ def build_prompt(excerpts: Sequence[Excerpt], questions: str) -> str:
         >>> print(build_prompt([Excerpt("demo/SKILL.md", "Text.")], "Q1. What?").splitlines()[4])
         Text.
     """
+
+    import hashlib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     parts = [_INTRO, ""]
     for number, excerpt in enumerate(excerpts, 1):
         # The digest keeps a BEGIN or END line that the text itself holds from closing the block.
@@ -319,6 +319,9 @@ def _run_claude(command: Sequence[str], prompt: str, room: Path, timeout: float)
 
     Files, not pipes: a process that survives the kill would hold a pipe open and block the read.
     """
+
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     (room / "cwd").mkdir()
     (room / "in").write_bytes(prompt.encode("utf-8"))
     with (room / "in").open("rb") as source, (room / "out").open("wb") as out, (room / "err").open("wb") as err:
@@ -351,6 +354,9 @@ def _judge_run(tier: str, code: int | None, room: Path, timeout: float) -> Arm:
 
 def run_arm(command: Sequence[str], tier: str, prompt: str, timeout: float) -> Arm:
     """Ask one tier; a run that is not a clean answer comes back as void with its reason."""
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     with tempfile.TemporaryDirectory(prefix="skill-probe-", ignore_cleanup_errors=True) as name:
         room = Path(name)
         try:
@@ -362,6 +368,9 @@ def run_arm(command: Sequence[str], tier: str, prompt: str, timeout: float) -> A
 
 def ask_all(command: Sequence[str], tiers: Sequence[str], prompt: str, timeout: float) -> list[Arm]:
     """Ask every tier at the same time; the arms come back in the order of the tiers."""
+
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     def ask(tier: str) -> Arm:
         return run_arm(command, tier, prompt, timeout)
 
@@ -508,6 +517,9 @@ def run_cli(argv: Sequence[str] | None = None, *, command: Sequence[str] | None 
     Returns:
         0, 1 or 2, as the module docstring says.
     """
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     args = _parser().parse_args(argv)
     try:
         excerpts = [load_excerpt(spec, args.ref) for spec in args.excerpt]

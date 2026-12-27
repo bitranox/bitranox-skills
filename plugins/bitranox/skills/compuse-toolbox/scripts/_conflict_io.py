@@ -28,7 +28,6 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import tomllib
 import warnings
 from collections.abc import Callable, Sequence
@@ -114,6 +113,9 @@ def diff3_form(path: Path, data: bytes, labels: tuple[str, str]) -> bytes | None
         The diff3 bytes (`data` itself when its hunks are in that style already), or None when git
         holds no unmerged versions of the file or they do not reproduce it, so it was edited since.
     """
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     versions = _staged(path)
     if versions is None:
         return None
@@ -189,6 +191,8 @@ def _parse_data(data: bytes, load: Callable[[str], object]) -> ParseCheck:
 
 
 def _parse_rust(data: bytes, rustfmt: Sequence[str]) -> ParseCheck:
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     first = None
     with tempfile.TemporaryDirectory(prefix="conflict_resolve.") as tmp:
         for edition in ("2024", "2021", "2015"):

@@ -91,6 +91,7 @@ from pathlib import Path
 from typing import NamedTuple, cast
 
 import checkpoint_names
+from lazy_load import lazy_re
 import open_work
 import self_improve_signals as sig
 import session_handover
@@ -115,7 +116,7 @@ _STALE_PREFIX = "# STALE"
 #: One shell statement (or a heredoc script) that can change a file it names: an in-place editor, a
 #: redirect onto a checkpoint-like name, tee, a Python write, a copy, move or removal. A statement
 #: that only reads (`head -1 handover.md`) does not match, so it never vouches for a change.
-_BASH_CHANGES = re.compile(
+_BASH_CHANGES = lazy_re(
     r"\b(?:sed|perl)\b[^\n]*\s(?:-[A-Za-z]*i|--in-place)"
     r"|>>?\s*['\"]?[^\s'\"<>|;&]*handover[^\s'\"<>|;&]*\.md"
     r"|\btee\b|\.write_(?:text|bytes)\(|\.write\(|\bopen\("
@@ -123,14 +124,14 @@ _BASH_CHANGES = re.compile(
 #: Programs that change only the last file they name.
 _COPY_PROGRAMS = frozenset({"cp", "install"})
 #: The statement removes or moves away a file it names.
-_BASH_REMOVES = re.compile(r"\b(?:rm|mv|unlink)\b")
+_BASH_REMOVES = lazy_re(r"\b(?:rm|mv|unlink)\b")
 #: A word in a command naming a checkpoint-like file, with any directory part in front of it.
 #: Matched only from where the word starts (the leftmost match always did): a start anywhere inside
 #: a long word rescanned it from each character.
-_BASH_PATH = re.compile(
+_BASH_PATH = lazy_re(
     r"""(?<![^\s'"`;|&<>()=,])[^\s'"`;|&<>()=,]*handover[^\s'"`;|&<>()=,/]*\.md(?![\w.-])""")
 #: A backslash escape in an unquoted shell word: bash keeps only the escaped character.
-_BASH_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
+_BASH_ESCAPE = lazy_re(r"\\(.)", re.DOTALL)
 #: The harness attachments that name the session's plan file while plan mode is on or ending.
 _PLAN_ATTACHMENTS = frozenset({"plan_mode", "plan_mode_reentry", "plan_mode_exit"})
 #: A file with an improvised name counts only when one of its lines is exactly this heading.

@@ -188,3 +188,44 @@ def test_decide_logs_none_when_jev_answers_and_nothing_fires(env, monkeypatch):
     _run(monkeypatch, _event(env["tmp"], [QUIET]))
     [row] = _rows(env["home"])
     assert (row["decide_path"], row["decided"]) == ("none", ["none"])
+
+
+# --- Claude Code's own helper runs (compaction summary, prompt suggestion) are no subagents ---
+def _helper_event(tmp, text, agent_type="", with_file=False):
+    """A SubagentStop as Claude Code sends it for an internal helper: no agent type, and an
+    agent_transcript_path naming a file that is never written."""
+    event = _event(tmp, [text])
+    event["agent_type"] = agent_type
+    event["last_assistant_message"] = text
+    if not with_file:
+        event["agent_transcript_path"] = str(tmp / "never-written.jsonl")
+    return event
+
+
+@pytest.mark.parametrize("mode", [None, "shadow", "decide"])
+def test_an_internal_helper_run_is_neither_buffered_nor_asked_about(env, monkeypatch, mode):
+    _config(env["home"], mode)
+    _run(monkeypatch, _helper_event(env["tmp"], STRICT))
+    time.sleep(0.5 if mode == "shadow" else 0)      # the shadow child is detached
+    assert _buffered() == []
+    assert env["fake"].requests == []
+    assert _rows(env["home"]) == []
+
+
+@pytest.mark.parametrize(("agent_type", "with_file"), [("general-purpose", False), ("", True)])
+def test_one_missing_mark_alone_still_counts_as_a_subagent(env, monkeypatch, agent_type,
+                                                           with_file):
+    _config(env["home"], "decide")
+    env["scores"][LEARNING] = dict.fromkeys(
+        (q.id for q in cl.subagent_signal_questions()), 0.95)
+    _run(monkeypatch, _helper_event(env["tmp"], LEARNING, agent_type, with_file))
+    assert _buffered()
+    assert env["fake"].requests
+
+
+def test_an_event_with_no_transcript_path_at_all_and_no_type_is_a_helper(env, monkeypatch):
+    _config(env["home"], None)
+    event = _helper_event(env["tmp"], STRICT)
+    del event["agent_transcript_path"], event["agent_type"]
+    _run(monkeypatch, event)
+    assert _buffered() == []

@@ -73,6 +73,7 @@ import re
 import sys
 from pathlib import Path
 
+from lazy_load import lazy_re
 from shell_text import (
     argv_for_match,
     basename_for_tool,
@@ -84,27 +85,27 @@ from shell_text import (
 
 # `grep ... -c ... || echo 0` inside ONE pipeline element: a `|` after grep hands the fallback a
 # different command's status, so it is excluded by the character class.
-_GREP_COUNT_FALLBACK = re.compile(
+_GREP_COUNT_FALLBACK = lazy_re(
     r"\bgrep\b[^;&\n|]*?\s(?:-[A-Za-z]*c[A-Za-z]*|--count)\b[^;&\n|]*(?P<op>\|\|)\s*echo\s+[\"']?0\b")
 
 # A command whose exit status says it RAN, not what it found, chained to an echo.
-_UNENCODED = re.compile(
+_UNENCODED = lazy_re(
     r"(?P<prog>\bgit(?:\s+-C\s+\S+)?\s+(?:status|diff|ls-files|log)\b|\bfind\b"
     r"|\bgh\s+(?:run|pr|issue)\s+list\b)(?P<args>[^;&|\n]*?)"
     r"(?P<op>&&)\s*echo\s+(?P<label>[^;&|\n]*)")
-_ENCODES = re.compile(r"--exit-code|--quiet|(?<!\S)-q\b|--error-unmatch|--check\b")
-_STATE_WORD = re.compile(
+_ENCODES = lazy_re(r"--exit-code|--quiet|(?<!\S)-q\b|--error-unmatch|--check\b")
+_STATE_WORD = lazy_re(
     r"\b(?:CLEAN|EMPTY|NONE|NOTHING|NO[ _-]?CHANGES?|NO[ _-]?DIFF|UNCHANGED|DIRTY|UNTRACKED|"
     r"TRACKED|MISSING|ABSENT|PRESENT|EXISTS?|FOUND|NOT[ _-]?FOUND|IGNORED|SAME|IDENTICAL|"
     r"DIFFERS?|DIFFERENT|OK|PUSHED)\b", re.IGNORECASE)
 # A label that tells the READER how to judge the output above it is not a claim. Measured: 249 of
 # 323 chains were this, e.g. "(no output = clean)", "--- (empty above = clean) ---". A progress
 # marker ("CLEAN-CHECK-DONE") says a step ran, which the status does vouch for.
-_READING_HINT = re.compile(
+_READING_HINT = lazy_re(
     r"above|if\b|=|means|expect|should|\?|---|===|empty|blank|\(|done|checked|\bcheck\b", re.I)
 
 # A -newermt value bfs cannot parse. ISO-like stamps are fine; these are not.
-_RELATIVE_TIME_RE = re.compile(
+_RELATIVE_TIME_RE = lazy_re(
     r"""^\s*(
         [-+]\s*\d+            |   # -3 minutes, +2 days
         \d+\s+\w+\s+ago       |   # 3 minutes ago
@@ -121,7 +122,7 @@ _VENV_DIRS = (".venv", "venv", ".virtualenv")
 # Programs that run pyright themselves or start it as their first operand. `uv` is absent on
 # purpose: `uv run pyright` is pinned (see `_pyright_runs`).
 _PYRIGHT_RUNNERS = frozenset({"pyright", "uvx", "npx", "pipx"})
-_PYTHON_NAME = re.compile(r"^(?:python(?:\d+(?:\.\d+)?)?|py)$")
+_PYTHON_NAME = lazy_re(r"^(?:python(?:\d+(?:\.\d+)?)?|py)$")
 # `uv run` options that take a value as the next word; skipping them finds the program uv starts.
 _UV_RUN_VALUE_FLAGS = frozenset({
     "--with", "--with-editable", "--with-requirements", "--python", "-p", "--project",
@@ -129,7 +130,7 @@ _UV_RUN_VALUE_FLAGS = frozenset({
     "--package", "--index", "--default-index", "--exclude-newer", "--config-file",
 })
 # gate.py's optional `name=` label in front of a `--gate` command.
-_GATE_LABEL = re.compile(r"^[\w.-]+=(?=\S)")
+_GATE_LABEL = lazy_re(r"^[\w.-]+=(?=\S)")
 
 
 def _tokens(command: str, tool_name: str = "Bash") -> list[list[str]]:

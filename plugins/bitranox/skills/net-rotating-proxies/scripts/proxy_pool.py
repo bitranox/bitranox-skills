@@ -65,15 +65,12 @@ The --cmd template may contain {proxy} (host:port) and {item}. Example:
             https://www.youtube.com/watch?v={item}'
 """
 import argparse
-import concurrent.futures as cf
 import glob
 import os
 import random
 import re
 import shlex
-import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -161,6 +158,9 @@ def _atomic_write(path, text, replace=os.replace, retry=_retry_sharing_violation
     _lock serialises threads, not processes: two runs on one store each wrote `path + ".tmp"`,
     so one truncated the other's half-written file, moved it into place, and the first
     writer's os.replace then failed because its temp file was gone."""
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     directory, name = os.path.split(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(prefix=name + ".", suffix=".tmp", dir=directory)
     try:
@@ -281,6 +281,9 @@ def validate(store, test_url, workers, timeout, need=None):
     needs a few live proxies plus a flakiness margin - pass ``need = concurrency + margin`` rather
     than validating thousands. ``need=None`` tests every candidate (the exhaustive default).
     """
+
+    import concurrent.futures as cf  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     pool = _read(_p(store, "pool.txt"))
     live = _read(_p(store, "live.txt"))
     bad = _read(_p(store, "bad.txt"))
@@ -603,6 +606,8 @@ _WAKE = 0.1
 
 
 def _run_item(store, item, argv_tpl, per_item, item_timeout, success_glob, dead_re, pool=None, stop=None):
+    import subprocess  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     # With a ProxyPool the chain is drawn rotated (cool-down/weighted-LRU) and outcomes are
     # fed back for flaky tracking; without one it falls back to the stateless speed-weighted pick.
     proxies = pool.acquire(per_item) if pool is not None else _pick(store, per_item)
@@ -722,6 +727,9 @@ def run(store, worklist, cmd, workers, per_item, item_timeout, bg, test_url, vwo
     Raises CommandNotFound when the --cmd binary does not exist, and NoProxies when the store
     holds no usable proxy - both make every item fail, so running them would only print noise.
     """
+
+    import concurrent.futures as cf  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     argv_tpl, dead_re, items = _parse_run_inputs(cmd, dead_regex, worklist)
     # Self-optimizing working set: rotates the pick (no hammering), tracks flaky proxies,
     # and (with --background-discovery) benchmarks + swaps fresh fast proxies in for slow ones.

@@ -111,6 +111,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 from shell_text import (
     drop_redirections,
@@ -126,9 +127,9 @@ from shell_text import (
 _SSH_VALUE_FLAGS = frozenset("BbcDEeFIiJLlmOoPpQRSWw")
 
 # A word that is nothing but a parameter expansion: `$K`, `${K}`, `${O[@]}`.
-_UNEXPANDED = re.compile(r"\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*)")
+_UNEXPANDED = lazy_re(r"\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*)")
 
-_CMD_PREFIX = re.compile(
+_CMD_PREFIX = lazy_re(
     r"^\s*@?\s*(?:\S*[\\/])?cmd(?:\.exe)?\s+(?:/[a-z](?::\S*)?\s+)*?/[ck]\s+(?:/[a-z]\s+)*",
     re.IGNORECASE,
 )
@@ -136,7 +137,7 @@ _CMD_PREFIX = re.compile(
 # A cmd.exe operand: a double-quoted string or a run of non-blank characters.
 _OPERAND = r'(?:"[^"\n]*"|[^\s"]+)'
 _COMPARE_OP = r"(?:==|\s(?:equ|neq|lss|leq|gtr|geq)\s)"
-_CONDITION = re.compile(
+_CONDITION = lazy_re(
     r"if\s+(?:/i\s+)?(?:not\s+)?(?:"
     r"(?:exist|defined)\s+" + _OPERAND + r"|"
     r"(?:errorlevel|cmdextversion)\s+\d+|"
@@ -144,7 +145,7 @@ _CONDITION = re.compile(
     r")(?=\s|$)",
     re.IGNORECASE,
 )
-_POSIX_KEYWORD = re.compile(r"(?<![\w-])(?:then|fi)(?![\w-])")
+_POSIX_KEYWORD = lazy_re(r"(?<![\w-])(?:then|fi)(?![\w-])")
 _POSIX_OPERAND_START = ("$", "[", "(")
 
 
@@ -292,7 +293,7 @@ def _swallowing_if_in_line(line):
     return False
 
 
-_ELSE = re.compile(r"[ \t]*else(?=[ \t(])", re.IGNORECASE)
+_ELSE = lazy_re(r"[ \t]*else(?=[ \t(])", re.IGNORECASE)
 
 
 def _block_end(walk, start):

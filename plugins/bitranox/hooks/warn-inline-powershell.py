@@ -26,14 +26,15 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import strip_data_sink_statements, strip_heredoc_bodies
 
 # `pwsh` is PowerShell 7+; both take -Command/-c and both are reached the same way over ssh.
-_SHELL_RX = re.compile(r"\b(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\b", re.IGNORECASE)
-_SSH_RX = re.compile(r"\bssh\b", re.IGNORECASE)
+_SHELL_RX = lazy_re(r"\b(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\b", re.IGNORECASE)
+_SSH_RX = lazy_re(r"\bssh\b", re.IGNORECASE)
 # -Command / -c introduce a command STRING. PowerShell accepts unambiguous prefixes (-Comm, -Com).
-_COMMAND_FLAG_RX = re.compile(r"(?<![\w-])-(?:c|com|comm|comma|comman|command)(?![\w-])", re.IGNORECASE)
-_FILE_FLAG_RX = re.compile(r"(?<![\w-])-(?:f|fi|fil|file)(?![\w-])", re.IGNORECASE)
+_COMMAND_FLAG_RX = lazy_re(r"(?<![\w-])-(?:c|com|comm|comma|comman|command)(?![\w-])", re.IGNORECASE)
+_FILE_FLAG_RX = lazy_re(r"(?<![\w-])-(?:f|fi|fil|file)(?![\w-])", re.IGNORECASE)
 
 _NOTICE = (
     "INLINE REMOTE POWERSHELL: this sends a PowerShell command STRING through ssh, where the "

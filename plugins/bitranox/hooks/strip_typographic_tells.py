@@ -41,6 +41,7 @@ from pathlib import Path
 # sweep still gets its deliberate examples rewritten. One implementation, in the shared module -
 # which is a sibling here, so this works whether the file is imported or run directly.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lazy_load import lazy_re
 import tell_chars  # noqa: E402
 
 
@@ -110,7 +111,7 @@ TABLE = _build_table()
 # newline is neither consumed nor created.
 _EM_DASHES = "".join(chr(cp) for cp in (0x2014, 0x2E3A, 0x2E3B))
 _ON_THE_LINE = "[^ \t\r\n]"        # neither horizontal whitespace nor a line break
-_EM_DASH_RUN = re.compile(
+_EM_DASH_RUN = lazy_re(
     "(?:(?<=%s)[ \t]?)?[%s](?:[ \t]?(?=%s))?" % (_ON_THE_LINE, _EM_DASHES, _ON_THE_LINE)
 )
 _SPACE_OR_BREAK = (" ", "\t", "\r", "\n")
@@ -162,7 +163,7 @@ def _normalize_prose(text, starts_line, ends_line):
 
 
 _SEPARATORS = "".join(chr(cp) for cp in (0x0085, 0x2028, 0x2029))
-_SEPARATOR_RUN = re.compile("[%s]" % _SEPARATORS)
+_SEPARATOR_RUN = lazy_re("[%s]" % _SEPARATORS)
 
 
 def _break_prose_separators(text):

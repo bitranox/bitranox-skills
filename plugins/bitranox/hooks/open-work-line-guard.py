@@ -46,14 +46,20 @@ Decisions:
 
 import json
 import os
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module
 import open_work
 from hook_event import PreToolUseEvent, parse_pre_tool_use
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 __all__ = ["Clash", "assess", "main", "touched_ranks"]
 

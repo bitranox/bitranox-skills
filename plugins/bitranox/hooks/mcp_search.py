@@ -16,13 +16,20 @@ Pure standard library; ASCII output.
 
 import json
 import os
-import shutil
-import subprocess
 import sys
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from lazy_load import lazy_module
 import self_improve_signals as sig
+
+if TYPE_CHECKING:
+    import shutil
+    import subprocess
+else:
+    shutil = lazy_module("shutil")
+    subprocess = lazy_module("subprocess")
 
 _CLI = "basic-memory"
 

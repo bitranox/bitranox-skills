@@ -83,6 +83,7 @@ import sys
 from collections.abc import Iterator
 from typing import cast
 
+from lazy_load import lazy_re
 import shell_text
 from shell_text import blank_heredoc_bodies, mask_data_regions
 
@@ -132,7 +133,7 @@ _ELEMENT = _ELEMENT_CHAR + r"*?"
 # Blanks after a start never cross a newline: every newline is a start of its own, and a
 # blanked heredoc is lines of whitespace, so \s* there rescanned the rest of the heredoc from
 # each line, quadratic in its length (2000 lines took 2.4 s per Bash call).
-_PATTERN = re.compile(
+_PATTERN = lazy_re(
     _START + r"[^\S\n]*" + _LAUNCHER + _PROGRAM
     + r"(?P<args>" + _ELEMENT + r")"
     + r"(?:&&\s*(?:echo|printf)\b" + _ELEMENT + r")?"
@@ -140,18 +141,18 @@ _PATTERN = re.compile(
 )
 
 # A start where a program word matched: the whole element is then read to its end for the `||`.
-_HEAD = re.compile(_START + r"[^\S\n]*" + _LAUNCHER + _PROGRAM)
-_START_AT = re.compile(_START)
-_REACH = re.compile(_ELEMENT_CHAR + r"*")
+_HEAD = lazy_re(_START + r"[^\S\n]*" + _LAUNCHER + _PROGRAM)
+_START_AT = lazy_re(_START)
+_REACH = lazy_re(_ELEMENT_CHAR + r"*")
 
-_VERDICT = re.compile(
+_VERDICT = lazy_re(
     r"\b(?:clean|no|none|nothing|not[\s_-]?found|missing|absent|identical|same|different|differs?"
     r"|unchanged|empty|ok|okay)\b",
     re.IGNORECASE,
 )
 
 # A label that already says it may not have looked is honest; let it through.
-_HONEST = re.compile(
+_HONEST = lazy_re(
     r"\b(?:err(?:or)?s?|fail(?:ed|ure|s)?|rc|exit|status|unreadable|cannot|can't|couldn't|"
     r"unknown|unverified|or\s+(?:an?\s+)?(?:error|problem))\b|\$\?|\$\{?rc\b",
     re.IGNORECASE,

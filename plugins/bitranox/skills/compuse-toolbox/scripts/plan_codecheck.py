@@ -62,7 +62,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -433,6 +432,9 @@ def run_checks(repo: Path, placed: dict[str, str], checks: Sequence[str], *, pyt
                ruff: str | None = None, pyright: str | None = None, timeout: float = 600.0,
                run: Runner = subprocess.run) -> list[CheckResult]:
     """Write `placed` over a copy of `repo` and run each named check. Never touches `repo`."""
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     results: list[CheckResult] = []
     # ignore_cleanup_errors: on Windows a child that still holds a file open would otherwise turn
     # a finished check into a crash at cleanup.

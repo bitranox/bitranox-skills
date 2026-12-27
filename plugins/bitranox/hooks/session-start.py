@@ -20,8 +20,6 @@ or slow hook never blocks or delays a session.
 import datetime
 import json
 import os
-import re
-import subprocess
 import sys
 import time
 from collections.abc import Sequence
@@ -29,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import claude_paths
+from lazy_load import lazy_module, lazy_re
 import open_work
 from self_improve_signals import (
     MEMORY_DIRNAME,
@@ -43,6 +42,11 @@ from self_improve_signals import (
     project_unseeded,
     read_contributions,
 )
+
+if TYPE_CHECKING:
+    import subprocess
+else:
+    subprocess = lazy_module("subprocess")
 
 if TYPE_CHECKING:  # the engine is imported lazily at run time, inside _self_heal
     from memory_engine import SlugReason
@@ -294,7 +298,7 @@ def _fit_listing(head, lines, allowed, more):
 #: open item sharing its rank with another line.
 _SHARED_RANK = ("%s %s label%s more than one line of OPEN-WORK.md (closed lines included): give "
                 "the open item a free number before citing it as 'rank N'.\n")
-_ISO_DATE_RX = re.compile(r"(\d{4})-(\d{2})-(\d{2})\??$")
+_ISO_DATE_RX = lazy_re(r"(\d{4})-(\d{2})-(\d{2})\??$")
 #: The whole essentials block must stay small or the harness persists it to a file and injects
 #: only a ~2KB preview, which is how the retrieval rule once stopped reaching context at all.
 #: The open-work block therefore gets what the OTHER blocks left, never a fixed share: a fixed

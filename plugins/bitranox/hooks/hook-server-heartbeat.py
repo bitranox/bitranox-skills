@@ -157,7 +157,6 @@ import enum
 import json
 import os
 import sys
-import tempfile
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -169,7 +168,13 @@ from typing import TYPE_CHECKING, BinaryIO, Final, TextIO
 import claude_paths
 from hook_event import parse_hook_event
 from hook_registrations import HOOKS_JSON, TOOL_NAME, McpToolHook, mcp_tool_hooks
+from lazy_load import lazy_module
 from transcript_turns import human_text
+
+if TYPE_CHECKING:
+    import tempfile
+else:
+    tempfile = lazy_module("tempfile")
 
 if TYPE_CHECKING:
     import hook_server  # imported by _import_hook_server at run time (see Decisions)

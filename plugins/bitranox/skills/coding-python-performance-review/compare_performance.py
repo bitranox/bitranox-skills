@@ -59,11 +59,8 @@ Decisions:
 """
 import json
 import os
-import shutil
-import statistics
 import subprocess
 import sys
-import tempfile
 import time
 
 COMMAND = "compare_performance"
@@ -225,6 +222,10 @@ def _time_pytest_ms(arm, extra=None):
 
 def _add_worktree(before_sha):
     """A temporary detached worktree at *before_sha*; returns (its path, the dir holding it)."""
+
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     holder = tempfile.mkdtemp(prefix="compare-perf-")
     path = os.path.join(holder, "before")
     added = _git("worktree", "add", "--detach", "-q", path, before_sha)
@@ -235,6 +236,8 @@ def _add_worktree(before_sha):
 
 
 def _remove_worktree(path, holder):
+    import shutil  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     removed = _git("worktree", "remove", "--force", path)
     if removed.returncode != 0:
         print(f"WARNING: could not remove the temporary worktree {path} "
@@ -281,6 +284,8 @@ def _compare(runs, extra):
 
 
 def _result(before_sha, runs, times):
+    import statistics  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     before, after = times["before"], times["after"]
     median_before, median_after = statistics.median(before), statistics.median(after)
     if median_before <= 0:

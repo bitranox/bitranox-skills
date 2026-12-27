@@ -85,6 +85,7 @@ import sys
 from pathlib import Path
 
 from hook_event import PreToolUseEvent, parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (
     argv_for_match,
     blank_unexpanded_text,
@@ -103,12 +104,12 @@ __all__ = ["main", "notice", "shas_in", "shown_shas", "spliced_prefixes"]
 # A full sha as git prints it: exactly 40 LOWERCASE hex characters, not part of a longer word. An
 # uppercase run is a GPG fingerprint, a longer one a sha256 or a hash inside an identifier. A
 # single-letter option glued to it is not an identifier: `git log -S<sha>` uses the literal.
-_SHA = re.compile(
+_SHA = lazy_re(
     r"(?:(?<![0-9A-Za-z_])|(?<=\s-[A-Za-z])|(?<=^-[A-Za-z]))[0-9a-f]{40}(?![0-9A-Za-z_])")
 
 # The same shape in RAW transcript text, where a JSON escape can sit right before it (`\n<sha>`
 # reads as `n<sha>`), so only an adjacent hex character disqualifies a hit there.
-_SHA_IN_TEXT = re.compile(r"(?<![0-9a-fA-F])[0-9a-f]{40}(?![0-9a-fA-F])")
+_SHA_IN_TEXT = lazy_re(r"(?<![0-9a-fA-F])[0-9a-f]{40}(?![0-9a-fA-F])")
 
 # Local git verbs that prove the object exists - or fail - for a literal among their operands.
 # `merge-base --is-ancestor` refuses a nonexistent object too, so it is an assertion as well.
@@ -120,7 +121,7 @@ _ASSERTING_VERBS = frozenset({"rev-parse", "cat-file", "merge-base"})
 _LOOKUP_SUFFIX = frozenset("^~:")
 
 # Flags whose VALUE is prose for a human, whatever program takes them.
-_MESSAGE_FLAG = re.compile(
+_MESSAGE_FLAG = lazy_re(
     r"(?:(?<=\s)|^)(?:-m|--message|--body|--title|--notes|--subject|--description)(?:=|\s+)")
 
 # Local git verbs that RESOLVE their revision operands and fail loudly on a nonexistent object. A
@@ -163,12 +164,12 @@ _VERB_TEXT_OPTIONS = {
 _NAMING_VERBS = frozenset({"branch", "tag"})
 
 # Programs whose result record repeats what the assistant itself wrote.
-_FILE_TOOL_USE = re.compile(r'"name"\s*:\s*"(?:Write|Edit|MultiEdit|NotebookEdit)"')
+_FILE_TOOL_USE = lazy_re(r'"name"\s*:\s*"(?:Write|Edit|MultiEdit|NotebookEdit)"')
 _FILE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 
 # A tool naming the sha it could NOT find. Case-insensitive: git says "Not a valid object name",
 # gh says "No commit found for SHA".
-_REFUSAL = re.compile(
+_REFUSAL = lazy_re(
     r"bad object|bad revision|unknown revision|no such commit|not a valid (?:object|commit) name"
     r"|ambiguous argument|no commit found for sha", re.IGNORECASE)
 
@@ -182,9 +183,9 @@ _BLOCK_ENDS = frozenset({"else", "elif", "fi"})
 
 # Variable assignment: `NAME=value`, optionally after a declaring builtin, and PowerShell's
 # `$name = value`.
-_ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)\Z", re.DOTALL)
+_ASSIGNMENT = lazy_re(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)\Z", re.DOTALL)
 _DECLARERS = frozenset({"export", "local", "readonly", "declare", "typeset"})
-_PS_VARIABLE = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*\Z")
+_PS_VARIABLE = lazy_re(r"\$[A-Za-z_][A-Za-z0-9_]*\Z")
 
 # How deep a quoted command line inside a command line is judged as a command of its own.
 _MAX_DEPTH = 2
@@ -209,7 +210,7 @@ _DENY_TAIL = (
 # at least one letter, so a decimal number (`bs=1048576${X}`) is not one either - the price is an
 # all-digit sha prefix, about 1 in 27 of 7-char ones, going unseen. A run after `#` is a colour
 # (`#ff0000${x}`), not a sha.
-_SPLICE = re.compile(
+_SPLICE = lazy_re(
     r"(?<![0-9A-Za-z_./#-])(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{6,39}(?=\$\(|\$\{|`)"
 )
 

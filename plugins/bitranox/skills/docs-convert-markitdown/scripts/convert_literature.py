@@ -24,7 +24,6 @@ import json
 import os
 import re
 import sys
-import urllib.parse
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -63,6 +62,9 @@ def _link_target(rel: str) -> str:
 
     Such a name cannot be spelled in UTF-8, so its raw bytes are percent-encoded, which a Markdown
     renderer resolves back to them; every other name is kept as it is, spaces included."""
+
+    import urllib.parse  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if _text_name(rel) == rel:
         return rel
     return urllib.parse.quote(os.fsencode(rel), safe="/")

@@ -22,7 +22,6 @@ an unreadable subdirectory, or markitdown missing).
 import argparse
 import os
 import sys
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -204,6 +203,10 @@ def batch_convert(
         as failures, and total counts every file found plus every unreadable
         subdirectory, so total == success + failed.
     """
+
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415 - slow to import, so loaded where it is used
+    from concurrent.futures import as_completed  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     output_dir.mkdir(parents=True, exist_ok=True)
     if extensions is None:
         extensions = DEFAULT_EXTENSIONS

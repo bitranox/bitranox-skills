@@ -42,6 +42,8 @@ import binascii
 import re
 from collections.abc import Callable, Iterator, Sequence
 
+from lazy_load import LazyPattern, lazy_re
+
 __all__ = [
     "FLATTENED_PRIVATE_KEY_RX",
     "PRIVATE_KEY_RX",
@@ -57,27 +59,27 @@ __all__ = [
 REDACTED = "[REDACTED]"
 
 # High-signal token formats (gitleaks/trufflehog family), low false-positive by construction.
-TOKEN_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+TOKEN_PATTERNS: list[tuple[LazyPattern[str], str]] = [
     # Personal (ghp_), OAuth (gho_), user-to-server (ghu_) and refresh (ghr_) tokens share a
     # shape: the prefix and 36+ alphanumerics.
-    (re.compile(r"gh[pour]_[A-Za-z0-9]{36,}"), "GitHub token"),
+    (lazy_re(r"gh[pour]_[A-Za-z0-9]{36,}"), "GitHub token"),
     # Installation tokens (ghs_) are long JWT-format strings (~520 chars) carrying dots, dashes
     # and underscores, so the body allows ".-_" and is open-ended on length.
-    (re.compile(r"ghs_[A-Za-z0-9._-]{36,}"), "GitHub App installation token"),
-    (re.compile(r"github_pat_[A-Za-z0-9_]{60,}"), "GitHub fine-grained PAT"),
-    (re.compile(r"\bsk-ant-[A-Za-z0-9_-]{24,}"), "Anthropic API key"),
+    (lazy_re(r"ghs_[A-Za-z0-9._-]{36,}"), "GitHub App installation token"),
+    (lazy_re(r"github_pat_[A-Za-z0-9_]{60,}"), "GitHub fine-grained PAT"),
+    (lazy_re(r"\bsk-ant-[A-Za-z0-9_-]{24,}"), "Anthropic API key"),
     # Two OpenAI shapes: the legacy all-alphanumeric key, and the project / service-account /
     # admin / owner-less ("None") keys whose bodies carry "-" and "_". Only the NAMED prefixes
     # admit those characters,
     # so a long kebab-case identifier that happens to start "sk-" is not a key, and sk-ant- keys
     # (matched above) never match here: "ant" is not one of the prefixes.
-    (re.compile(r"\bsk-[A-Za-z0-9]{40,}\b"), "OpenAI-style key"),
-    (re.compile(r"\bsk-(?:proj|svcacct|admin|None)-[A-Za-z0-9_-]{40,}"), "OpenAI-style key"),
-    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key id"),
-    (re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "Google API key"),
-    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"), "Slack token"),
+    (lazy_re(r"\bsk-[A-Za-z0-9]{40,}\b"), "OpenAI-style key"),
+    (lazy_re(r"\bsk-(?:proj|svcacct|admin|None)-[A-Za-z0-9_-]{40,}"), "OpenAI-style key"),
+    (lazy_re(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key id"),
+    (lazy_re(r"\bAIza[0-9A-Za-z_-]{35}\b"), "Google API key"),
+    (lazy_re(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"), "Slack token"),
     # Not a fixed 20 characters: the body is open-ended, like the other formats here.
-    (re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}"), "GitLab token"),
+    (lazy_re(r"\bglpat-[A-Za-z0-9_-]{20,}"), "GitLab token"),
 ]
 
 # PEM ("RSA PRIVATE KEY", "OPENSSH PRIVATE KEY", ...) and PGP armour ("PGP PRIVATE KEY BLOCK").
@@ -87,7 +89,7 @@ _KEY_END = r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
 # A complete block. The body may not cross another BEGIN line, so an elided example sitting
 # before a real key is its own (short) block instead of swallowing the real one up to its END.
 # That same rule bounds the scan, so the body needs no length cap.
-PRIVATE_KEY_RX = re.compile(_KEY_BEGIN + r"((?:(?!-----BEGIN )[\s\S])*?)" + _KEY_END)
+PRIVATE_KEY_RX = lazy_re(_KEY_BEGIN + r"((?:(?!-----BEGIN )[\s\S])*?)" + _KEY_END)
 
 # A BEGIN line with no END: `head -5 id_rsa`, a capped tool output, a truncated paste. Group 1
 # is the run of lines that follows - base64 lines, `Name: value` armour headers (Proc-Type,
@@ -100,20 +102,20 @@ _KEY_LINE = (
     r"|[ \t]*)"
     r"(?=[\r\n\\\"]|\Z)"
 )
-UNTERMINATED_PRIVATE_KEY_RX = re.compile(
+UNTERMINATED_PRIVATE_KEY_RX = lazy_re(
     _KEY_BEGIN + r"((?:" + _KEY_LINE_BREAK + _KEY_LINE + r")*)"
 )
 # The same block flattened onto ONE line (a pasted key whose line breaks became spaces, a log
 # field) and cut off before its END: group 1 is the run of space-separated base64 words. A word
 # must be long enough that prose after a bare BEGIN line ("... KEY----- and nothing else") is
 # never taken for key material.
-FLATTENED_PRIVATE_KEY_RX = re.compile(_KEY_BEGIN + r"((?:[ \t]+[A-Za-z0-9+/=]{16,})+)")
-_BASE64_LINE_RX = re.compile(r"[ \t]*([A-Za-z0-9+/=]+)[ \t]*")
-_KEY_LINE_SPLIT_RX = re.compile(_KEY_LINE_BREAK)
-_NOT_BASE64_RX = re.compile(r"[^A-Za-z0-9+/=]")
-_WHITESPACE_RX = re.compile(r"\s")
+FLATTENED_PRIVATE_KEY_RX = lazy_re(_KEY_BEGIN + r"((?:[ \t]+[A-Za-z0-9+/=]{16,})+)")
+_BASE64_LINE_RX = lazy_re(r"[ \t]*([A-Za-z0-9+/=]+)[ \t]*")
+_KEY_LINE_SPLIT_RX = lazy_re(_KEY_LINE_BREAK)
+_NOT_BASE64_RX = lazy_re(r"[^A-Za-z0-9+/=]")
+_WHITESPACE_RX = lazy_re(r"\s")
 #: what separates the words of a variable or key name: `api_key`, `api-key`, `api.key`
-_NAME_SEPARATOR_RX = re.compile(r"[ _.-]+")
+_NAME_SEPARATOR_RX = lazy_re(r"[ _.-]+")
 
 # The base64 characters a block must carry before detection calls it real key material.
 _MIN_KEY_MATERIAL = 64
@@ -138,7 +140,7 @@ _QUOTED_VALUE = (
 # A quote left open (a truncated line) takes the value to the end of the line.
 _VALUE_CLOSE = r"(?P<post>(?(q)(?:(?(bq)\\)(?P=q)|(?=[\r\n]|\Z))|))"
 _OPEN_QUOTE = r"(?:(?P<bq>\\)?(?P<q>[\"']))?"
-_NAMED_VALUE_RX = re.compile(
+_NAMED_VALUE_RX = lazy_re(
     r"(?P<pre>(?<![A-Za-z0-9_.-])"
     r"(?P<name>(?:[A-Za-z0-9_.-]+ )?"
     # A lookahead, which never backtracks, so a long run of name characters costs one pass.
@@ -152,7 +154,7 @@ _NAMED_VALUE_RX = re.compile(
 # starting with a dash is the next option, and `_redact_flag_value` drops the switches that take
 # no value (`--ask-pass`, `--password-stdin`). No real option name is longer than 80 characters,
 # and the cap keeps a pathological run from being split into words.
-_FLAG_VALUE_RX = re.compile(
+_FLAG_VALUE_RX = lazy_re(
     r"(?P<pre>(?<![A-Za-z0-9_.-])"
     r"(?P<name>--(?=[A-Za-z0-9-]{0,80}?(?:pass|pwd|secret|token|key|credential))"
     r"[A-Za-z0-9][A-Za-z0-9-]{0,80})"
@@ -165,39 +167,39 @@ _FLAG_VALUE_RX = re.compile(
 # it is a port (ssh, psql), a parent flag (mkdir) or a publish flag (docker), so it is not a
 # general rule. The option list before `-p` is bounded, which keeps the scan linear.
 _CLI_PASSWORD_VALUE = r"(?P<val>'[^'\r\n]*'|\"[^\"\r\n]*\"|[^\s'\"]\S*)"
-_SSHPASS_RX = re.compile(r"(?P<pre>\bsshpass(?:[ \t]+-[a-oq-zA-Z]\S*){0,4}[ \t]+-p[ \t]*)"
-                         + _CLI_PASSWORD_VALUE)
-_MYSQL_RX = re.compile(
+_SSHPASS_RX = lazy_re(r"(?P<pre>\bsshpass(?:[ \t]+-[a-oq-zA-Z]\S*){0,4}[ \t]+-p[ \t]*)"
+                      + _CLI_PASSWORD_VALUE)
+_MYSQL_RX = lazy_re(
     r"(?P<pre>\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlpump|mysqlsh"
     r"|mariadb(?:-dump|-admin|-import|-check)?)(?:[ \t]+[^\s|;&]+){0,20}?[ \t]+-p)"
     + _CLI_PASSWORD_VALUE)
 # The scheme starts only where a run of scheme characters starts: a `\b` start would rescan the
 # rest of a long `a-b-c-...` run from every hyphen, which is quadratic in the run's length.
-_URL_USERINFO_RX = re.compile(
+_URL_USERINFO_RX = lazy_re(
     r"(?i)((?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(@)")
 # "bearer" is also an ordinary word ("bearer authentication"), so the value must look like a token:
 # a digit somewhere in it, or token length. Measured over the transcript corpus, every prose hit was
 # a short all-letter word and every token-shaped hit met one of the two.
 _BEARER_TOKEN = r"[A-Za-z0-9._~+/=-]"
-_BEARER_RX = re.compile(
+_BEARER_RX = lazy_re(
     rf"(?i)(\bbearer\s+)((?={_BEARER_TOKEN}*[0-9]){_BEARER_TOKEN}{{8,}}|{_BEARER_TOKEN}{{20,}})")
 # GitHub's own scheme, `Authorization: token <x>`. `token` is an ordinary word, so only after the
 # header name.
-_AUTH_TOKEN_RX = re.compile(
+_AUTH_TOKEN_RX = lazy_re(
     r"(?i)(\bauthorization\\?[\"']?[ \t]*[:=][ \t]*\\?[\"']?token[ \t]+)([A-Za-z0-9._~+/=-]{8,})")
 # A Cookie header carries session credentials in its `name=value` pairs; `_redact_cookies` drops
 # every value but a Set-Cookie attribute's. The header ends at a quote or a backtick, so a header
 # named in a prose code span does not reach into the sentence after it.
-_COOKIE_RX = re.compile(r"(?i)(\b(?:set-)?cookie\\?[\"']?[ \t]*:[ \t]*)([^\r\n\"'\\`]+)")
+_COOKIE_RX = lazy_re(r"(?i)(\b(?:set-)?cookie\\?[\"']?[ \t]*:[ \t]*)([^\r\n\"'\\`]+)")
 # A pair name starts after a separator only, so a long run with no `=` is scanned once.
-_COOKIE_PAIR_RX = re.compile(r"((?<![^;\s])[^=;\s]+=)([^;\s]+)")
+_COOKIE_PAIR_RX = lazy_re(r"((?<![^;\s])[^=;\s]+=)([^;\s]+)")
 _COOKIE_ATTRIBUTES = frozenset({
     "path", "domain", "expires", "max-age", "samesite", "secure", "httponly", "priority",
     "partitioned", "version", "comment",
 })
 # `Basic` is an ordinary word, so the candidate is only a credential when it DECODES to the
 # `user:password` pair the scheme carries (see `_redact_basic`).
-_BASIC_RX = re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/]{4,}={0,2})(?![A-Za-z0-9+/=])")
+_BASIC_RX = lazy_re(r"(?i)(\bbasic\s+)([A-Za-z0-9+/]{4,}={0,2})(?![A-Za-z0-9+/=])")
 
 # A name is secret when ANY of its words is a secret word (`SECRET_KEY_BASE`, `DB_PASSWORD_PROD`,
 # `client_secret`), unless its LAST word names something ABOUT the secret rather than the secret
@@ -243,21 +245,21 @@ _ID_TAILS = frozenset({"id", "ids"})
 # variable: only its last word can make it secret, as in any other prose. An all-capitals
 # environment name (GOOGLE_OAUTH_CLIENT_SECRET_PROD_EU) is a variable however long it is.
 _SLUG_WORDS = 6
-_ENV_NAME_RX = re.compile(r"[A-Z0-9_]*[A-Z][A-Z0-9_]*")
+_ENV_NAME_RX = lazy_re(r"[A-Z0-9_]*[A-Z][A-Z0-9_]*")
 # A lower-case kebab-case name of four or more parts is a slug (a memory fact, a file stem, a
 # JSON key such as `proxmox-install-ssh-key-pmxcfs`), however short.
-_KEBAB_SLUG_RX = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){3,}")
+_KEBAB_SLUG_RX = lazy_re(r"[a-z0-9]+(?:-[a-z0-9]+){3,}")
 # Whole names that carry a secret word and are not one: the shell's working-directory variables
 # hold a path, and NOPASSWD is a sudoers tag. Whole names only: DB_PWD and MYSQL_PWD are passwords.
 _NOT_SECRET_NAMES = frozenset({"PWD", "OLDPWD", "NOPASSWD"})
-_CAMEL_RX = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+_CAMEL_RX = lazy_re(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
 # A value that only POINTS at a secret: a variable (`$DB_PASSWORD`, `${TOKEN}`), a command
 # substitution (`$(sudo cat keyfile)`) or a placeholder (`<token>`, also inside prose punctuation
 # such as a closing backtick). Lowercase after a bare `$` is left alone, since a password may well
 # start with one. A bare `$NAME` is a reference only when it is the WHOLE value (trailing prose
 # punctuation aside), or the start of a path (`$HOME/.tok`): `$P@ssw0rd99` and `$ABC#123def` are
 # passwords that start with a dollar.
-_REFERENCE_VALUE_RX = re.compile(
+_REFERENCE_VALUE_RX = lazy_re(
     r"\$[{(]"
     r"|(?:\$[A-Z_][A-Z0-9_]*(?![A-Za-z0-9_])|\$\{[^{}\s]*\})+(?:/\S*|[`'\",;:.)\]}]*$)"
     r"|<[^<>\s]+>[`'\",;:.)\]}]*$")
@@ -296,13 +298,13 @@ _FUNCTION_WORDS = frozenset({
     "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "ist", "und", "oder",
     "nicht", "mit", "auf", "im", "wird", "sind",
 })
-_MASKED_VALUE_RX = re.compile(
+_MASKED_VALUE_RX = lazy_re(
     r"(?i)^(?:[*x\u2022#.]{3,}|\*{3,}[a-z_ ]*\*{3,}"
     r"|\[(?:redacted|scrubbed|masked|hidden|omitted|removed|filtered|sensitive)\])$")
-_TYPE_NAME_RX = re.compile(
+_TYPE_NAME_RX = lazy_re(
     r"(?i)^(?:str|string|int|integer|bytes|bool|boolean|float|number|any|none|null|object"
     r"|secret(?:str|bytes)|(?:optional|list|dict|tuple|set|sequence|mapping)\[.*\])$")
-_DOTTED_REFERENCE_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$")
+_DOTTED_REFERENCE_RX = lazy_re(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$")
 # A dotted value is an attribute reference only behind a code receiver (`self.smtp_password`,
 # `settings.OPENAI_API_KEY`, `os.environ.TOKEN`); behind anything else (`super.secret`,
 # `django.secret`, `s3cr3t.token`) it is a password that happens to hold a dot.
@@ -317,7 +319,7 @@ _CODE_RECEIVERS = frozenset({
 _SWITCH_VALUES = frozenset({
     "true", "false", "yes", "no", "on", "off", "enabled", "disabled", "enable", "disable",
 })
-_CREDENTIAL_CLASS_RX = re.compile(r"^[A-Z][A-Za-z0-9]*[a-z0-9]Credentials?$")
+_CREDENTIAL_CLASS_RX = lazy_re(r"^[A-Z][A-Za-z0-9]*[a-z0-9]Credentials?$")
 
 
 def _key_material(body: str) -> int:
@@ -576,7 +578,7 @@ def _redact_basic(m: re.Match[str]) -> str | None:
 # replacement, or None to leave that match alone. redact() applies them and holds_a_credential()
 # asks the same builders, so a rule can never be in one and missing from the other.
 #: One value rule: the regex that finds candidates and the builder that decides each one.
-type _ValueRule = tuple[re.Pattern[str], Callable[[re.Match[str]], str | None]]
+type _ValueRule = tuple[LazyPattern[str], Callable[[re.Match[str]], str | None]]
 
 _VALUE_RULES: tuple[_ValueRule, ...] = (
     (_URL_USERINFO_RX, _redact_group_2),
@@ -610,7 +612,7 @@ def redact(text: str, extra_literals: Sequence[str] = ()) -> tuple[str, int]:
     """
     count = 0
 
-    def _sub(rx: re.Pattern[str], build: Callable[[re.Match[str]], str | None], s: str) -> str:
+    def _sub(rx: LazyPattern[str], build: Callable[[re.Match[str]], str | None], s: str) -> str:
         # `build(m)` returns the replacement, or None to leave that match alone; only a real
         # replacement counts, so one secret matched by two passes is counted once.
         def _repl(m: re.Match[str]) -> str:

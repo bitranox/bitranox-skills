@@ -62,11 +62,13 @@ def fake_rules(**over: object) -> FE.EngineRules:
 # The parser modules are COPIED from the installed engine, never re-implemented here. uuid_store
 # owns the pointer grammar and the caps; capture_constraints owns the advisories; uuid_store
 # imports self_improve_signals, which imports claude_paths (where the plugin's state dir lives),
-# process_liveness and shell_text (the work-tree marker test), and all six are stdlib-only beyond each other, so this is the whole closure. Re-implementing
-# any of them would recreate the divergence in the docstring above. tell_chars is the tell scanner
-# factedit binds from the same dir (stdlib only).
+# process_liveness and shell_text (the work-tree marker test), and lazy_load is how they all bind
+# patterns and slow modules. Beyond each other they are stdlib-only, so this is the whole closure.
+# Re-implementing any of them would recreate the divergence in the docstring above. tell_chars is
+# the tell scanner factedit binds from the same dir (stdlib only).
 _PARSER_MODULES = ("uuid_store.py", "capture_constraints.py", "self_improve_signals.py",
-                   "claude_paths.py", "process_liveness.py", "shell_text.py", "tell_chars.py")
+                   "claude_paths.py", "process_liveness.py", "shell_text.py", "tell_chars.py",
+                   "lazy_load.py")
 
 _REPO_HOOKS = Path(__file__).resolve().parents[3] / "hooks"
 

@@ -56,7 +56,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import uuid
 from collections import Counter
 from collections.abc import Generator, Iterator, Mapping
@@ -525,6 +524,9 @@ def _off(args: argparse.Namespace, reason: str) -> int:
 @contextmanager
 def _workdir(given: str | None) -> Generator[Path]:
     """--workdir when given (kept), else a temporary directory removed afterwards."""
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     if given:
         path = Path(given)
         path.mkdir(parents=True, exist_ok=True)

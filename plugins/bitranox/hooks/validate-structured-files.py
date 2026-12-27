@@ -44,9 +44,9 @@ error - exits 0, so a broken validator never wedges a turn.
 import bisect
 import json
 import os
-import re
 import sys
 from hook_event import parse_post_tool_use
+from lazy_load import lazy_re
 
 # Template markers: a file carrying these is a template, not strict data. ${VAR}
 # (shell/compose interpolation) is deliberately NOT here - it is valid in a string.
@@ -56,7 +56,7 @@ from hook_event import parse_post_tool_use
 # JSON brace is another brace or an object KEY (a string, then a colon), possibly after a newline
 # and indentation; a template expression is neither, so only that shape is excluded. A bare
 # "a string follows" rule would also exclude `{{ "x" | quote }}`, a real Helm/Jinja expression.
-TEMPLATE_RX = re.compile(r"\{\{(?!\s*(?:\{|\"(?:[^\"\\\r\n]|\\.)*\"\s*:))|\{%|<%")
+TEMPLATE_RX = lazy_re(r"\{\{(?!\s*(?:\{|\"(?:[^\"\\\r\n]|\\.)*\"\s*:))|\{%|<%")
 
 # After a JSON string closes, only these may follow it (plus whitespace or end of text). A string
 # holding a template marker and followed by anything else was cut short by a quote INSIDE a
@@ -287,8 +287,8 @@ def yaml_is_template(text: str) -> bool:
 # An XML start or empty-element tag whose attribute values are all well-formed quotes, and one
 # attribute value inside it. `<` is illegal in an attribute value, so a value holding one is not
 # matched and its marker stays a template marker - which also keeps `<% %>` a template always.
-_XML_TAG = re.compile(r"""<[A-Za-z_][\w:.-]*(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*/?>""")
-_XML_VALUE = re.compile(r"""=\s*("[^"<]*"|'[^'<]*')""")
+_XML_TAG = lazy_re(r"""<[A-Za-z_][\w:.-]*(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*/?>""")
+_XML_VALUE = lazy_re(r"""=\s*("[^"<]*"|'[^'<]*')""")
 
 
 def xml_is_template(text: str) -> bool:

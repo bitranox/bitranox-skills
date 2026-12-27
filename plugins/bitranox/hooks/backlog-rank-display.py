@@ -56,6 +56,7 @@ from pathlib import Path
 from typing import IO
 
 import claude_paths
+from lazy_load import lazy_re
 import shell_text
 
 __all__ = ["MAX_TITLE", "annotate", "main", "state_path"]
@@ -65,13 +66,13 @@ MAX_TITLE = 60
 MAX_BACKLOG_BYTES = 4 * 1024 * 1024
 MAX_SIBLINGS = 500
 
-_TOKEN = re.compile(r"(?<![\w\])])\[(\d{1,6}[a-z]?)\](?![(\[])")
-_REFDEF = re.compile(r" {0,3}\[\d{1,6}[a-z]?\]:")
-_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
-_ITEM = re.compile(r"-\s*\[([ xX])\]\s*(?:\([^)]*\)\s*)?\[(\d{1,6}[a-z]?)\]\s*(.*)$")
-_ORIGIN = re.compile(r"(?:USER|FOUND)\b\s*(?:\([^)]*\))?\s*:?\s*")
-_FIELD = re.compile(r"\s+\|\s+(?:size|open|next|closed|due):")
-_SESSION = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_TOKEN = lazy_re(r"(?<![\w\])])\[(\d{1,6}[a-z]?)\](?![(\[])")
+_REFDEF = lazy_re(r" {0,3}\[\d{1,6}[a-z]?\]:")
+_FENCE = lazy_re(r" {0,3}(`{3,}|~{3,})")
+_ITEM = lazy_re(r"-\s*\[([ xX])\]\s*(?:\([^)]*\)\s*)?\[(\d{1,6}[a-z]?)\]\s*(.*)$")
+_ORIGIN = lazy_re(r"(?:USER|FOUND)\b\s*(?:\([^)]*\))?\s*:?\s*")
+_FIELD = lazy_re(r"\s+\|\s+(?:size|open|next|closed|due):")
+_SESSION = lazy_re(r"[A-Za-z0-9_-]{1,128}")
 
 
 class _Backlogs:

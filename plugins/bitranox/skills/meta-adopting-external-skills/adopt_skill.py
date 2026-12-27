@@ -32,8 +32,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
-import tomllib
 from pathlib import Path
 
 # Permissive licenses we may redistribute inside this MIT collection.
@@ -303,6 +301,9 @@ def _json_license_decls(text):
 def _pyproject_license_decls(text):
     """[(kind, value)] for every `license` and `license-files` key in a pyproject.toml, in any
     table ([project], [tool.poetry], ...)."""
+
+    import tomllib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     try:
         doc = tomllib.loads(text)
     except ValueError as exc:  # tomllib.TOMLDecodeError is a ValueError
@@ -1199,6 +1200,8 @@ def _tolerant_stdio():
 
 
 def main(argv=None):
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     args = parse_args(sys.argv[1:] if argv is None else argv)
     _tolerant_stdio()
     try:

@@ -13,22 +13,29 @@ would invite a "fix" into a tool repo outside the mirror ritual, which is exactl
 marketplace CLAUDE.md exists to prevent. So selection asks who OWNS a dir, not where it sits.
 """
 
-import difflib
 import fnmatch
 import json
 import os
 import re
 import shlex
-import shutil
-import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
-from typing import Any, Literal, Protocol, overload
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
 import claude_paths
+from lazy_load import lazy_module, lazy_re
 import skill_frontmatter
 import tell_chars
+
+if TYPE_CHECKING:
+    import difflib
+    import shutil
+    import subprocess
+else:
+    difflib = lazy_module("difflib")
+    shutil = lazy_module("shutil")
+    subprocess = lazy_module("subprocess")
 
 #: A path argument: a str or anything os.fspath turns into one.
 type StrPath = str | os.PathLike[str]
@@ -408,8 +415,8 @@ def discover_candidates(roots: Iterable[StrPath], home: StrPath | None = None,
 # path yields a hook that silently never fires, which reads exactly like a hook that fires and
 # finds nothing.
 
-_KEYWORD_TOKEN = re.compile(r"[a-z0-9][a-z0-9_-]{3,}")
-_FRONTMATTER_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:\s|$)")
+_KEYWORD_TOKEN = lazy_re(r"[a-z0-9][a-z0-9_-]{3,}")
+_FRONTMATTER_KEY = lazy_re(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:\s|$)")
 # POSIX-absolute plus the two shapes an absolute path takes on Windows: a drive letter
 # ("C:\...", "C:/...") and a UNC share ("\\server\share"). Without the Windows shapes,
 # command_paths matched NOTHING there, so registration_problems reported zero problems for
@@ -418,8 +425,8 @@ _FRONTMATTER_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:\s|$)")
 # A leading '/' must be followed by a real name character. A bare "//" is not a path, and it
 # reaches here as its own token out of any shell pipeline ("jq '.a // .b'"), where counting it
 # invents a finding out of an operator.
-_PATHISH_POSIX = re.compile(r"^(/[\w.@+-]|~/|\$HOME/|\$\{HOME\}/)")
-_PATHISH_WINDOWS = re.compile(r"^([A-Za-z]:[\\/]|\\\\[^\\])")
+_PATHISH_POSIX = lazy_re(r"^(/[\w.@+-]|~/|\$HOME/|\$\{HOME\}/)")
+_PATHISH_WINDOWS = lazy_re(r"^([A-Za-z]:[\\/]|\\\\[^\\])")
 
 
 def _is_pathish(token: str, windows: bool | None = None) -> bool:
@@ -742,10 +749,10 @@ def registered_paths(settings_paths: Iterable[StrPath], home: StrPath | None = N
 
 # --- retired shims: a tombstone has to behave like one ---------------------------------------
 
-_RETIRED_RX = re.compile(r"\bRETIRED\b")
+_RETIRED_RX = lazy_re(r"\bRETIRED\b")
 # A string argument exits 1 too - Python prints it and exits 1 - so a shim that says WHY it is
 # retired (`raise SystemExit("use x.py")`) exits non-zero; reading only digits called it success.
-_NONZERO_EXIT_RX = re.compile(
+_NONZERO_EXIT_RX = lazy_re(
     r"(?:SystemExit|sys\.exit)\(\s*(?:[1-9]|[rRbBfFuU]{0,2}[\"'])|^[^\S\n]*exit\s+[1-9]", re.M)
 
 
@@ -760,10 +767,10 @@ def is_retired_shim(path: StrPath) -> bool:
 
 # Only ever asked WHETHER a path is named, so one character before the last slash is as good as
 # the whole leading path, and each component is then scanned once rather than once per start.
-_SCRIPT_PATH_RX = re.compile(r"[\w.-]/[\w.-]+\.(?:py|sh)\b")
+_SCRIPT_PATH_RX = lazy_re(r"[\w.-]/[\w.-]+\.(?:py|sh)\b")
 # A name starts where its run starts (the leftmost match always did), so a long run without a
 # script suffix is not rescanned from each of its characters.
-_SCRIPT_NAME_RX = re.compile(r"(?<![\w.-])[\w.-]+\.(?:py|sh)\b")
+_SCRIPT_NAME_RX = lazy_re(r"(?<![\w.-])[\w.-]+\.(?:py|sh)\b")
 
 
 def _names_replacement(text: str, own_name: str) -> bool:
@@ -980,8 +987,8 @@ def _first_error_line(text: str | None) -> str:
     return ""
 
 
-_TB_FILE_RX = re.compile(r'File "([^"]+)", line \d+')
-_EXC_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*(Error|Exit|Exception)\b")
+_TB_FILE_RX = lazy_re(r'File "([^"]+)", line \d+')
+_EXC_RX = lazy_re(r"^[A-Za-z_][A-Za-z0-9_.]*(Error|Exit|Exception)\b")
 
 
 def _internalerror_culprit(text: str, tests_dir: StrPath) -> tuple[str, str] | None:

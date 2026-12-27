@@ -38,6 +38,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
+from lazy_load import lazy_re
 import checkpoint_names
 import claude_paths
 import transcript_turns
@@ -51,7 +52,7 @@ BACKLOG_NAME = "open-work.md"
 
 _WHO = r"(?:Benutzer|Nutzer|User|Anwender)(?:in)?"
 _DE_VERB = r"(?:freigegeben|zugestimmt|genehmigt|abgenickt|akzeptiert|abgesegnet)"
-APPROVAL = re.compile(
+APPROVAL = lazy_re(
     # "the user (has) approved / agreed / accepted / okayed / said yes"; "as the user approved".
     # "(past) what the user approved" states a limit, not an approval, so it is no trigger.
     r"(?<!what\sthe\s)(?<!what\s)\buser\s+(?:has\s+|had\s+)?(?:approved|agreed|accepted|okayed|ok'?ed"
@@ -67,7 +68,7 @@ APPROVAL = re.compile(
 # A span counts as a quote between straight or typographic double quotes, German or French
 # quotes, or single quotes that no word character touches from outside (so "user's" opens none).
 _WRAP = r"|\n(?![ \t]*\n)"                 # a quote may wrap onto the next line, never past a blank one
-_QUOTE = re.compile(
+_QUOTE = lazy_re(
     r'"((?:[^"\n]' + _WRAP + r'){1,400})"'
     r"|\u201c((?:[^\u201d\n]" + _WRAP + r"){1,400})\u201d"
     r"|\u201e((?:[^\u201c\u201d\n]" + _WRAP + r"){1,400})[\u201c\u201d]"
@@ -75,14 +76,14 @@ _QUOTE = re.compile(
     r"|\u00ab((?:[^\u00bb\n]" + _WRAP + r"){1,400})\u00bb"
     r"|(?<![\w'])'([^'\n]{1,400})'(?![\w'])"
 )
-_CODE_SPAN = re.compile(r"`[^`\n]*`")
-_ELLIPSIS = re.compile(r"\s*(?:\[\.\.\.\]|\[\u2026\]|\.\.\.|\u2026)\s*")
+_CODE_SPAN = lazy_re(r"`[^`\n]*`")
+_ELLIPSIS = lazy_re(r"\s*(?:\[\.\.\.\]|\[\u2026\]|\.\.\.|\u2026)\s*")
 _CANON = str.maketrans({"\u00e4": "ae", "\u00f6": "oe", "\u00fc": "ue", "\u00c4": "ae",
                         "\u00d6": "oe", "\u00dc": "ue", "\u00df": "ss", "\u2019": "'",
                         "\u2018": "'", "\u201c": '"', "\u201d": '"', "\u201e": '"'})
-_SPACE = re.compile(r"\s+")
+_SPACE = lazy_re(r"\s+")
 _EDGE = " \t.,;:!?-"
-_WORD = re.compile(r"\w+")
+_WORD = lazy_re(r"\w+")
 
 # Typed text kept in memory for one judgement: the newest messages up to this many characters.
 # A session's typed prompts are far smaller; the cap only bounds a pathological transcript.
@@ -92,10 +93,10 @@ _TYPED_CHARS = 4 * 1024 * 1024
 _SIBLING_BYTES = 64 * 1024 * 1024
 _NEAREST_MAX = 300
 _PLAN_CHARS = 64 * 1024                 # an approved plan's text kept as evidence
-_MD_NAME = re.compile(r"[\w.-]+\.md\b", re.IGNORECASE)
-_SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_MD_NAME = lazy_re(r"[\w.-]+\.md\b", re.IGNORECASE)
+_SESSION_ID = lazy_re(r"^[A-Za-z0-9_-]{1,128}$")
 
-_WIDEN = re.compile(
+_WIDEN = lazy_re(
     r"\bas[- ]is\b|\beverything\b|\ball\s+of\s+it\b|\ball\s+(?:the\s+)?(?:leftovers|remaining|rest)\b"
     r"|\bthe\s+rest\b|\bwhatever\b|\bwholesale\b|\bunconditional(?:ly)?\b|\bblanket\b|\bcarte\s+blanche\b"
     r"|\bwie\s+(?:es|sie|er)\s+ist\b|\balles\b|\bkomplett\b|\bsaemtliche\w*|\bs\u00e4mtliche\w*"
@@ -103,19 +104,19 @@ _WIDEN = re.compile(
     re.IGNORECASE,
 )
 _IRON = (
-    ("secrets or credentials", re.compile(
+    ("secrets or credentials", lazy_re(
         r"\bpassw(?:or|\u00f6)?\w*|\bsecrets?\b|\btokens?\b|\bcredentials?\b|\bapi[- ]?keys?\b"
         r"|\bprivate\s+keys?\b|(?<!\w)\.env\b", re.IGNORECASE)),
-    ("a public push or release", re.compile(
+    ("a public push or release", lazy_re(
         r"\breleas\w*|\bpublish\w*|\bpypi\b|\bpush(?:ed|es|ing)?\b|\btag(?:ged|ging|s)?\b"
         r"|\bveroeffentlich\w*|\bver\u00f6ffentlich\w*", re.IGNORECASE)),
-    ("a force push", re.compile(
+    ("a force push", lazy_re(
         r"\bforce[- ]push\w*|\bpush\s+(?:-f\b|--force)|--force(?:-with-lease)?\b", re.IGNORECASE)),
-    ("deleting data or history", re.compile(
+    ("deleting data or history", lazy_re(
         r"\bdelet\w*|\brm\s+-\w*r|\bdrop\s+(?:table|database|the\s+data)|\bpurg\w*|\bwip(?:e|ed|ing)\b"
         r"|\bprun\w*|\bfilter-repo\b|\breset\s+--hard\b|\brewrit\w*\s+(?:the\s+)?history\b"
         r"|\bsquash\w*|\bl\u00f6sch\w*|\bloesch\w*", re.IGNORECASE)),
-    ("AI attribution", re.compile(
+    ("AI attribution", lazy_re(
         r"\bco-authored-by\b|\battribution\b|\bgenerated\s+with\s+claude\b", re.IGNORECASE)),
 )
 

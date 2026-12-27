@@ -133,11 +133,9 @@ Decisions, each pinned by a test in test_conflict_resolve_auto.py (the shapes ha
 """
 from __future__ import annotations
 
-import difflib
 import os
 import re
 import sys
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -525,6 +523,9 @@ def _side(hunk: Hunk, name: str) -> list[str]:
 
 def _aligned(base: list[str], side: list[str]) -> dict[int, int]:
     """{index in base: index in side} for the base lines `side` keeps in place."""
+
+    import difflib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     kept: dict[int, int] = {}
     matcher = difflib.SequenceMatcher(None, base, side, autojunk=False)
     for tag, b0, b1, s0, _s1 in matcher.get_opcodes():
@@ -535,6 +536,9 @@ def _aligned(base: list[str], side: list[str]) -> dict[int, int]:
 
 def _deleted_base_lines(hunk: Hunk, base: list[str], deleter: str) -> list[int]:
     """Indexes into `base` of the lines `deleter` deleted. Refuses when it did anything else."""
+
+    import difflib  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     side = _side(hunk, deleter)
     deleted: list[int] = []
     matcher = difflib.SequenceMatcher(None, base, side, autojunk=False)
@@ -648,6 +652,9 @@ def _encode(text: str) -> bytes:
 
 def _atomic_write(path: Path, data: bytes) -> None:
     """Replace `path` with `data` atomically, keeping its mode. A crash leaves the old file."""
+
+    import tempfile  # noqa: PLC0415 - slow to import, so loaded where it is used
+
     mode = path.stat().st_mode
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".%s." % path.name, suffix=".tmp")
     try:

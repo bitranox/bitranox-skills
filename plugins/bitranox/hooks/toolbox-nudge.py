@@ -23,6 +23,7 @@ from pathlib import Path
 # Shared with the other command-scanning guards: a heredoc body is DATA, and scanning it makes a
 # guard fire on prose that merely mentions the chore it watches for. Re-exported so callers and
 # tests can keep reaching it as `toolbox_nudge.strip_heredoc_bodies`.
+from lazy_load import lazy_re
 from hook_event import parse_pre_tool_use
 from shell_text import (  # noqa: F401
     blank_unexpanded_text, heredoc_bodies, is_shell_tool, strip_heredoc_bodies,
@@ -72,12 +73,12 @@ def _names_referenced(text, names):
 # The blanks between the anchor and `git` never cross a newline: a newline there is itself a line
 # start the anchor matches, so the verdict is the same, while `\s` let every line start of a run
 # of blank lines (a blanked heredoc) rescan the whole run - quadratic in the command's length.
-_PUSHCHECK_RX = re.compile(r"(?m)(?:^|[;&|])[^\S\n]*"
-                           r"(?:(?:if|then|elif|else|do|while|until|!)[^\S\n]+|[({][^\S\n]*)*"
-                           r"(?:(?:[A-Za-z_]\w*=\S*|env(?:\s+-u\s+\w+)*)[^\S\n]+)*"
-                           r"git(?:\s+-[Cc]\s+(?:[^\s'\"]|'[^']*'|\"[^\"]*\")+)*\s+push\b"
-                           r"|\bmake\s+push\b|\bgh\s+pr\s+create\b")
-_CI_WAIT_RX = re.compile(r"\bgh\s+run\s+(?:watch|list|view)\b|\bgh\s+pr\s+checks\b")
+_PUSHCHECK_RX = lazy_re(r"(?m)(?:^|[;&|])[^\S\n]*"
+                        r"(?:(?:if|then|elif|else|do|while|until|!)[^\S\n]+|[({][^\S\n]*)*"
+                        r"(?:(?:[A-Za-z_]\w*=\S*|env(?:\s+-u\s+\w+)*)[^\S\n]+)*"
+                        r"git(?:\s+-[Cc]\s+(?:[^\s'\"]|'[^']*'|\"[^\"]*\")+)*\s+push\b"
+                        r"|\bmake\s+push\b|\bgh\s+pr\s+create\b")
+_CI_WAIT_RX = lazy_re(r"\bgh\s+run\s+(?:watch|list|view)\b|\bgh\s+pr\s+checks\b")
 
 
 class _PollBody:
@@ -90,9 +91,9 @@ class _PollBody:
     Regex-shaped on purpose, like `_RepoSweep`: `match_tool` needs nothing but `.search(text)`.
     """
 
-    _DO = re.compile(r"(?m)(?:^|[;\n])[^\S\n]*do\b")
-    _DONE = re.compile(r"\bdone\b")
-    _SLEEP = re.compile(r"\bsleep\s")
+    _DO = lazy_re(r"(?m)(?:^|[;\n])[^\S\n]*do\b")
+    _DONE = lazy_re(r"\bdone\b")
+    _SLEEP = lazy_re(r"\bsleep\s")
     _BODY_CAP = 4000
 
     def __init__(self, inner):
@@ -135,16 +136,16 @@ class _RepoSweep:
     Regex-shaped on purpose: `match_tool` needs nothing but `.search(text)`.
     """
 
-    _LOOP = re.compile(r"\bfor\s+([A-Za-z_]\w*)\s+in\b"
-                       r"|\bwhile\s+(?:IFS=\S*\s+)?read\s+(?:-r\s+)?([A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)")
-    _ASSIGN = re.compile(r"(?<![\w$-])([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|[^\s;&|]*)")
-    _GIT_C = re.compile(r"\bgit\s+-C\s+(\"[^\"]*\"|'[^']*'|[^\s;&|]+)\s+(?:-c\s+\S+\s+)*"
-                        r"([a-z][a-z-]*)([^\n;&|]*)")
+    _LOOP = lazy_re(r"\bfor\s+([A-Za-z_]\w*)\s+in\b"
+                    r"|\bwhile\s+(?:IFS=\S*\s+)?read\s+(?:-r\s+)?([A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)")
+    _ASSIGN = lazy_re(r"(?<![\w$-])([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|[^\s;&|]*)")
+    _GIT_C = lazy_re(r"\bgit\s+-C\s+(\"[^\"]*\"|'[^']*'|[^\s;&|]+)\s+(?:-c\s+\S+\s+)*"
+                     r"([a-z][a-z-]*)([^\n;&|]*)")
     _STATE = frozenset({"status", "rev-parse", "rev-list", "branch", "symbolic-ref"})
     # A range joins two revisions with no space, so a prose ellipsis (" ...") is not one.
-    _UPSTREAM_RANGE = re.compile(r"@\{u(?:pstream)?\}|[\w}~^]\.{2,3}[\w@]")
-    _REPO_IDENTITY = re.compile(r"--(?:show-toplevel|git-dir|absolute-git-dir|git-common-dir"
-                                r"|is-inside-\w+|show-prefix|show-cdup)\b")
+    _UPSTREAM_RANGE = lazy_re(r"@\{u(?:pstream)?\}|[\w}~^]\.{2,3}[\w@]")
+    _REPO_IDENTITY = lazy_re(r"--(?:show-toplevel|git-dir|absolute-git-dir|git-common-dir"
+                             r"|is-inside-\w+|show-prefix|show-cdup)\b")
 
     def __init__(self, defer_to=()):
         self._defer_to = tuple(defer_to)
@@ -201,9 +202,9 @@ class _ListGrep:
     Regex-shaped on purpose: `match_tool` needs nothing but `.search(text)`.
     """
 
-    _GREP = re.compile(r"\bgrep\b([^\n|;&]*)")
-    _CONTEXT = re.compile(r"redact|denylist|deny-list"
-                          r"|\bgit\s+(?:-C\s+\S+\s+)?(?:diff|log\s+-p|show)\b")
+    _GREP = lazy_re(r"\bgrep\b([^\n|;&]*)")
+    _CONTEXT = lazy_re(r"redact|denylist|deny-list"
+                       r"|\bgit\s+(?:-C\s+\S+\s+)?(?:diff|log\s+-p|show)\b")
 
     @staticmethod
     def _flags(args):
@@ -232,7 +233,7 @@ class _ListGrep:
 # too (`grep -n '^<<<<<<< \|^=======$\|^>>>>>>> '`) but writes nothing, so the write is what
 # separates the two. Listed ahead of conflict_scan's broad `<{7}` and again in the authored rules,
 # because a resolver is usually authored in a heredoc body, which only those rules read.
-_CONFLICT_RESOLVER_RX = re.compile(
+_CONFLICT_RESOLVER_RX = lazy_re(
     r"(?s)\A(?=.*<{7}[^\n]{0,160}?={7}[^\n]{0,160}?>{7})"
     r"(?=.*(?:write_text\(|\.write\(|open\([^)\n]*[\"']w|os\.replace\())"
     r"(?!.*conflict_resolve)")
@@ -246,9 +247,9 @@ _CONFLICT_RESOLVER_WHY = (
 # keep false positives + noise low; the per-session dedup then nudges each tool at most once.
 _RULES = [
     (_CONFLICT_RESOLVER_RX, "conflict_resolve", _CONFLICT_RESOLVER_WHY),
-    (re.compile(r"<{7}|>{7}"), "conflict_scan", "scanning for git conflict markers"),
-    (re.compile(r"\.jsonl\b" + _SCRIPT_WINDOW + r"(?:json\.loads|json\.load|for line in)"
-                r"|(?:json\.loads|json\.load)" + _SCRIPT_WINDOW + r"\.jsonl", re.S), "jsonl_grep",
+    (lazy_re(r"<{7}|>{7}"), "conflict_scan", "scanning for git conflict markers"),
+    (lazy_re(r"\.jsonl\b" + _SCRIPT_WINDOW + r"(?:json\.loads|json\.load|for line in)"
+             r"|(?:json\.loads|json\.load)" + _SCRIPT_WINDOW + r"\.jsonl", re.S), "jsonl_grep",
      "parsing a JSONL transcript by hand"),
     # Timing a plugin's hooks by hand: text that sets CLAUDE_PLUGIN_ROOT (the variable a hook
     # command needs to run outside Claude Code) and reads a clock. Priced with guard_replay over
@@ -256,8 +257,8 @@ _RULES = [
     # Bash commands, both per-hook timing loops in a heredoc, which this hook strips before
     # matching, so in practice it fires on authored scripts. CLAUDE_PLUGIN_ROOT= alone fired 9
     # Bash commands, mostly router and recall probes that time nothing.
-    (re.compile(r"(?s:\A(?=.*CLAUDE_PLUGIN_ROOT\s*=)"
-                r"(?=.*(?:perf_counter|\btime\s|hyperfine|\bdate\s\+%s%N|\$EPOCHREALTIME|timeit)))"),
+    (lazy_re(r"(?s:\A(?=.*CLAUDE_PLUGIN_ROOT\s*=)"
+             r"(?=.*(?:perf_counter|\btime\s|hyperfine|\bdate\s\+%s%N|\$EPOCHREALTIME|timeit)))"),
      "hookbench",
      "timing a plugin's hooks by hand: it starts each event's hooks the way Claude Code does, "
      "interleaves the arms, and runs them in a throwaway home (HOME, USERPROFILE, APPDATA, XDG_*) "
@@ -268,8 +269,8 @@ _RULES = [
     # that swallows the mkdir, a forward-slash scp destination) are what this one-liner gets
     # wrong. pytest is required: priced over the transcript corpus, an scp to a drive path alone
     # fired 791 times, mostly a .ps1 copied over to run or a log copied back.
-    (re.compile(r"(?s:\A(?=.*\bscp\b[^\n]*[\w.-]:['\"]?[A-Za-z]:[\\/])(?=.*\bpytest\b))"
-                r"|\bssh\b[^\n]*\bcd\s+/d\b[^\n]*\bpytest\b"), "winpytest",
+    (lazy_re(r"(?s:\A(?=.*\bscp\b[^\n]*[\w.-]:['\"]?[A-Za-z]:[\\/])(?=.*\bpytest\b))"
+             r"|\bssh\b[^\n]*\bcd\s+/d\b[^\n]*\bpytest\b"), "winpytest",
      "copying a repo to a Windows host and running its tests there over ssh"),
     # A poll whose body reads a REMOTE log over ssh. Before `fleet_ssh`, which claims every ssh
     # one-liner: that jig fixes the connection, while the question here is whether the remote job
@@ -285,14 +286,14 @@ _RULES = [
     # reading as unrouted forever, and anyone without that local file got silence. Shell-only
     # (see `_SHELL_SCOPED_IN_RULES`): a test file whose string literals hold `ssh -o BatchMode=yes
     # host ...` is data, not a one-liner being built (it fired on exactly that Write, 2026-10-19).
-    (re.compile(r"\bssh\b[^|]*(?:StrictHostKeyChecking|anyhost_nopass|BatchMode=)"), "fleet_ssh",
+    (lazy_re(r"\bssh\b[^|]*(?:StrictHostKeyChecking|anyhost_nopass|BatchMode=)"), "fleet_ssh",
      "building an ssh fleet one-liner"),
-    (re.compile(r"(?:cargo (?:build|test|clippy)|gh run (?:view|watch))\b" + _ONE_LOGICAL_LINE
-                + r"(?:\|\s*(?:grep|sed|awk)|2>&1)"), "ci_triage",
+    (lazy_re(r"(?:cargo (?:build|test|clippy)|gh run (?:view|watch))\b" + _ONE_LOGICAL_LINE
+             + r"(?:\|\s*(?:grep|sed|awk)|2>&1)"), "ci_triage",
      "hand-piping a build/CI log for errors"),
     (_RepoSweep(defer_to=(_PUSHCHECK_RX, _CI_WAIT_RX)), "git_state",
      "checking git branch/status across repo(s)"),
-    (re.compile(r"git rev-parse --abbrev-ref HEAD"), "git_state",
+    (lazy_re(r"git rev-parse --abbrev-ref HEAD"), "git_state",
      "checking git branch/status across repo(s)"),
     # Before procsig and claim_check, which would otherwise take a `pgrep` or `ps | grep -c`
     # for pytest: the question asked there is "is a suite already running in this checkout?",
@@ -303,15 +304,15 @@ _RULES = [
     # fragments, plans and handovers spelling out that same hand-rolled check.
     # The names may carry the bracket trick (`[p]ytest`, `[b]mk`). A `ps | grep` that reads an
     # empty table as FINISHED is the backstop chore (absence is not success) and is left to it.
-    (re.compile(r"(?!.*\|\|\s*\{?\s*echo\s+[\"']?(?:FINISHED|DONE|finished|done)\b)"
-                r"(?:\bpgrep\b[^\n|;&]*" + _SUITE_NAME
-                + r"|\bps\b[^\n|;&]*\|\s*grep\b[^\n|;&]*" + _SUITE_NAME + r")"), "suite_busy",
+    (lazy_re(r"(?!.*\|\|\s*\{?\s*echo\s+[\"']?(?:FINISHED|DONE|finished|done)\b)"
+             r"(?:\bpgrep\b[^\n|;&]*" + _SUITE_NAME
+             + r"|\bps\b[^\n|;&]*\|\s*grep\b[^\n|;&]*" + _SUITE_NAME + r")"), "suite_busy",
      "checking by hand whether a test suite is already running in this checkout"),
-    (re.compile(r"\b(?:pkill|pgrep)\s+[^\n]*-f\b"), "procsig",
+    (lazy_re(r"\b(?:pkill|pgrep)\s+[^\n]*-f\b"), "procsig",
      "hand-rolling pgrep/pkill -f (self-match risk)"),
-    (re.compile(r"\bip\s+neigh\b|getent\s+hosts\s+OVM-|tcpdump[^\n]*\btap"), "guestip",
+    (lazy_re(r"\bip\s+neigh\b|getent\s+hosts\s+OVM-|tcpdump[^\n]*\btap"), "guestip",
      "resolving a guest IP by hand"),
-    (re.compile(r"/var/log/openvmm/"), "ovmlog", "reading an openvmm per-VM log by hand"),
+    (lazy_re(r"/var/log/openvmm/"), "ovmlog", "reading an openvmm per-VM log by hand"),
     # Before claim_check, which takes any `grep -c`: the hand-rolled redaction scans in the
     # record were all `grep -icFf <list>`, and claim_check cannot parse the list's comments and
     # `==>` rules either.
@@ -324,7 +325,7 @@ _RULES = [
     # "never looked". Each of those produced a confident false ABSENT in one session. The pipe and
     # semicolon exclusions keep the flag search inside this command, so `... | wc -l` is not read as
     # grep's own flag.
-    (re.compile(r"\bgrep\b[^\n|;&]*?\s-[A-Za-z]*[clL]"), "claim_check",
+    (lazy_re(r"\bgrep\b[^\n|;&]*?\s-[A-Za-z]*[clL]"), "claim_check",
      "deciding whether text is PRESENT from a raw grep count/list, whose negative cannot be trusted"),
 ]
 
@@ -349,8 +350,8 @@ _RULES = [
 # (`until grep -q M F` / `while ! grep -q M F`). The loop needs `grep` as the loop condition's own
 # command, so a readiness probe piped into grep (`until curl ... | grep -q ok`) is not claimed.
 _MARKERWATCH_RULE = (
-    re.compile(r"\btail\s+(?:-n\s*\S+\s+)?-[a-zA-Z]*[fF]\b[^\n|]*\|\s*grep\b"
-               r"|\b(?:until|while\s+!)\s+grep\b[^\n;|&]*?\s-[a-zA-Z]*q"),
+    lazy_re(r"\btail\s+(?:-n\s*\S+\s+)?-[a-zA-Z]*[fF]\b[^\n|]*\|\s*grep\b"
+            r"|\b(?:until|while\s+!)\s+grep\b[^\n;|&]*?\s-[a-zA-Z]*q"),
     "markerwatch", "waiting for a log line that says the run finished")
 
 # A Monitor command IS a wait, so the shell rules (`backstop` above all) would fire on every one;
@@ -372,7 +373,7 @@ _SHELL_ONLY_RULES = [
     (_CI_WAIT_RX, "ci_wait", "waiting on CI for the commit you just pushed"),
     # The history search that asks whether later commits already did a backlog item: a date floor
     # and a pickaxe in one `git log`. Priced over 321,240 Bash calls: 18 firings in 14 sessions.
-    (re.compile(r"\bgit\b[^\n;|&]{0,120}\slog\b(?=[^\n;|&]{0,300}\s--since)(?=[^\n;|&]{0,300}\s-[SG])"),
+    (lazy_re(r"\bgit\b[^\n;|&]{0,120}\slog\b(?=[^\n;|&]{0,300}\s--since)(?=[^\n;|&]{0,300}\s-[SG])"),
      "backlogcheck",
      "searching the history since a date for whether an item was already done"),
     # A follow that greps a log for a marker: `tail -f LOG | grep`, the shape a Monitor stream
@@ -391,10 +392,10 @@ _SHELL_ONLY_RULES = [
     # turn - about 38 recorded calls), and a process-table check that reads "gone" as "finished"
     # (28 calls), which a crash satisfies just as well. The loop body stops at `done`, so a sleep
     # after the loop ended does not make it a poll.
-    (re.compile(r"\bsleep\s+\d{2,}\b|\bnohup\b|\bsetsid\b"
-                r"|(?s:\b(?:until|while)\b[^\n]*?(?:;|\n)\s*do\b(?:(?!\bdone\b).){0,400}?"
-                r"\bsleep\s+\d)"
-                r"|\bps\b[^\n|]*\|\s*grep\b[^\n]*\|\|\s*\{?\s*echo\s+[\"']?(?:FINISHED|DONE|finished|done)\b"),
+    (lazy_re(r"\bsleep\s+\d{2,}\b|\bnohup\b|\bsetsid\b"
+             r"|(?s:\b(?:until|while)\b[^\n]*?(?:;|\n)\s*do\b(?:(?!\bdone\b).){0,400}?"
+             r"\bsleep\s+\d)"
+             r"|\bps\b[^\n|]*\|\s*grep\b[^\n]*\|\|\s*\{?\s*echo\s+[\"']?(?:FINISHED|DONE|finished|done)\b"),
      "backstop", "a long job with a hand-rolled wait loop that cannot tell hung from finished"),
     # The INLINE spelling of the same arm: `sed -i` the source, run pytest, put the backup back,
     # all in one command. Before `renamescope` and `anchor_edit`, which claim every `sed -i`; every
@@ -402,44 +403,44 @@ _SHELL_ONLY_RULES = [
     # Priced over the same corpus: 52 Bash calls in 27 sessions, every one a real arm, none of
     # them from a heredoc (that body is the rule above's). 21 of the 52 also carry a `grep -c` that
     # proves the sed landed, which `claim_check` (in the first list) keeps.
-    (re.compile(r"(?s)\A(?=.*\bsed\s+-i\b)(?=.*\bpytest\b)"
-                r"(?=.*(?:\bcp\s+\S+\s+\S+(?:\.bak|\.orig|\.saved|\.bk)\b"
-                r"|\bcp\s+\S+(?:\.bak|\.orig|\.saved|\.bk)\s+\S+"
-                r"|\bmv\s+\S+(?:\.bak|\.orig|\.saved)\s+\S+|\bgit\s+(?:checkout\s+--|restore\b)))"),
+    (lazy_re(r"(?s)\A(?=.*\bsed\s+-i\b)(?=.*\bpytest\b)"
+             r"(?=.*(?:\bcp\s+\S+\s+\S+(?:\.bak|\.orig|\.saved|\.bk)\b"
+             r"|\bcp\s+\S+(?:\.bak|\.orig|\.saved|\.bk)\s+\S+"
+             r"|\bmv\s+\S+(?:\.bak|\.orig|\.saved)\s+\S+|\bgit\s+(?:checkout\s+--|restore\b)))"),
      "mutation_arm", _HAND_ROLLED_ARM_WHY),
     # Before anchor_edit, which claims every `sed -i`: measured, all 23 firings of this shape were
     # swallowed by that broader rule, so listed after it this one would be dead on arrival.
-    (re.compile(r"\bsed\s+-i[^\n]*s/[A-Za-z_][A-Za-z0-9_]{3,}/"), "renamescope",
+    (lazy_re(r"\bsed\s+-i[^\n]*s/[A-Za-z_][A-Za-z0-9_]{3,}/"), "renamescope",
      "renaming an identifier across a file, without knowing which functions the hits land in"),
-    (re.compile(r"\bsed\s+-i\b"), "anchor_edit",
+    (lazy_re(r"\bsed\s+-i\b"), "anchor_edit",
      "editing a file in place, where a computed span or a double-apply goes wrong silently"),
-    (re.compile(r"\bfind\b[^|\n]*-name[^|\n]*\|\s*wc\s+-l"), "srccount",
+    (lazy_re(r"\bfind\b[^|\n]*-name[^|\n]*\|\s*wc\s+-l"), "srccount",
      "counting a codebase's source files, where the exclusion list is what goes wrong"),
-    (re.compile(r"\bls\b[^|\n]*\|\s*sort\b[^|\n]*\|\s*(?:tail|head)\b"
-                r"|\bls\b[^|\n]*\|\s*(?:tail|head)\s+-n?\s*1\b"), "newest",
+    (lazy_re(r"\bls\b[^|\n]*\|\s*sort\b[^|\n]*\|\s*(?:tail|head)\b"
+             r"|\bls\b[^|\n]*\|\s*(?:tail|head)\s+-n?\s*1\b"), "newest",
      "picking the latest by NAME, where a longer name sharing the prefix sorts after a newer one"),
-    (re.compile(r"\biconv\b|\bstrings\s+-e\b"), "winlog",
+    (lazy_re(r"\biconv\b|\bstrings\s+-e\b"), "winlog",
      "reading a Windows log whose encoding grep cannot search"),
-    (re.compile(r"--limit-rate\b|--bwlimit\b"), "transfer",
+    (lazy_re(r"--limit-rate\b|--bwlimit\b"), "transfer",
      "a rate-capped transfer whose unit means something different per tool"),
-    (re.compile(r"\bgit\s+worktree\s+(?:remove|prune)\b|\bdu\b[^|\n]*\|\s*sort\s+-[a-z]*h"),
+    (lazy_re(r"\bgit\s+worktree\s+(?:remove|prune)\b|\bdu\b[^|\n]*\|\s*sort\s+-[a-z]*h"),
      "wtclean", "reclaiming the disk a deleted worktree never gave back"),
     # `git show REV:f > f`, the target being the shown path itself: the work-tree file overwritten
     # with its committed text by hand. Replayed over 113,665 recorded Bash calls: the pattern fires
     # 125 times in 75 sessions (87 with pytest in the same command), 112 through this hook once
     # heredoc bodies are stripped and earlier rules have taken theirs. Any other target is a read into scratch
     # for a diff; without the same-path condition the shape fired 447 times, mostly for that.
-    (re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?show\s+[\"']?[^\s:\"'|;&]+:([^\s\"'>|;&]+)[\"']?"
-                r"\s*>\s*[\"']?(?:\./)?\1[\"']?(?![^\s;&|)])"),
+    (lazy_re(r"\bgit\s+(?:-C\s+\S+\s+)?show\s+[\"']?[^\s:\"'|;&]+:([^\s\"'>|;&]+)[\"']?"
+             r"\s*>\s*[\"']?(?:\./)?\1[\"']?(?![^\s;&|)])"),
      "mutation_arm", "running a test against a file's committed text by overwriting it with "
      "`git show REV:f > f` - `--revert FILE REV` does it and restores the uncommitted work"),
-    (re.compile(r"\bgit\s+stash\b[^\n]*&&[^\n]*pytest|pytest[^\n]*&&[^\n]*git\s+checkout\s+--"),
+    (lazy_re(r"\bgit\s+stash\b[^\n]*&&[^\n]*pytest|pytest[^\n]*&&[^\n]*git\s+checkout\s+--"),
      "mutation_arm", "proving a test is not vacuous by breaking the code under it"),
     # LAST of the shell-only rules: its shape is broad (5.2% of calls), so every more specific
     # rule above keeps its own. Adjudicated 8 of 8 - each firing really did read a filter's exit
     # status instead of the gate's.
-    (re.compile(r"(?:make\s+(?:test|push|release)|pytest|ruff\s+check|pyright)\b[^\n;]*"
-                r"(?:\|\s*(?:grep|tail|head)|&&)"), "gate",
+    (lazy_re(r"(?:make\s+(?:test|push|release)|pytest|ruff\s+check|pyright)\b[^\n;]*"
+             r"(?:\|\s*(?:grep|tail|head)|&&)"), "gate",
      "running a gate then acting on the result, where the pipe's exit status is not the gate's"),
 ]
 
@@ -450,19 +451,19 @@ _ANY_TOOL_RULES = [
     # First: a resolver also reads, replaces and writes text, which the anchor_edit rules below
     # would otherwise claim.
     (_CONFLICT_RESOLVER_RX, "conflict_resolve", _CONFLICT_RESOLVER_WHY),
-    (re.compile(r"\.claude/projects\b"), "transcript_index",
+    (lazy_re(r"\.claude/projects\b"), "transcript_index",
      "walking past Claude Code transcripts by hand"),
-    (re.compile(r"(?:grep|find|glob|rglob)[^\n]*CLAUDE\.local\.md"
-                r"|CLAUDE\.local\.md[^\n]*\bmem:"), "mem_levels",
+    (lazy_re(r"(?:grep|find|glob|rglob)[^\n]*CLAUDE\.local\.md"
+             r"|CLAUDE\.local\.md[^\n]*\bmem:"), "mem_levels",
      "walking the curated memory levels with a hand-rolled mem: regex"),
     # LOCAL tools. Their rules ship here like `guestip` and `ovmlog` already do: the resolver
     # falls back to silence for anyone without the file, and the alternative - keeping the rule
     # only on the machine that has the tool - is a rule nobody can review. statusrot in
     # particular was hand-rolled twice in sessions where it existed and nothing named it.
-    (re.compile(r"\.claude-memory[^\n]*(?:shipped|deployed|TODO|not started)"
-                r"|(?:shipped|deployed)[^\n]*\.claude-memory"), "statusrot",
+    (lazy_re(r"\.claude-memory[^\n]*(?:shipped|deployed|TODO|not started)"
+             r"|(?:shipped|deployed)[^\n]*\.claude-memory"), "statusrot",
      "sweeping the fact store for status claims that shipped and were never updated"),
-    (re.compile(r"\.claude-memory/facts/[^\n]*\.md"), "factedit",
+    (lazy_re(r"\.claude-memory/facts/[^\n]*\.md"), "factedit",
      "editing a memory fact by hand - which level owns the slug, and is the hook under the cap"),
     # `wintask` (LOCAL): a one-shot SYSTEM scheduled task registered and started by hand, the
     # launcher shape wintask generates (triggerless task, start, unregister, marker-log verdict).
@@ -471,9 +472,9 @@ _ANY_TOOL_RULES = [
     # one-shot run, and a text naming wintask is the answer. Replayed over the transcript corpus:
     # 8 of 46 Bash, Write and Edit texts naming ScheduledTask, each a hand-written one-shot
     # SYSTEM launcher; without the trigger exclusion 2 installs of a recurring task fired too.
-    (re.compile(r"(?s)\A(?!.*\bwintask\b)(?!.*(?i:New-ScheduledTaskTrigger))"
-                r"(?=.*(?i:New-ScheduledTaskPrincipal)[^\n]*(?:S-1-5-18|(?i:SYSTEM)))"
-                r"(?=.*(?i:Start-ScheduledTask))"),
+    (lazy_re(r"(?s)\A(?!.*\bwintask\b)(?!.*(?i:New-ScheduledTaskTrigger))"
+             r"(?=.*(?i:New-ScheduledTaskPrincipal)[^\n]*(?:S-1-5-18|(?i:SYSTEM)))"
+             r"(?=.*(?i:Start-ScheduledTask))"),
      "wintask",
      "launching a .ps1 on a Windows host as a one-shot SYSTEM scheduled task by hand - it copies "
      "the script, registers a triggerless task, unregisters it once started and waits on a "
@@ -484,17 +485,17 @@ _ANY_TOOL_RULES = [
     # rewrapped, a table-cell edit checking `len(new) > width` against the cell it replaces -
     # and a replay over the transcript corpus found that cell edit firing until the column-count
     # assignment was required.
-    (re.compile(r"\bfold\s+-[sw]|textwrap\.(?:fill|wrap)"
-                r"|\A(?s:(?=.*\b(?i:re-?wrap|reflow))"
-                r"(?=.*\b(?:[A-Z_]*WIDTH|width)\s*=\s*\d{2,3}\b)"
-                r"(?=.*\blen\([^)\n]*\)\s*>=?\s*(?:[A-Z_]*WIDTH|width)\b))"),
+    (lazy_re(r"\bfold\s+-[sw]|textwrap\.(?:fill|wrap)"
+             r"|\A(?s:(?=.*\b(?i:re-?wrap|reflow))"
+             r"(?=.*\b(?:[A-Z_]*WIDTH|width)\s*=\s*\d{2,3}\b)"
+             r"(?=.*\blen\([^)\n]*\)\s*>=?\s*(?:[A-Z_]*WIDTH|width)\b))"),
      "mdwrap",
      "reflowing one markdown paragraph without touching the rest of the file"),
     # A walk over EVERY CLAUDE.md in a tree (find -name, grep --include), the first step of a
     # hand-rolled section comparison. A recursive grep that merely names CLAUDE.md as one of its
     # paths is a content search in a few files, not a walk, and the tool has nothing to offer it.
-    (re.compile(r"\bfind\b[^\n]*-i?name\s+CLAUDE(?:\.md\b|\*)"
-                r"|\bgrep\b[^\n]*--include=CLAUDE(?:\.md\b|\*)"),
+    (lazy_re(r"\bfind\b[^\n]*-i?name\s+CLAUDE(?:\.md\b|\*)"
+             r"|\bgrep\b[^\n]*--include=CLAUDE(?:\.md\b|\*)"),
      "claudemd_variance",
      "finding duplicated CLAUDE.md sections by hand"),
     # A hand-rolled MUTATE-THEN-PYTEST ARM: a throwaway `arms.py` / `mutate.py` holding a table of
@@ -509,14 +510,14 @@ _ANY_TOOL_RULES = [
     # `anchor_edit`, since an arm also reads, replaces and writes text - had been claiming. Read
     # whole, the firings were hand-rolled arms apart from two documents. Listed before the
     # `anchor_edit` rules for that reason.
-    (re.compile(r"(?s)\A(?!\s*#{1,6}\s)"
-                r"(?=.*(?:-m[ ,\"']+pytest\b|[\"']pytest[\"']|\bpytest\s+(?:-|tests?/|\$|\"\$)))"
-                r"(?=.*(?:write_text\(|\.write\(|open\([^)\n]*[\"']w|\bsed\s+-i\b))"
-                r"(?=.*(?:shutil\.copy|copyfile|read_bytes\(|\bcp\s+[\"$]|\bmv\s+[\"$]|\.saved\b"
-                r"|\.orig\b|\bgit\s+show\b|\bgit\s+archive\b|\bcopytree\b))"
-                r"(?=.*(?:\b(?:ARMS|MUTATIONS|MUTANTS?|SURVIVED|KILLED)\b"
-                r"|\b[Mm]utat(?:e|es|ed|ion|ions|or)\b|\b[Mm]utants?\b))"
-                r"(?!.*mutation_arm)"), "mutation_arm", _HAND_ROLLED_ARM_WHY),
+    (lazy_re(r"(?s)\A(?!\s*#{1,6}\s)"
+             r"(?=.*(?:-m[ ,\"']+pytest\b|[\"']pytest[\"']|\bpytest\s+(?:-|tests?/|\$|\"\$)))"
+             r"(?=.*(?:write_text\(|\.write\(|open\([^)\n]*[\"']w|\bsed\s+-i\b))"
+             r"(?=.*(?:shutil\.copy|copyfile|read_bytes\(|\bcp\s+[\"$]|\bmv\s+[\"$]|\.saved\b"
+             r"|\.orig\b|\bgit\s+show\b|\bgit\s+archive\b|\bcopytree\b))"
+             r"(?=.*(?:\b(?:ARMS|MUTATIONS|MUTANTS?|SURVIVED|KILLED)\b"
+             r"|\b[Mm]utat(?:e|es|ed|ion|ions|or)\b|\b[Mm]utants?\b))"
+             r"(?!.*mutation_arm)"), "mutation_arm", _HAND_ROLLED_ARM_WHY),
     # A hand-rolled plan DRY-RUN: a driver that pulls a plan's python fences out with a regex or an
     # index() and then writes and checks them. The extraction call on a literal python fence is
     # the shape; a plan that merely CONTAINS python blocks is not. Priced over the transcript
@@ -525,8 +526,8 @@ _ANY_TOOL_RULES = [
     # a SKILL.md to run or check them. The broader candidate "a python fence, a check tool and a
     # .md in one text" was mostly plan documents being WRITTEN, which is not the chore. Listed
     # before the span rule, because such a driver usually also splices its blocks into a file.
-    (re.compile(r"\b(?:findall|finditer|search|match|split|index|find|compile)\(\s*(?:rb?|f)?"
-                r"[\"']{1,3}(?:`{3}|~{3})(?:python|py)\b"), "plan_codecheck",
+    (lazy_re(r"\b(?:findall|finditer|search|match|split|index|find|compile)\(\s*(?:rb?|f)?"
+             r"[\"']{1,3}(?:`{3}|~{3})(?:python|py)\b"), "plan_codecheck",
      "extracting a plan's python blocks to prove them, where each hand-written driver carries the "
      "last one's quirks"),
     # The COMPUTED-SPAN spelling of anchor_edit's chore: two `.index()`/`.find()` anchors, then
@@ -551,7 +552,7 @@ _ANY_TOOL_RULES = [
     # a write-back - usually inside a heredoc, where NO command rule can see it. Both CALL shapes
     # are required so that prose naming the trap ("read_text then write_text with a replace") is
     # not an instance of it.
-    (re.compile(r"(?s)\A(?=.*\.replace\()(?=.*write_text\()"), "anchor_edit",
+    (lazy_re(r"(?s)\A(?=.*\.replace\()(?=.*write_text\()"), "anchor_edit",
      "replacing a file region by exact text, where a computed span or a double-apply goes wrong "
      "silently"),
 ]
@@ -570,11 +571,11 @@ _ANY_TOOL_RULES = [
 # nearly all corpus walks; with them, 1 of 8,424 - the condenser hand-rolled while this tool
 # existed - and 0 of 14,089 Edit fragments.
 _AUTHORED_ONLY_RULES = [
-    (re.compile(r"""(?s)\A(?=.*\.jsonl\b)(?=.*\b(?:json|orjson)\.loads?\()(?=.*["']text["'])"""
-                r"""(?=.*(?:\[\s*["']message["']\s*\]|\.get\(\s*["']message["']).{0,800}?"""
-                r"""(?:\[\s*["']content["']\s*\]|\.get\(\s*["']content["']))"""
-                r"""(?!.*(?:\brglob\(|\bglob\(|\bos\.walk\(|\biterdir\(|\blistdir\("""
-                r"""|\.claude/projects|["']projects["']|transcript_path))"""),
+    (lazy_re(r"""(?s)\A(?=.*\.jsonl\b)(?=.*\b(?:json|orjson)\.loads?\()(?=.*["']text["'])"""
+             r"""(?=.*(?:\[\s*["']message["']\s*\]|\.get\(\s*["']message["']).{0,800}?"""
+             r"""(?:\[\s*["']content["']\s*\]|\.get\(\s*["']content["']))"""
+             r"""(?!.*(?:\brglob\(|\bglob\(|\bos\.walk\(|\biterdir\(|\blistdir\("""
+             r"""|\.claude/projects|["']projects["']|transcript_path))"""),
      "transcript_tail",
      "condensing one transcript to its text turns by hand, where a record's content is a string "
      "OR a list of blocks and a hand flattener drops one shape silently - `--all --role both "
@@ -587,8 +588,8 @@ _AUTHORED_ONLY_RULES = [
     # it and are excluded. Replayed over the transcript corpus: 5 of 8,673 Write bodies, each a
     # hand-written distribution script, against 45 for the template name near "distribute" alone;
     # 0 of 14,665 Edit fragments.
-    (re.compile(r"(?s)\A(?!.*\btemplate_sweep\b)(?=.*(?:\bsubprocess\b|\A#![^\n]*\b(?:ba)?sh\b))"
-                r"(?=.*\b[Dd]istribut\w*\s+(?:the\s+|a\s+)?default_cicd(?:_public|_private)?\b)"),
+    (lazy_re(r"(?s)\A(?!.*\btemplate_sweep\b)(?=.*(?:\bsubprocess\b|\A#![^\n]*\b(?:ba)?sh\b))"
+             r"(?=.*\b[Dd]istribut\w*\s+(?:the\s+|a\s+)?default_cicd(?:_public|_private)?\b)"),
      "template_sweep",
      "hand-writing a script that distributes a CI template to its consumer repos: the jig "
      "preflights every repo against its LIVE remote before touching any, never hands a worktree "

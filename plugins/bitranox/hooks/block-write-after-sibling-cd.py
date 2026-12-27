@@ -61,6 +61,7 @@ import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 from shell_text import (
     argv_for_match,
@@ -200,8 +201,8 @@ def _write_target(tokens, here, tool_name):
     return False, here
 
 
-_RELATIVE_PATH = re.compile(r"^(?:\.{1,2}/|[\w.-]+/)[^=]*$")
-_ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
+_RELATIVE_PATH = lazy_re(r"^(?:\.{1,2}/|[\w.-]+/)[^=]*$")
+_ASSIGNMENT = lazy_re(r"^[A-Za-z_]\w*=")
 _SEPARATORS = ("&&", "||", ";", "&", "|")
 
 

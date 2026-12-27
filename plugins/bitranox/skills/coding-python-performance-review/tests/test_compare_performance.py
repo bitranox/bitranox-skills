@@ -169,30 +169,31 @@ def test_runs_interleave_and_rotate_and_before_runs_the_parent_commit(repo, run_
                            "tracked:c1", "tracked:c1", "tracked:c2"]
 
 
+# Five runs where a verdict is expected: from five on, one run a busy machine held up does not count.
 def test_a_clearly_faster_after_exits_0(make_repo, run_script):
     root, env, _ = make_repo({"tests/test_slow_arm.py": SLOW_ARM_TEST})
-    r = run_script(SCRIPT, "--runs", "3", cwd=str(root), env=dict(env, SLOW_VERSION="c1"))
+    r = run_script(SCRIPT, "--runs", "5", cwd=str(root), env=dict(env, SLOW_VERSION="c1"))
     assert r.returncode == 0, r.stdout + r.stderr
     assert b"Verdict: faster" in r.stdout
 
 
 def test_a_clearly_slower_after_exits_1_and_says_slower(make_repo, run_script):
     root, env, _ = make_repo({"tests/test_slow_arm.py": SLOW_ARM_TEST})
-    r = run_script(SCRIPT, "--runs", "3", cwd=str(root), env=dict(env, SLOW_VERSION="c2"))
+    r = run_script(SCRIPT, "--runs", "5", cwd=str(root), env=dict(env, SLOW_VERSION="c2"))
     assert r.returncode == 1, r.stdout + r.stderr
     assert b"Verdict: slower" in r.stdout
 
 
 def test_json_reports_runs_medians_and_verdict(make_repo, run_script):
     root, env, _ = make_repo({"tests/test_slow_arm.py": SLOW_ARM_TEST})
-    r = run_script(SCRIPT, "--runs", "3", "--json", cwd=str(root),
+    r = run_script(SCRIPT, "--runs", "5", "--json", cwd=str(root),
                    env=dict(env, SLOW_VERSION="c1"))
     assert r.returncode == 0, r.stdout + r.stderr
     doc = json.loads(r.stdout)
     assert doc["ok"] is True and doc["command"] == "compare_performance"
     data = doc["data"]
     assert data["verdict"] == "faster"
-    assert len(data["before_ms"]) == len(data["after_ms"]) == 3
+    assert len(data["before_ms"]) == len(data["after_ms"]) == 5
     assert data["median_before_ms"] > data["median_after_ms"]
     assert isinstance(data["change_percent"], (int, float))
     assert doc["skipped"] == []

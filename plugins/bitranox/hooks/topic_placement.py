@@ -43,9 +43,15 @@ Decisions:
 
 from __future__ import annotations
 
-import hashlib
-import re
 from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING
+
+from lazy_load import lazy_module, lazy_re
+
+if TYPE_CHECKING:
+    import hashlib
+else:
+    hashlib = lazy_module("hashlib")
 
 __all__ = [
     "MAX_TOPICS",
@@ -69,13 +75,13 @@ MAX_TOPICS = 12
 """Most topics one fact or one descriptor may carry: a bound on a field, so one item cannot make
 a pointer line or a descriptor arbitrarily long."""
 
-_TOPIC_RX = re.compile(r"(?=[a-z0-9-]{1,32}\Z)[a-z0-9]+(?:-[a-z0-9]+)*")
+_TOPIC_RX = lazy_re(r"(?=[a-z0-9-]{1,32}\Z)[a-z0-9]+(?:-[a-z0-9]+)*")
 # A CR ends a line here as LF does: the store is read in text mode, which turns "\r" and "\r\n"
 # into "\n", so a CR an inline --scope carries is a line break once written. Ending the match at
 # LF only made such a line invisible, and the TOPICS gate then let a second line through.
-_TOPICS_LINE_RX = re.compile(r"(?m)(?:^|(?<=\r))TOPICS:[ \t]*([^\r\n]*)(?=\r|$)")
-_LINE_END_RX = re.compile(r"\r\n|\r|\n")
-_LINE_END_SPLIT_RX = re.compile(r"(\r\n|\r|\n)")
+_TOPICS_LINE_RX = lazy_re(r"(?m)(?:^|(?<=\r))TOPICS:[ \t]*([^\r\n]*)(?=\r|$)")
+_LINE_END_RX = lazy_re(r"\r\n|\r|\n")
+_LINE_END_SPLIT_RX = lazy_re(r"(\r\n|\r|\n)")
 
 
 class InvalidTopic(ValueError):

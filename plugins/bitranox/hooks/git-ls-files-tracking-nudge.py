@@ -28,10 +28,10 @@ misleads): it emits additionalContext and exits 0. Fail-open on any error. ASCII
 """
 
 import json
-import re
 import sys
 
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 from shell_text import (
     argv_for_match,
     git_verb_operands,
@@ -45,7 +45,7 @@ _VERB = frozenset({"ls-files"})
 _VALUE_OPTS = frozenset({"-x", "-X", "--exclude", "--exclude-from", "--exclude-per-directory",
                          "--with-tree", "--format"})
 # A redirection token: `>/dev/null`, `2>&1`, `&>out`, `<in`, or a bare `>` whose target follows.
-_REDIR = re.compile(r"^(?:&|\d+)?(?:>>?|<)(?P<target>.*)$")
+_REDIR = lazy_re(r"^(?:&|\d+)?(?:>>?|<)(?P<target>.*)$")
 _CONDITION_WORDS = frozenset({"if", "elif", "while", "until", "!"})
 _SWALLOWS = (["true"], [":"])
 # A next statement that turns the exit status into a stated answer.

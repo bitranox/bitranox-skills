@@ -56,6 +56,7 @@ import re
 import sys
 from collections import Counter
 
+from lazy_load import lazy_re
 from shell_text import LIST_SEP, blank_heredoc_bodies, gate_program_in, mask_data_regions
 
 _TOOLS = {"Edit", "Write", "MultiEdit"}
@@ -64,16 +65,16 @@ _SHELLS = {"bash", "sh", "shell", "zsh"}
 _MARKER = "unchained-ok"
 _MAX_BYTES = 2_000_000
 
-_LINE_CONTINUATION = re.compile(r"\\\n")
-_FENCE_OPEN = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)")
-_SPLIT = re.compile(r"\s*(?:" + LIST_SEP.pattern + r")\s*")
+_LINE_CONTINUATION = lazy_re(r"\\\n")
+_FENCE_OPEN = lazy_re(r"^[ \t]{0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)")
+_SPLIT = lazy_re(r"\s*(?:" + LIST_SEP.pattern + r")\s*")
 _CONDITION_WORDS = {"if", "elif", "while", "until", "!"}
 _BODY_WORDS = {"then", "do", "else", "{", "(", "time"}
 _COMPOUND_ENDS = {"fi", "done", "esac", "}", ")"}
 # Reading the status on the next statement consumes it deliberately: `echo $?`, `rc=$?`, and
 # `${PIPESTATUS[0]}` after a `gate | tee log`, the one way to keep a gate's status past a pipe.
-_STATUS_READ = re.compile(r"\$\?|\$\{?PIPESTATUS\b")
-_ERREXIT = re.compile(r"^set\s+(?:-[a-zA-Z]*e[a-zA-Z]*\b|-o\s+errexit\b)")
+_STATUS_READ = lazy_re(r"\$\?|\$\{?PIPESTATUS\b")
+_ERREXIT = lazy_re(r"^set\s+(?:-[a-zA-Z]*e[a-zA-Z]*\b|-o\s+errexit\b)")
 
 
 def _bash_blocks(text):

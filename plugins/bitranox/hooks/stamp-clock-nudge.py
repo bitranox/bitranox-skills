@@ -27,17 +27,18 @@ import sys
 from pathlib import Path
 
 from hook_event import PreToolUseEvent, parse_pre_tool_use
+from lazy_load import lazy_re
 import shell_text
 
 __all__ = ["assess", "main", "new_stamp_problems"]
 
-_DURABLE = re.compile(r"(?:^|/)(?:OPEN-WORK\.md|handover[^/]*\.md|[^/]+-handover\.md|EXECUTION-USER-REVIEW\.md)$", re.IGNORECASE)
+_DURABLE = lazy_re(r"(?:^|/)(?:OPEN-WORK\.md|handover[^/]*\.md|[^/]+-handover\.md|EXECUTION-USER-REVIEW\.md)$", re.IGNORECASE)
 # A checkpoint (handover.md, handover-<topic>.md, <topic>-handover.md): its stamp is fixed with Edit.
-_CHECKPOINT = re.compile(r"^handover[^/]*\.md$|^[^/]+-handover\.md$", re.IGNORECASE)
-_DURABLE_IN_TEXT = re.compile(r"OPEN-WORK\.md|handover[^\s'\"/]*\.md|EXECUTION-USER-REVIEW\.md", re.IGNORECASE)
-_STAMP = re.compile(r"(?<![\d:/.-])(?P<hh>[01]\d|2[0-3]):(?P<mm>[0-5]\d)(?::[0-5]\d)?(?P<tz>\s?(?:Z|UTC)\b)?(?![\d:])")
-_ANY_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-_CLOCK_READ = re.compile(r"\bdate\b|datetime\.|time\.strftime|utcnow")
+_CHECKPOINT = lazy_re(r"^handover[^/]*\.md$|^[^/]+-handover\.md$", re.IGNORECASE)
+_DURABLE_IN_TEXT = lazy_re(r"OPEN-WORK\.md|handover[^\s'\"/]*\.md|EXECUTION-USER-REVIEW\.md", re.IGNORECASE)
+_STAMP = lazy_re(r"(?<![\d:/.-])(?P<hh>[01]\d|2[0-3]):(?P<mm>[0-5]\d)(?::[0-5]\d)?(?P<tz>\s?(?:Z|UTC)\b)?(?![\d:])")
+_ANY_DATE = lazy_re(r"\b\d{4}-\d{2}-\d{2}\b")
+_CLOCK_READ = lazy_re(r"\bdate\b|datetime\.|time\.strftime|utcnow")
 _TOLERANCE_MINUTES = 5
 # Further from the clock than this is a quoted past or planned time, not a stamp typed as "now".
 _HORIZON_MINUTES = 90

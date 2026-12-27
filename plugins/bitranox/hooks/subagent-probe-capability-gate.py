@@ -24,6 +24,7 @@ import json
 import re
 import sys
 from hook_event import parse_pre_tool_use
+from lazy_load import lazy_re
 
 SUBAGENT_TOOLS = {"Task", "Agent"}
 
@@ -54,12 +55,12 @@ _DECLARATIONS = (
     r"do not read files, run commands",
     r"without using any tools",
 )
-_DECLARATION_RX = re.compile("|".join(_DECLARATIONS), re.IGNORECASE)
+_DECLARATION_RX = lazy_re("|".join(_DECLARATIONS), re.IGNORECASE)
 
 # A declaration is an IMPERATIVE opening a sentence or a line. Embedded in a subordinate clause
 # ("it changes how we do not use tools that ...") it is description, not an instruction - caught
 # by this module's own negative test before it ever shipped.
-_SENTENCE_SPLIT = re.compile(r"[.!?\n]+")
+_SENTENCE_SPLIT = lazy_re(r"[.!?\n]+")
 
 # A declaration still OPENS the line when a list bullet or a label comes first: one "- " was enough
 # to let through exactly the dispatch this gate exists to deny. At most ONE bullet and ONE label
@@ -76,7 +77,7 @@ _SENTENCE_SPLIT = re.compile(r"[.!?\n]+")
 # bullet does and carries no colon, so without its own alternative the politest spelling of the
 # declaration was the one that got through. Stripping it only EXPOSES what follows: "Please read
 # src/main.py" still has to open with a declaration to match, and it does not.
-_BULLET_OR_LABEL = re.compile(
+_BULLET_OR_LABEL = lazy_re(
     r"^\s*(?:[-*+\u2022]\s+|\d+[.)]\s+)?(?:[A-Za-z][A-Za-z ]*:\s+)?(?:(?:please|kindly)\b,?\s*)?",
     re.IGNORECASE)
 
@@ -90,14 +91,14 @@ _BULLET_OR_LABEL = re.compile(
 # names the tools granted. Searched over the rest of the sentence, a later, unrelated "except"
 # ("write in English except for code identifiers") turned a genuine text-only declaration into an
 # allow - the silent direction again.
-_EXCEPTION = re.compile(r"\s*,?\s*(other than|except|besides|apart from)\b", re.IGNORECASE)
+_EXCEPTION = lazy_re(r"\s*,?\s*(other than|except|besides|apart from)\b", re.IGNORECASE)
 
 # "Do not use tools THAT write" is a relative clause, and it reads two ways the gate cannot tell
 # apart: a restriction ("that write", Read still wanted) or every tool there is ("that touch the
 # filesystem"). Allowing it would let the second reading through silently, so it still denies - but
 # with its own message, because the probe deny sends a caller who needs Read to an inert type that
 # has no Read, and tells them not to reword when rewording to a named exception is the remedy.
-_RELATIVE_CLAUSE = re.compile(r"\s*,?\s*(that|which)\b", re.IGNORECASE)
+_RELATIVE_CLAUSE = lazy_re(r"\s*,?\s*(that|which)\b", re.IGNORECASE)
 
 # `don'?t` covered U+0027 alone, so the apostrophe every word processor produces walked past it.
 _APOSTROPHES = {ord(c): "'" for c in (chr(0x2019), chr(0x02BC), chr(0xFF07))}
