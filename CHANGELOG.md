@@ -29,6 +29,14 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.18.1]
+
+### Changed
+
+- `devops-bmk`: describes `form = "folder"` of `[tool.bmk.nuitka]` (bmk 3.44.0): executables as a
+  folder packed in one `.zip` or `.tar.gz` instead of a single file, and why a Linux program in such
+  a folder is named `<name>.bin`.
+
 ## [13.18.0]
 
 ### Added
