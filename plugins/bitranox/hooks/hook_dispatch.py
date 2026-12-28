@@ -43,6 +43,9 @@ script's own answer:
   own command line, and the reader needs the name to report a false refusal or to find the guard.
 - additionalContext is joined; the most restrictive permissionDecision wins (deny > ask > allow)
   with its reasons; decision "block", systemMessage, continue false and stopReason are kept.
+- the first script's updatedToolOutput is kept, and a later one is dropped with a systemMessage:
+  each is built from the original output, so taking the later would undo the earlier. That is why
+  redact-command-output.py is listed first on PostToolUse.
 - plain stdout of an exit-0 script becomes context only where Claude Code reads it as context
   (SessionStart, UserPromptSubmit); elsewhere it goes to stderr, which is the debug log.
 - a script that fails (any exit code but 0 and 2) is named in systemMessage, so the user still
@@ -657,6 +660,8 @@ class _Merged:
     debug: list[str] = field(default_factory=list)
     keep_going: bool = True
     suppress_output: bool = False
+    updated_output: object = None
+    updated_output_by: str = ""
 
     def add_json(self, data: dict[str, object], script: str) -> None:
         specific = data.get("hookSpecificOutput")
@@ -677,12 +682,22 @@ class _Merged:
         context = specific.get("additionalContext")
         if isinstance(context, str):
             self.contexts.append(context)
+        if specific.get("updatedToolOutput") is not None:
+            self._add_updated_output(specific["updatedToolOutput"], script)
         decision = specific.get("permissionDecision")
         if isinstance(decision, str) and decision in _DECISION_RANK:
             reason = str(specific.get("permissionDecisionReason") or "")
             if decision == "deny":
                 reason = _labelled(script, reason)
             self.reasons_by_decision.setdefault(decision, []).append(reason)
+
+    def _add_updated_output(self, output: object, script: str) -> None:
+        if self.updated_output_by:
+            self.system_messages.append(
+                f"[bitranox: {script}] its updatedToolOutput was dropped: "
+                f"{self.updated_output_by} already replaced this output")
+            return
+        self.updated_output, self.updated_output_by = output, script
 
     def add_block(self, reason: str) -> None:
         """A script exited 2: record its (already labelled) reason in the form this event blocks with."""
@@ -713,6 +728,8 @@ class _Merged:
         specific: dict[str, object] = {}
         if self.contexts:
             specific["additionalContext"] = _join(self.contexts)
+        if self.updated_output_by:
+            specific["updatedToolOutput"] = self.updated_output
         if self.reasons_by_decision:
             decision = max(self.reasons_by_decision, key=_DECISION_RANK.__getitem__)
             specific["permissionDecision"] = decision
@@ -781,7 +798,9 @@ def merge_runs(event: str, runs: Sequence[HookRun]) -> Answer:
     for run in runs:
         _add_run(merged, run)
     answer = merged.answer()
-    stdout = json.dumps(answer, ensure_ascii=False) + "\n" if answer else ""
+    # Escaped to ASCII: a lone surrogate in an echoed tool output cannot be written as UTF-8, and
+    # the failed write would lose the whole answer, a refusal or a redaction included.
+    stdout = json.dumps(answer) + "\n" if answer else ""
     stderr = "".join(line + "\n" for line in merged.debug)
     return Answer(0, stdout, stderr)
 

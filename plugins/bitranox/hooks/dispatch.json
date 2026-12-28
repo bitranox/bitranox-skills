@@ -81,6 +81,7 @@
     {"script": "toolbox-nudge.py", "when": "Monitor"}
   ],
   "PostToolUse": [
+    {"script": "redact-command-output.py", "when": "Bash|PowerShell"},
     {"script": "validate-structured-files.py", "when": "Write|Edit|MultiEdit|NotebookEdit"},
     {"script": "touched-paths.py", "when": "Write|Edit|MultiEdit|NotebookEdit"},
     {"script": "tell-sweep.py", "when": "Write|Edit|MultiEdit"},
@@ -93,6 +94,10 @@
     {"script": "user-decision-log.py", "when": "AskUserQuestion"},
     {"script": "withheld-report-nudge.py", "when": "Task|Agent"},
     {"script": "context-watcher.py"}
+  ],
+  "PostToolUseFailure": [
+    {"script": "redact-command-output.py"},
+    {"script": "retry-with-a-flag-nudge.py"}
   ],
   "Stop": [
     {"script": "self-improve-gate.py"},

@@ -29,6 +29,30 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.20.0]
+
+### Added
+
+- **Hook `redact-command-output.py`**: a password, token or private key that a Bash or PowerShell
+  command prints is replaced by `[REDACTED]` before the model or the transcript file gets it. The
+  copy Claude Code saves of an output over 30000 characters is redacted as well. Names such as
+  `password` and `secret` are taken at their word; under `token`, `key` and `pass` the value has to
+  look like a credential, so code and grep output stay readable. The output of a FAILED command
+  cannot be replaced; there the hook asks for the credential to be rotated. Not covered: `Read`,
+  background commands and other tools.
+- `meta-claude-hooks` lists the limits of `updatedToolOutput`: ignored on `PostToolUseFailure`, and
+  a long output keeps its original in the saved file.
+
+### Changed
+
+- The hook dispatcher passes `updatedToolOutput` on; it used to drop it. With two answers the first
+  is kept and the dropped one is named. `PostToolUseFailure` now runs through the dispatcher.
+
+### Fixed
+
+- The dispatcher no longer loses its whole answer, a refusal included, when a script's text holds a
+  lone surrogate character that cannot be written as UTF-8.
+
 ## [13.19.0]
 
 ### Added

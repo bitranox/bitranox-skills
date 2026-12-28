@@ -86,6 +86,28 @@ def test_additional_context_is_joined_in_script_order():
     assert out["hookSpecificOutput"]["additionalContext"] == "one\n\ntwo"
 
 
+def _updated(name, value):
+    return HookRun(name, 0, json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PostToolUse", "updatedToolOutput": value}}), "")
+
+
+@pytest.mark.parametrize("value", [{"stdout": "x", "stderr": ""}, "text", ""])
+def test_an_updated_tool_output_is_passed_on(value):
+    out = _json(merge_runs("PostToolUse", [HookRun("a.py", 0, "", ""), _updated("b.py", value)]))
+    assert out == {"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": value}}
+
+
+def test_the_first_updated_tool_output_wins_and_the_dropped_one_is_named():
+    out = _json(merge_runs("PostToolUse", [_updated("a.py", "one"), _updated("b.py", "two")]))
+    assert out["hookSpecificOutput"]["updatedToolOutput"] == "one"
+    assert "b.py" in out["systemMessage"] and "a.py" in out["systemMessage"]
+
+
+def test_the_redaction_is_the_first_script_after_a_tool_call():
+    listed = json.loads((D.DISPATCH_LIST).read_text(encoding="utf-8"))["PostToolUse"]
+    assert listed[0]["script"] == "redact-command-output.py"
+
+
 @pytest.mark.parametrize("event", ["PostToolUse", "Stop", "UserPromptSubmit"])
 def test_an_exit_2_on_a_top_level_decision_event_becomes_decision_block(event):
     out = _json(merge_runs(event, [HookRun("a.py", 2, "", "stop that")]))

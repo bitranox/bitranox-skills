@@ -1001,3 +1001,145 @@ def test_the_calibration_grows_the_small_arm_until_it_clears_the_floor():
     assert t_n >= _SMALL_ARM_FLOOR_S, t_n
     assert small_len > _START_LEN, sizes
     assert t_large / t_n == pytest.approx(_GROWTH_FACTOR)
+
+
+# --- redact_credentials: tool output, where most `name: value` text is code or a log -----------
+
+@pytest.mark.parametrize("text, value", [
+    ('{"snapshotPassword": "Sommer24", "x": 1}', "Sommer24"),
+    ("{'snapshotPassword': 'hunter', 'x': 1}", "hunter"),
+    ("A=1\nDB_PASSWORD=geheimnis\nB=2", "geheimnis"),
+    ("export DB_PASSWORD=12345678", "12345678"),
+    ("db:\n  password: Butterblume\n  port: 1", "Butterblume"),
+    ("12:smtp_password = #start9symbol", "#start9symbol"),
+    ("mytool --password hunter2 --verbose", "hunter2"),
+    ("token: 9f8a7c6b5d4e3f2a1b0c", "9f8a7c6b5d4e3f2a1b0c"),
+    ("https://bot:%23abcd99@example.com/x", "%23abcd99"),
+    ("Authorization: Bearer abcdef0123456789abcdef", "abcdef0123456789abcdef"),
+])
+def test_a_credential_in_tool_output_is_redacted(text, value):
+    out, count = sp.redact_credentials(text)
+    assert value not in out and sp.REDACTED in out and count == 1
+
+
+@pytest.mark.parametrize("text", [
+    "src/app/watch_pass.py:12:    x = 1",
+    "src/app/secret_filter.py:    return self._mask(value)",
+    "token = parse(line)",
+    "site_pass_s: 30.5 between station passes.",
+    "one repair per pass: speaker2 was pressed",
+    "client = Client(password=self.password, retries=3)",
+    "    password = load_password",
+    'password = f"{prefix}"',
+    "password: <your-password>",
+    'password_file: "/run/secrets/db"',
+    "https://user:password@example.com/x",
+    "https://bot:%s@example.com/x",
+    "max_tokens: 800",
+    "src/app/watch_pass.py:9f8a7c6b5d4e",
+    "the password: Butterblume is only an example here",
+    '{"token": "identifier", "pass": "second"}',
+    'DB_PASSWORD="/run/secrets/db"',
+    'password = "{password}"',
+    "pass --password on the command line",
+])
+def test_ordinary_tool_output_is_left_alone(text):
+    assert sp.redact_credentials(text) == (text, 0)
+
+
+def test_an_elided_example_key_stays_readable_in_tool_output():
+    text = "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+    assert sp.redact_credentials(text) == (text, 0)
+    assert sp.redact(text)[1] == 1
+
+
+@pytest.mark.parametrize("text, value", [
+    ("credentials.yml:password=Sommer24", "Sommer24"),
+    ("conf/credentials.yml:12:password: Butterblume", "Butterblume"),
+    (".env:DB_PASSWORD=geheimnis", "geheimnis"),
+    ('secrets.json:3:  "password": "hunter"', "hunter"),
+    ("https://bot:$ab12cdEF@example.com/x", "$ab12cdEF"),
+    ("https://bot:[ab12cdEF@example.com/x", "[ab12cdEF"),
+    ("https://bot:%ddab12cdEF@example.com/x", "%ddab12cdEF"),
+    ('password = "%strongPw9"', "%strongPw9"),
+    ('password = "*start9"', "*start9"),
+    ('password = "<open9pw"', "<open9pw"),
+    ("client_secret: /k3JdP0/x9QmZr7TbW2vLs8Yc4Ne1Ua=", "/k3JdP0/x9QmZr7TbW2vLs8Yc4Ne1Ua="),
+    ("token: /k3JdP0/x9QmZr7TbW2vLs8Yc4Ne1Ua=", "/k3JdP0/x9QmZr7TbW2vLs8Yc4Ne1Ua="),
+])
+def test_a_credential_behind_a_file_name_or_shaped_like_a_placeholder_is_redacted(text, value):
+    out, count = sp.redact_credentials(text)
+    assert value not in out and count == 1
+
+
+@pytest.mark.parametrize("text", [
+    "https://bot:$TOKEN@example.com/x", "https://bot:${TOKEN}@example.com/x",
+    "https://bot:{token}@example.com/x", "https://bot:***@example.com/x",
+    'password = "%(pw)s"', 'password = "<your password>"',
+])
+def test_a_whole_placeholder_stays_readable(text):
+    assert sp.redact_credentials(text) == (text, 0)
+
+
+@pytest.mark.parametrize("text, value", [
+    ('{"credentials":{"password":"Sommer24","port":1}}', "Sommer24"),
+    ('{"secrets":[{"password":"hunter"}]}', "hunter"),
+    ("credentials: {password: Sommer24x9, port: 1}", "Sommer24x9"),
+    ("https://example.com/x?token=short&client_secret=abcdef12345", "abcdef12345"),
+    ("PGPASSWORD=hunter22 psql -h db", "hunter22"),
+    ("docker run -e DB_PASSWORD=Sommer24 image", "Sommer24"),
+    ("host=db user=app password=geheimnis dbname=x", "geheimnis"),
+])
+def test_a_nested_or_inline_assignment_is_redacted(text, value):
+    out, _count = sp.redact_credentials(text)
+    assert value not in out and sp.REDACTED in out
+
+
+@pytest.mark.parametrize("text", ["connect(password=geheimwort)", "f(a, password=geheimwort, b=1)"])
+def test_a_keyword_argument_naming_a_variable_is_left_alone(text):
+    assert sp.redact_credentials(text) == (text, 0)
+
+
+@pytest.mark.parametrize("unit", ["secret=a;", "password: abcdefgh ", "x" * 50, '{"secret":{"a":1},',
+                                  "secret=", "a.b-", "password=(x ", "https://a:"])
+def test_a_long_single_line_costs_linear_time(unit):
+    def cost(size):
+        text = unit * (size // len(unit))
+        started = _user_cpu_time() if sys.platform == "win32" else time.thread_time()
+        sp.redact_credentials(text)
+        return (_user_cpu_time() if sys.platform == "win32" else time.thread_time()) - started
+    cost(1000)
+    small = min(cost(40_000) for _ in range(3))
+    assert min(cost(160_000) for _ in range(3)) < 9 * small + 0.05
+
+
+@pytest.mark.parametrize("text, value", [
+    ("DB_PASSWORD=Xk9(plantedValue", "Xk9(plantedValue"),
+    ("x -e DB_PASSWORD=geheim, y", "geheim"),
+    ('Environment="DB_PASSWORD=geheimnis"', "geheimnis"),
+    ("DB_PASSWORD=geheimnis # the comment", "geheimnis"),
+    ("password: [ab12cdEF", "[ab12cdEF"),
+    ("password: Butter(blume", "Butter(blume"),
+    ("db_secret = `backtick", "`backtick"),
+])
+def test_a_password_holding_code_characters_is_redacted(text, value):
+    out, count = sp.redact_credentials(text)
+    assert value not in out and count == 1
+
+
+@pytest.mark.parametrize("text", [
+    "    password = getpass()", "    password = load(path)", 'password = cfg["db"]',
+    "password = Secret::new()", "    password = (", "DB_PASSWORD=$OTHER", "DB_PASSWORD=***"])
+def test_an_expression_assigned_to_a_password_is_left_alone(text):
+    assert sp.redact_credentials(text) == (text, 0)
+
+
+@pytest.mark.parametrize("text, value", [
+    ('{"max_tokens":800,"x":[' + "1," * 3000 + '0],"password":"Sommer24"}', "Sommer24"),
+    ("Server=db;User Id=sa;Password=Sommer24;", "Sommer24"),
+    ("password=geheimnis, user=app", "geheimnis"),
+    ("client_secret=" + "aB3" * 900 + "Zz9", "Zz9"),
+])
+def test_a_credential_after_long_or_delimited_text_is_redacted(text, value):
+    out, _count = sp.redact_credentials(text)
+    assert value not in out and sp.REDACTED in out

@@ -54,6 +54,7 @@ __all__ = [
     "holds_a_credential",
     "real_private_key_blocks",
     "redact",
+    "redact_credentials",
 ]
 
 REDACTED = "[REDACTED]"
@@ -140,16 +141,16 @@ _QUOTED_VALUE = (
 # A quote left open (a truncated line) takes the value to the end of the line.
 _VALUE_CLOSE = r"(?P<post>(?(q)(?:(?(bq)\\)(?P=q)|(?=[\r\n]|\Z))|))"
 _OPEN_QUOTE = r"(?:(?P<bq>\\)?(?P<q>[\"']))?"
-_NAMED_VALUE_RX = lazy_re(
-    r"(?P<pre>(?<![A-Za-z0-9_.-])"
+_NAMED_VALUE_HEAD = r"(?P<pre>(?<![A-Za-z0-9_.-])"
+_NAMED_VALUE_TAIL = (
     r"(?P<name>(?:[A-Za-z0-9_.-]+ )?"
     # A lookahead, which never backtracks, so a long run of name characters costs one pass.
     r"(?=[A-Za-z0-9_.-]*?(?:pass|pwd|secret|token|key|credential))[A-Za-z0-9_.-]+)"
     # `==` and `::` are a comparison and a path (`Token::new`), not an assignment.
     r"(?:\\?[\"'])?[ \t]*[:=](?![:=])[ \t]*" + _OPEN_QUOTE + r")"
-    r"(?P<val>" + _QUOTED_VALUE + r"|(?![\"'])\S+))" + _VALUE_CLOSE,
-    re.IGNORECASE,
+    r"(?P<val>" + _QUOTED_VALUE + r"|(?![\"'])\S+))" + _VALUE_CLOSE
 )
+_NAMED_VALUE_RX = lazy_re(_NAMED_VALUE_HEAD + _NAMED_VALUE_TAIL, re.IGNORECASE)
 # A secret passed as the NEXT argument of a long option (`--password x`, `--api-key x`). A value
 # starting with a dash is the next option, and `_redact_flag_value` drops the switches that take
 # no value (`--ask-pass`, `--password-stdin`). No real option name is longer than 80 characters,
@@ -578,7 +579,8 @@ def _redact_basic(m: re.Match[str]) -> str | None:
 # replacement, or None to leave that match alone. redact() applies them and holds_a_credential()
 # asks the same builders, so a rule can never be in one and missing from the other.
 #: One value rule: the regex that finds candidates and the builder that decides each one.
-type _ValueRule = tuple[LazyPattern[str], Callable[[re.Match[str]], str | None]]
+type _Build = Callable[[re.Match[str]], str | None]
+type _ValueRule = tuple[LazyPattern[str], _Build]
 
 _VALUE_RULES: tuple[_ValueRule, ...] = (
     (_URL_USERINFO_RX, _redact_group_2),
@@ -591,6 +593,200 @@ _VALUE_RULES: tuple[_ValueRule, ...] = (
     (_NAMED_VALUE_RX, _redact_named_value),
     (_FLAG_VALUE_RX, _redact_flag_value),
 )
+
+
+# What a value must look like before `redact_credentials` takes a NAME's word for it. Tool output
+# is mostly code and logs, where `token = parse(x)` and `watch_pass.py:12` are everywhere.
+_MIN_CREDENTIAL_LENGTH = 8
+_CODE_VALUE_RX = lazy_re(
+    r"(?:[rbfuRBFU]{0,2}[\"'])"  # a string literal's prefix: the quote belongs to code
+    r"|[A-Za-z_][\w.]*(?:[(\[{]|::)"  # a call, a subscript, a brace, a Rust path
+    r"|(?:~|\.{0,2})/|[A-Za-z]:[\\/]|[a-z][a-z0-9+.-]*://"  # a path or a URL
+    r"|[({\[<\\|&*%`\"'#=,;:-]"  # an expression, a placeholder, an escape, a comment
+)
+_WORDS_VALUE_RX = lazy_re(r"[A-Za-z]+(?:[_.:/-]+[A-Za-z]+)*[0-9]{0,2}")
+_NUMBER_OR_TIME_RX = lazy_re(r"[0-9][0-9.,:TZ+_/-]*(?:[a-zA-Z%]{1,3})?")
+
+
+_BASE64_RX = lazy_re(r"[A-Za-z0-9+/]{20,}={0,2}")
+
+
+def _is_long_base64(value: str) -> bool:
+    """True for a long run of base64 in mixed case with digits, which may start with a slash."""
+    return (_BASE64_RX.fullmatch(value) is not None and any(c.isdigit() for c in value)
+            and any(c.islower() for c in value) and any(c.isupper() for c in value))
+
+
+def _looks_like_a_credential(value: str) -> bool:
+    """True when `value` has the shape of a generated secret or a mixed password.
+
+    Ordinary words, identifiers, numbers, times, paths, URLs and code are not. A password made of
+    letters only is therefore missed here; `_is_a_plain_password` catches it by its name.
+    """
+    core = value.rstrip(_PROSE_TRAILING)
+    if len(core) < _MIN_CREDENTIAL_LENGTH or not core.isascii():
+        return False
+    if _is_long_base64(core):
+        return True
+    if _CODE_VALUE_RX.match(core) or _WORDS_VALUE_RX.fullmatch(core):
+        return False
+    if _NUMBER_OR_TIME_RX.fullmatch(core):
+        return False
+    return any(c.isalpha() for c in core) and any(not c.isalpha() for c in core)
+
+
+# `grep` heads each hit with its file (`watch_pass.py:12:`), which reads as a name and a colon. The
+# match has to start after it: taken as a name, it would swallow the assignment on the same line.
+_NOT_A_FILE_NAME = (
+    r"(?!(?:[A-Za-z0-9_.-]+ )?[A-Za-z0-9_.-]*\.(?:py|pyi|pyc|rs|md|txt|toml|ya?ml|json|jsonl|sh|js"
+    r"|mjs|ts|go|c|h|cpp|ps1|html|css|xml|ini|cfg|conf|log|service):)")
+# A JSON object or list after a name (`"credentials":{"password":...`) is no value: read as one it
+# would run to the next space and hide the assignments inside it.
+_NOT_JSON = r"(?![{\[]+\\?[\"'])"
+_OUTPUT_NAMED_VALUE_RX = lazy_re(
+    _NAMED_VALUE_HEAD + _NOT_A_FILE_NAME
+    + _NAMED_VALUE_TAIL.replace(r"(?P<val>", _NOT_JSON + r"(?P<val>").replace(
+        r"\S+))", r"\S{1,1000}))"), re.IGNORECASE)
+# The cap above keeps the search below linear; a replaced value is taken to its end all the same.
+_REST_OF_VALUE_RX = lazy_re(r"\S*")
+_CAPPED_VALUE_LENGTH = 1000
+
+
+def _sub_nested(rx: LazyPattern[str], build: _Build, text: str) -> tuple[str, int]:
+    """Like `rx.sub`, but a value that is left alone is searched for an assignment inside it.
+
+    `token=short&client_secret=...` is one match of the outer name; `sub` would go on after it.
+    """
+    parts: list[str] = []
+    done = position = count = 0
+    while (m := rx.search(text, position)) is not None:
+        replacement = build(m)
+        if replacement is not None:
+            parts += (text[done:m.start()], replacement)
+            end = m.end()
+            if len(m.group("val")) == _CAPPED_VALUE_LENGTH and (
+                    rest := _REST_OF_VALUE_RX.match(text, end)) is not None:
+                end = rest.end()
+            done = position = end
+            count += 1
+        else:
+            position = max(m.start("val"), m.start() + 1)
+    return "".join((*parts, text[done:])), count
+# What documentation writes in the password's place of a URL.
+_PLACEHOLDER_PASSWORDS = frozenset({
+    "password", "passwd", "pass", "pw", "pwd", "secret", "token", "guest", "example", "changeme",
+})
+
+
+# Names that mean other things too: a test pass, a parser token, a dictionary key. Only the value
+# can tell those from a credential; every other secret word (`password`, `secret`) names one.
+_AMBIGUOUS_WORDS = frozenset({"pass", "token", "key"})
+_MIN_QUOTED_LENGTH = 4
+_MIN_BARE_LENGTH = 6
+# Matched against the whole value: a password may start with any of these characters.
+_FILLED_IN_LATER_RX = lazy_re(r"%[sdr]|%\([^()]*\)[sdr]|\{[^{}]*\}|<[^<>]*>|\*+")
+_PATH_OR_URL_RX = lazy_re(r"(?:~|\.{0,2})/\S*/|[A-Za-z]:[\\/]|[a-z][a-z0-9+.-]*://")
+# Whole expressions only: `Xk9(planted` is a password that holds a bracket.
+_EXPRESSION_RX = lazy_re(r"[A-Za-z_][\w.]*::\S*|(?:[A-Za-z_][\w.]*)?[(\[{](?:\S*[)\]}(\[{])?"
+                         r"|[rbfuRBFU]{0,2}[\"']\S*")
+_LINE_HEAD_RX = lazy_re(r"(?:[^\s:]*\.[A-Za-z0-9]+[:-])?[\s+>|-]*(?:\d+[:-]\s*)?(?:(?:export|set|ENV)\s+)?")
+
+
+def _is_filled_in_later(value: str) -> bool:
+    return any(_FILLED_IN_LATER_RX.fullmatch(v) for v in (value, value.rstrip(_PROSE_TRAILING)))
+
+
+# How far back a line start is looked for: a config line's assignment starts within a file name,
+# a line number and an indent, and an unbounded look-back is quadratic on one very long line.
+_LINE_HEAD_LIMIT = 300
+_LINE_REST_RX = lazy_re(r"[ \t\r]*(?:\n|\Z)")
+
+
+def _is_a_config_line(m: re.Match[str]) -> bool:
+    """True when the assignment is all its line holds, as in an .env, ini or YAML file."""
+    if _LINE_REST_RX.match(m.string, m.end()) is None:
+        return False
+    first = max(0, m.start() - _LINE_HEAD_LIMIT)
+    newline = m.string.rfind("\n", first, m.start())
+    if newline < 0 and first > 0:
+        return False
+    return _LINE_HEAD_RX.fullmatch(m.string[newline + 1 if newline >= 0 else 0:m.start()]) is not None
+
+
+def _is_inside_a_call(m: re.Match[str]) -> bool:
+    before = m.string[max(0, m.start() - _LINE_HEAD_LIMIT):m.start()]
+    return before.count("(") > before.count(")")
+
+
+def _is_a_shell_assignment(m: re.Match[str]) -> bool:
+    """True for `NAME=value` followed by a space or the end, as in a command line or a DSN."""
+    pre, value = m.group("pre"), m.group("val")
+    return pre.endswith("=") and pre[-2:-1] not in (" ", "\t") and not value.endswith(")")
+
+
+def _is_a_plain_password(m: re.Match[str]) -> bool:
+    """True when an unambiguous name is given a literal: a quoted string, or a config line's value.
+
+    Any text can be a password, so only what is clearly no literal is left alone: a placeholder,
+    a path, and in an unquoted value an expression or a variable named after a secret.
+    """
+    value = m.group("val")
+    if _is_filled_in_later(value) or _PATH_OR_URL_RX.match(value):
+        return False
+    if m.group("pre")[-1:] in ("'", '"'):
+        return len(value) >= _MIN_QUOTED_LENGTH
+    if _is_a_shell_assignment(m) and m.group("name").rsplit(" ", 1)[-1].isupper():
+        return len(value) >= _MIN_QUOTED_LENGTH
+    if value.endswith((",", ";")):
+        # The separator of a connection string (`Password=x;`), unless it closes an argument.
+        if not _is_a_shell_assignment(m) or _is_inside_a_call(m):
+            return False
+        value = value.rstrip(",;")
+    if len(value) < _MIN_BARE_LENGTH or value.endswith(("(", "{", ":")):
+        return False
+    if _EXPRESSION_RX.fullmatch(value) or (value.isidentifier() and _secret_words(value)):
+        return False
+    return _is_a_shell_assignment(m) or _is_a_config_line(m)
+
+
+def _is_a_credential(m: re.Match[str]) -> bool:
+    if _looks_like_a_credential(m.group("val")):
+        return True
+    return bool(set(_secret_words(m.group("name"))) - _AMBIGUOUS_WORDS) and _is_a_plain_password(m)
+
+
+def _redact_credential_value(m: re.Match[str]) -> str | None:
+    return _redact_named_value(m) if _is_a_credential(m) else None
+
+
+def _redact_credential_flag(m: re.Match[str]) -> str | None:
+    # `_redact_flag_value` already leaves switches and prose about a flag alone, so an
+    # unambiguous option's argument is taken as it stands (`--password hunter2` in a `ps` line).
+    value = m.group("val")
+    named = bool(set(_secret_words(m.group("name"))) - _AMBIGUOUS_WORDS)
+    literal = len(value) >= _MIN_BARE_LENGTH and not (
+        _is_filled_in_later(value) or _PATH_OR_URL_RX.match(value))
+    return _redact_flag_value(m) if (named and literal) or _is_a_credential(m) else None
+
+
+def _redact_real_userinfo(m: re.Match[str]) -> str | None:
+    value = m.group(2)
+    if value.lower() in _PLACEHOLDER_PASSWORDS or _FILLED_IN_LATER_RX.fullmatch(value):
+        return None
+    if _REFERENCE_VALUE_RX.match(value):
+        return None
+    return _redact_group_2(m)
+
+
+#: `_VALUE_RULES` for tool output: a rule that trusts a name also checks the value.
+_OUTPUT_BUILDERS: dict[_Build, _Build] = {
+    _redact_named_value: _redact_credential_value,
+    _redact_flag_value: _redact_credential_flag,
+}
+_OUTPUT_RULES: tuple[_ValueRule, ...] = tuple(
+    (_OUTPUT_NAMED_VALUE_RX if rx is _NAMED_VALUE_RX else rx,
+     _redact_real_userinfo if rx is _URL_USERINFO_RX else _OUTPUT_BUILDERS.get(build, build))
+    for rx, build in _VALUE_RULES)
 
 
 def holds_a_credential(text: str) -> bool:
@@ -610,6 +806,22 @@ def redact(text: str, extra_literals: Sequence[str] = ()) -> tuple[str, int]:
     Aggressive by design: a false positive costs one word of context, a false negative sends a
     live credential to a third party.
     """
+    return _redact_with(_VALUE_RULES, text, extra_literals)
+
+
+def redact_credentials(text: str) -> tuple[str, int]:
+    """Like `redact`, for text a reader goes on working with: tool output.
+
+    A value is replaced on its name's word only when it also looks like a credential, because in
+    code and logs a false positive hides the very text being read. Token formats, private keys,
+    URL userinfo and authorization headers are replaced as in `redact`.
+    """
+    return _redact_with(_OUTPUT_RULES, text, real_keys_only=True)
+
+
+def _redact_with(rules: Sequence[_ValueRule], text: str,
+                 extra_literals: Sequence[str] = (), *,
+                 real_keys_only: bool = False) -> tuple[str, int]:
     count = 0
 
     def _sub(rx: LazyPattern[str], build: Callable[[re.Match[str]], str | None], s: str) -> str:
@@ -628,12 +840,18 @@ def redact(text: str, extra_literals: Sequence[str] = ()) -> tuple[str, int]:
         if literal:
             count += text.count(literal)
             text = text.replace(literal, REDACTED)
-    text = _sub(PRIVATE_KEY_RX, lambda m: REDACTED, text)
+    minimum = _MIN_KEY_MATERIAL if real_keys_only else 1
+    text = _sub(PRIVATE_KEY_RX, lambda m: (
+        None if real_keys_only and not _is_real_body(m.group(1)) else REDACTED), text)
     text = _sub(UNTERMINATED_PRIVATE_KEY_RX,
-                lambda m: REDACTED if _key_material(m.group(1)) else None, text)
+                lambda m: (REDACTED if _key_material(m.group(1)) >= minimum else None), text)
     text = _sub(FLATTENED_PRIVATE_KEY_RX, lambda m: REDACTED, text)
     for rx, _label in TOKEN_PATTERNS:
         text = _sub(rx, lambda m: REDACTED, text)
-    for rx, build in _VALUE_RULES:
-        text = _sub(rx, build, text)
+    for rx, build in rules:
+        if rx is _OUTPUT_NAMED_VALUE_RX:
+            text, found = _sub_nested(rx, build, text)
+            count += found
+        else:
+            text = _sub(rx, build, text)
     return text, count

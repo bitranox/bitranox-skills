@@ -500,6 +500,16 @@ For redaction, intercept `PreToolUse` on the way out and `PostToolUse` on the wa
 > plain string leaks exactly what it meant to hide. MCP tool output is passed through without validation. The
 > rewrite changes only what Claude sees: the tool already ran, and telemetry captured the original.
 
+Three limits a redaction hook has to plan for (measured on Claude Code 2.1.358):
+
+- The rewrite reaches the transcript file too: the original is in neither the model's context nor the JSONL.
+- **A failed command is out of reach.** It fires `PostToolUseFailure`, where `updatedToolOutput` is ignored; only
+  `additionalContext` works, so the hook can warn but not hide.
+- A Bash output over 30000 characters arrives cut to its first 30000 in `stdout`, and `persistedOutputPath` names a
+  file that keeps the whole original. Rewriting `stdout` leaves that file as it was.
+
+This plugin's `hooks/redact-command-output.py` is the worked example.
+
 ### Choose one signalling style
 
 Either use exit codes alone, or exit 0 and print JSON. If you mix them, exit 2 keeps its blocking effect and the

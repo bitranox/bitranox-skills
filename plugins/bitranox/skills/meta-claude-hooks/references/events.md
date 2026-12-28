@@ -310,7 +310,8 @@ needs `async: true`, and then cannot block or rewrite the result.
 
 ### PostToolUseFailure
 
-Fires after a tool call fails. **Cannot block**; exit 2 shows stderr to Claude.
+Fires after a tool call fails. **Cannot block**; exit 2 shows stderr to Claude. It cannot rewrite the result either:
+`updatedToolOutput` is ignored here (measured on Claude Code 2.1.358), while `additionalContext` is delivered.
 
 Matcher: tool name. Input adds `tool_name`, `tool_input`, `tool_use_id`, `error`, `is_interrupt`, `duration_ms`.
 

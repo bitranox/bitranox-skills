@@ -18,6 +18,7 @@ if str(HOOKS_DIR) not in sys.path:
 
 # filename stem -> import alias used by the test modules
 _HOOK_MODULES = {
+    "redact-command-output": "redact_command_output",
     "ci-watch-nudge": "ci_watch_nudge",
     "ci-watch-gate": "ci_watch_gate",
     "validate-structured-files": "validate_structured_files",
