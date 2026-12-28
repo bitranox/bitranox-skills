@@ -46,6 +46,8 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
 ### Fixed
 
 - `infra-proxmox`: the quorum check before a reboot counts votes, not nodes.
+- `docs-write-readme`: the control of the growth test no longer fails on a fast core, where its
+  slow scan ended just under the time floor.
 
 ## [13.20.0]
 

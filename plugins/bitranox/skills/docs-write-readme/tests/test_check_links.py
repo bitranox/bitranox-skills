@@ -697,8 +697,10 @@ def test_time_grows_linearly(work, head, unit, tail):
 
 
 def test_the_growth_check_sees_a_quadratic_scan():
+    # Sized to take several times the 0.05 s floor on a fast core: a scan that ends near the floor
+    # fails here on speed alone.
     def scan(text):
-        return [sum(1 for _ in text) for _ in range(len(text) // 200)]
+        return [sum(1 for _ in text) for _ in range(len(text) // 40)]
 
     small, large = _arm_times(scan, "a" * 4000, "a" * 4000 * _GROWTH)
     assert large >= 0.05 and large >= 3 * small
