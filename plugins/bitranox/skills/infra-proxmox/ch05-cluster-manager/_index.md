@@ -286,3 +286,4 @@ dialog.
 - [Proxmox Cluster File System](../ch06-pmxcfs.md)
 - [High Availability](../ch15-high-availability/_index.md)
 - [pvecm CLI Reference](../appendix-a-cli/pvecm.md)
+- Field notes: `../references/cluster-one-critical-node.md`

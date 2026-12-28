@@ -29,6 +29,24 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.21.0]
+
+### Added
+
+- `infra-proxmox`: a page on Proxmox Backup Server from the command line: attaching a node without
+  the token on a command line, mail for failed jobs, a bandwidth limit for a site with a thin line,
+  the first backup over such a line, checking that a guest was backed up, the snapshots a restore
+  into the same VMID deletes, and files out of a VM backup whose disk holds LVM.
+- `infra-proxmox`: a page on clusters where one node must start alone (votes) and on joining a node
+  that already holds a container, and a page on containers with a read-only root file system.
+- `infra-proxmox`: shrinking a single-disk pool online, bridge options through the API, trunk NICs
+  that carry the untagged LAN, credentials in cloned guests, the network of a running container,
+  the limits of `protection`, and what a rollback keeps.
+
+### Fixed
+
+- `infra-proxmox`: the quorum check before a reboot counts votes, not nodes.
+
 ## [13.20.0]
 
 ### Added

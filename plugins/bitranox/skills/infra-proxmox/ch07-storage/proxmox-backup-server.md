@@ -217,3 +217,7 @@ Then you can add one of these datastores as a storage to the whole Proxmox VE cl
 
 Storage pool type: zfspool
 This backend allows you to access local ZFS pools (or ZFS file systems inside such pools).
+
+## See also
+
+- Field notes: `../references/pbs-from-the-cli.md`

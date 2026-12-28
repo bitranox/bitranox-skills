@@ -42,6 +42,11 @@ volume lives depends on the storage, so take it from `pct config <id>` if you ne
    `ssh-keygen -A -f <rootfs>`. On an unprivileged CT, chown the new files to the idmap base
    (`100000:100000` by default) afterwards, because they were created as host root. Inherited keys
    make the two machines indistinguishable to their clients.
+   `ssh-keygen -A` run in a chroot of the stopped disk fails, because it opens `/dev/null` and
+   `/dev` is empty there: create an empty file `<rootfs>/dev/null` first and remove it
+   afterwards. For an unprivileged CT run the chroot as
+   `lxc-usernsexec -m b:0:100000:65536 -- chroot <rootfs> ...`: the files get the right owner, and a
+   link on the container's disk cannot lead host root elsewhere.
 4. **Hostname, DNS and description.** `pct set <id> --hostname <name>` (and check
    `<rootfs>/etc/hostname`), `--nameserver`/`--searchdomain` if the CT is to resolve differently
    from the source, and `--description`: the description is inherited verbatim and describes the
@@ -63,6 +68,15 @@ volume lives depends on the storage, so take it from `pct config <id>` if you ne
    recreate every stack (`docker compose down && docker compose up -d`), then check each variable
    you changed by name: `docker exec <container> printenv <VAR>`. Do not dump the whole
    environment, which can hold secrets.
+
+8. **Credentials.** A base image hands its logins to every clone: a token inside a git remote URL,
+   `~/.config/gh`, `~/.claude`, `~/.netrc`, cloud and registry logins under `/root` and each home,
+   and the same tokens again in `/var/log/auth.log` and the journal. Search the stopped rootfs
+   before the first start and print file names only:
+   `grep -rlE 'ghp_|github_pat_|glpat-' <rootfs>/{root,home,etc,var/log}`. That finds GitHub and
+   GitLab tokens only, so look at the named files too. Remove the logins, root's own
+   `/root/.ssh/id_*` and the inherited logs, and leave them out of the
+   archive described below. Then give the clone its own.
 
 On a CT or VM cloned from one base, two more identities are shared, and neither shows an error:
 
@@ -92,3 +106,14 @@ Check the result itself, never the script that produced it: after the first star
 host key fingerprints (`ssh-keygen -lf <key>.pub`) with the source's and require them to differ,
 read `net0`, `/etc/machine-id` and the hostname back, and on an unprivileged CT check that every
 file you created from the host is owned by the idmap base (`stat -c '%u:%g' <file>`).
+
+## Changing the network of a RUNNING container
+
+`pct set <id> --net0 ...` from `ip=dhcp` to a static address adds the new address at once and leaves
+the DHCP address and its default route in place (systemd-networkd), so a path test can use the old
+way and mislead. `--nameserver` and `--searchdomain` are only recorded as pending (`pct pending
+<id>`), although `pct set` exits 0: `/etc/resolv.conf` keeps the old server until the next start.
+Restart the container. When it must keep running, run `networkctl reload && networkctl reconfigure
+eth0` inside and write the new servers into its `/etc/resolv.conf`; where Tailscale manages that
+file, the old upstream also stays in `/etc/resolv.pre-tailscale-backup.conf`. Check `ip -br addr`,
+`ip route` and `/etc/resolv.conf`.

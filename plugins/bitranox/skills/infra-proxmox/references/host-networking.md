@@ -47,6 +47,28 @@ systemctl stop net-rollback.timer
 A node reached over a VPN that rides the default route loses the tunnel together with the LAN when
 the change fails, so the armed rollback is the way back on a node with no console.
 
+## Changing one bridge option through the API
+
+`pvesh set /nodes/<n>/network/<bridge> --type bridge --<option> <value>` keeps the options you leave
+out, with one trap: the address method is worked out from THIS call alone. Without `--cidr` (or
+`--address` and `--netmask`) a static bridge is written as `iface <bridge> inet manual`, although
+its `address` line stays. So read the interface first (`pvesh get /nodes/<n>/network/<bridge>
+--output-format json`) and pass `--cidr` and `--gateway` (`--cidr6` and `--gateway6` for IPv6) again
+with the change. The API knows no `--bridge_stp` and `--bridge_fd` (400, `unable to parse option`);
+values already in the file are kept.
+
+The call only stages the change. Compare `diff /etc/network/interfaces
+/etc/network/interfaces.new`, and drop it with `pvesh delete /nodes/<n>/network` if it is wrong.
+`pvesh set /nodes/<n>/network` applies it (`ifreload -a`) and reloads the bridge your ssh session
+runs over: use the rollback and the detached start above.
+
+## A trunk NIC without a tag also carries the untagged LAN
+
+On a VLAN-aware bridge a guest NIC with `trunks=41;42` and no `tag=` gets PVID 1 untagged, so a
+firewall VM meant to see only VLANs 41 and 42 also receives the bridge's untagged frames, usually
+the LAN. Give it a native VLAN nobody uses: `tag=50,trunks=41;42`. Verify on the node, with the VM
+running: `bridge vlan show dev tap<vmid>i<n>`; `PVID Egress Untagged` must stand at 50, not at 1.
+
 ## A bond that must survive a missing slave NIC
 
 When a slave NIC can be absent (a driver that fails to load after a kernel update), do NOT put

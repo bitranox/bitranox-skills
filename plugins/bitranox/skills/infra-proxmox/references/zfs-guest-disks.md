@@ -142,3 +142,30 @@ Recreating the partition with the SAME start sector, type and unique GUID keeps 
 `/dev/disk/by-id/...-part3` path the pool imports by, and the data in place. No reboot is needed;
 to prove the next boot imports the grown pool, reboot once and check that
 `/proc/sys/kernel/random/boot_id` changed and `zpool list` still shows the new size.
+
+## Shrinking a single-disk pool online
+
+ZFS cannot shrink a vdev, but it can empty one. With a temporary vdev in RAM a pool on one disk
+gives up space without a reinstall, for example for a swap partition. For a pool of plain disks or
+mirrors only, never raidz. Everything the pool holds must fit into free RAM, and a power cut in
+between loses the pool: have a backup, and rehearse on a pool made of files.
+
+```bash
+sgdisk --backup=/root/gpt.bak /dev/sdX
+truncate -s 40G /dev/shm/tmp-vdev                       # sparse; RAM is used only for real data
+zpool add -f -o ashift=12 rpool /dev/shm/tmp-vdev
+zpool remove rpool <disk partition> && zpool wait -t remove rpool
+zpool status rpool                                      # only the file may be left
+sgdisk -i 3 /dev/sdX                                    # pool on partition 3: note the first sector
+sgdisk -d 3 -n 3:<first sector>:-32G -t 3:BF01 -n 4:0:0 -t 4:8200 /dev/sdX   # 4 = the freed 32 GiB
+partx -u /dev/sdX
+zpool add -f -o ashift=12 rpool <disk partition>
+zpool remove rpool /dev/shm/tmp-vdev && zpool wait -t remove rpool
+rm /dev/shm/tmp-vdev; zpool scrub -w rpool; zpool status rpool
+```
+
+- The file needs a large APPARENT size: for a 944 GB pool 40 GB was accepted and 8 GB refused as out
+  of space. When the removal is refused, take a larger file. `/dev/shm` allows half the RAM by
+  default, counted in real data, not in the file's apparent size.
+- `ashift` must equal the pool's, or the removal is refused.
+- The EFI partition is not touched, so the node still boots. Measured: under a minute, 0 errors.
