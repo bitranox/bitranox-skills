@@ -150,6 +150,15 @@ Discovery of `.python-version` files can be disabled with `--no-config`.
 
 uv will not search for `.python-version` files beyond project or workspace boundaries (except the user configuration directory).
 
+**A `.python-version` that holds a PATH beats a script's `requires-python`.** For
+`uv run --script x.py`, a version number in the file that does not satisfy the script's PEP 723
+`requires-python` is passed over, but a path to an interpreter is used anyway: uv prints a warning
+(`resolved to Python 3.14.8, which is incompatible with the script's Python requirement`) and runs
+the script on it. Measured on uv 0.14.0 with the file in the current directory, in the script's own
+directory and in that directory's parent. A launcher that needs its version names it on the
+command line, which wins over the file:
+`uv run --managed-python --python 3.15 --script x.py`.
+
 ## Upgrading Python Versions
 
 **Important:** Upgrades are only supported for uv-managed Python versions. Upgrades are not currently supported for PyPy, GraalPy, and Pyodide.
@@ -189,12 +198,27 @@ absent, so for "make sure X.Y is present AND current" run both - `install` cover
 have just started supporting, `upgrade` covers the patch:
 
 ```console
-$ uv python install 3.14    # present? (no-op if so - it will NOT upgrade)
+$ uv python install 3.14    # present? (never upgrades; still WRITES to the install dir)
 $ uv python upgrade 3.14    # current? (installs if absent, fetches the newer patch if behind)
 ```
 
 Both cost under 0.1s when already current, and `upgrade` works offline
-(`Python 3.14 is already on the latest supported patch release`).
+(`Python 3.14 is already on the latest supported patch release`). That line means the latest patch
+THIS uv knows, not the latest released: an older uv prints it while a newer patch is out (uv 0.13.0
+stayed on 3.14.8 with 3.14.11 available). No program renews the patch by itself, so to pick up a
+security fix run `uv self update`, then `uv python upgrade 3.14`, then restart the services that
+run on it.
+
+`install` creates a temporary file in the install directory even when the version is there, so a
+user without write access to a shared `UV_PYTHON_INSTALL_DIR` gets `Permission denied` and exit 2
+(uv 0.14.0). In a script such a user runs, ask first and install only on a non-zero exit:
+
+```console
+$ UV_PYTHON_DOWNLOADS=never uv python find --quiet --system --no-project --managed-python 3.14
+```
+
+Read the exit code (`--quiet` prints no path). Without `--system` an active virtual environment
+on that minor answers instead of the install directory.
 
 **2. A bare `uv venv` can strand the venv off the upgrade path.** Transparent patch upgrades work
 only through the minor-version directory (`.../cpython-3.14-linux-.../bin`, see below). That
@@ -387,7 +411,9 @@ minor, and `uv python install` of the final release finds no matching download (
 the files come from, not the list of versions. Run `uv self update` (or the package manager's
 upgrade when uv was installed another way, see `01-getting-started.md`), then retry
 `uv python list` / `uv python install`; suspect the network, the cache or the machine only after
-that.
+that. A request for the bare minor is worse than a refusal: that old uv INSTALLS the pre-release
+and exits 0. Where only a final release will do, name the full version (`3.15.0`), or check that
+`python -c 'import sys; print(sys.version_info.releaselevel)'` prints `final`.
 
 To filter the Python versions, provide a request, e.g., to show all Python 3.13 interpreters:
 

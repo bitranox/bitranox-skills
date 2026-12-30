@@ -117,12 +117,14 @@ The rest lives in `references/`; load a page with the Read tool when its line ap
 Three traps no `--help` covers:
 
 - `references/anchored-edits.md` - before an `anchor_edit` run or a hand-scripted edit: a
-  replacement whose new text is a substring of the old, a span computed between two markers, an
-  indented end marker, and a script editing several files that must measure every count and
-  check every file before it writes any.
+  replacement whose new text is a substring of the old, an insert that splits the function,
+  decorator or doc comment beside it, a span computed between two markers, an indented end
+  marker, and a script editing several files that must measure every count and check every file
+  before it writes any.
 - `references/mutation-arms.md` - before trusting a `mutation_arm` verdict: the inert control,
-  which interpreter runs the arm, `--mutate` file paths, whole-suite doctests, and the `.pyc`
-  cache when you must mutate by hand.
+  which interpreter runs the arm, `--mutate` file paths, whole-suite doctests, what to check
+  before calling a SURVIVED arm equivalent or a test gap, and the `.pyc` cache when you must
+  mutate by hand.
 - `references/transcript-corpus.md` - before hand-walking `~/.claude/projects` instead of
   `jsonl_grep`, `guard_replay` or `corpus_prompts`: the shallow glob that misses subagent
   transcripts, duplicate calls from resumed sessions, task notifications that are not user

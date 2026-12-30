@@ -65,6 +65,30 @@ Each of these has produced a verdict that looked right and meant nothing.
   on the missing name. Mutate the specific behaviour instead (drop the kwarg, restore the old
   literal), so the failure names the property under test.
 
+## Reading a SURVIVED arm
+
+A survivor says no test in THIS arm noticed the change. It does not say the code is dead or that a
+test is missing. Work down this list before you write either:
+
+1. **Run it against the whole suite.** An arm runs only the tests it names, and the test that pins
+   the line can live in another file. If a differential over real data exists, run that too
+   (`--cmd`): killed there means the fixtures lack that case.
+2. **Can the test's input reach the line, and does its output depend on it?** A mutation of how an
+   INVALID plan is handled cannot fail a test that feeds a valid one: re-aim the arm. For a
+   fallback, ask what the output would be without it; if it is the same, change the input.
+3. **Does something else do the mutated step's work?** A second guard in series, a poll loop that
+   repeats the step, or a fixture that always pairs two conditions
+   (`bitranox:process-test-design`, "A surviving mutation can be absorbed by the fixture"). Add an
+   input only this line decides, hold the poll off, or assert on state only this line changes, such
+   as a lock file the first guard prevents.
+4. **A property that must hold on every repetition needs three rounds,** since a one-off effect can
+   supply the difference between the first two.
+5. **Only then is it equivalent.** Before deleting the code, name the property it might guard and
+   run a check of that property, writing it if none exists. If the code goes, rerun the
+   whole battery: a deleted clause can be what killed another arm.
+
+After each change to the test, rerun the same arm and require KILLED.
+
 ## When the tool is not in reach
 
 A `.pyc` is validated against the source's mtime SECOND and SIZE, so a length-preserving mutation

@@ -179,14 +179,26 @@ Each agent gets:
   that governs over any harness reminder to add or omit attribution lines (a `Co-Authored-By:`
   trailer, a "Generated with" footer). Where the policy comes from, and the checks for item 7 of
   Verification: bitranox:process-agents-subagent-driven-development, File Handoffs.
-- **A FOREGROUND wait, when the agent must wait for CI or a gate.** Write into the FIRST brief:
-  "run the wait with run_in_background false; never background a wait and end your turn." A
-  background agent that backgrounds its own wait and ends its turn goes idle, and that task's
-  completion does not wake it, so you read it as busy while nothing happens; a correction sent
-  later in a wake-up message tends not to hold. When one idles saying it is waiting, check the
-  ground truth yourself (the CI run for its commit finished, no gate process left in its checkout,
-  the commit not yet made) and SendMessage it the verdict. Keep your own backstop armed until the
-  COMMIT lands, not until the gate starts.
+- **The git identity, when the agent commits and its brief redirects `HOME` or
+  `XDG_CONFIG_HOME`.** The redirect hides the real `~/.gitconfig`, and git can then make up an
+  identity from the login and host name (`<login>@<full host name>`) and commit with exit 0. Write:
+  "set the redirect on the test command only", or have it export
+  `GIT_CONFIG_GLOBAL=<real gitconfig>` beside the redirect.
+- **A POLLED wait, when the agent must wait for CI or a gate.** Write into the FIRST brief:
+  "start the command with `run_in_background: true` and its output in a NEW log that ends in an
+  `RC=` line, then read the log's last lines in short calls, a pause of a minute or two in each,
+  until that line is there; never end your turn to wait. Commit only on `RC=0`. No `RC=` line and
+  no such process left means the command died: report that." Give it the command too:
+  `<cmd> > <log> 2>&1; echo "RC=$?" >> <log>`, with no `&`: at the end it backgrounds only the
+  `echo`, and around the whole line it detaches the job, which Claude Code can then neither show nor
+  stop (`bitranox:compuse-bash`, "Backgrounding a long job"). Asking for a foreground call is not
+  enough: Claude Code moves a call that runs longer than about three minutes to the background
+  whatever the agent asked. A background agent that ends its turn with a wait still running goes
+  idle, and that task's completion often does not wake it, so you read it as busy while nothing
+  happens; a correction sent later in a wake-up message tends not to hold. When one idles saying it
+  is waiting, check the ground truth yourself (the CI run for its commit finished, no gate process
+  left in its checkout, the commit not yet made) and SendMessage it the verdict. Keep your own
+  backstop armed until the COMMIT lands, not until the gate starts.
 - **Waited-for probes, when the agent may dispatch agents of its own** (RED/GREEN probes, a
   finder). Write: "wait for every agent you dispatch before you end your turn." An agent whose
   turn ends while its own dispatches still run is no longer running to them: their hand-back
@@ -599,8 +611,10 @@ After agents return:
    Check `git log --format=%B <base>..HEAD` against the commit-attribution policy the brief
    stated, both what it forbids and what it requires (the commands are in
    bitranox:process-agents-subagent-driven-development, File Handoffs), and grep it for any other
-   trailer the brief forbade; reword a violation before you pick, merge or push. To strip a
-   forbidden marker, remove only the ADDED lines, never a file-wide substitution that also hits
-   pre-existing ones. Send each hit back with the seam to use instead; never merge
-   on the report alone.
+   trailer the brief forbade; reword a violation before you pick, merge or push. Check who
+   committed too: `git log --format='%ae%n%ce' <base>..HEAD | sort -u` prints only the address
+   `git config user.email` gives in your own shell (no redirected `HOME`), or a commit carries an
+   identity git made up. To strip a forbidden marker, remove only the ADDED lines, never a
+   file-wide substitution that also hits pre-existing ones. Send each hit back with the seam to
+   use instead; never merge on the report alone.
 

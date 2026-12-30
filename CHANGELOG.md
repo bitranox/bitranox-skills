@@ -29,6 +29,28 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.21.1]
+
+### Fixed
+
+- `process-ship-finishing-development-branch`: no longer runs `git worktree prune`, which unregisters
+  every worktree whose directory is not visible at that moment, live ones of other sessions included.
+  A worktree is removed by its exact path.
+- `process-agents-dispatching-parallel`: a brief that makes an agent wait for a gate or CI asks for a
+  polled log instead of a foreground call, which Claude Code moves to the background after about three
+  minutes. A brief that redirects `HOME` keeps the git identity, and the committer is checked.
+- `meta-skill-writer`: a dollar sign before a digit in a skill body is an argument placeholder, also in
+  code blocks. The skill's own history finder is written so that it survives an invocation with
+  arguments.
+- `compuse-git`: `git merge-tree` exits 1 for an unknown ref too; a `rerere` recording may not replay
+  under another conflict style; merging a rebased copy of a merged branch can duplicate a block.
+- `compuse-toolbox`: where to insert between two items, and what to check before a SURVIVED mutation
+  is called equivalent or a test gap.
+- `coding-python-uv`: a path in `.python-version` beats a script's `requires-python`; security patches
+  need a new uv and a service restart; `uv python install` needs write access; an old uv installs a
+  pre-release; an upgrade replaces files under running tools; `uv run` raises the open-files limit; no
+  `shutil.which` in an elevated Windows process.
+
 ## [13.21.0]
 
 ### Added

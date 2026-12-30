@@ -24,6 +24,15 @@ wrong file. Write `anchor_edit.py replace /abs/path/doc.md ...`, never `replace 
   and a pure insertion must show zero removed lines (`batch --spec` takes `expect_line_delta` per
   file; `replace-span` takes `--expect-removed-lines` and `--must-keep`). A contiguous over-delete
   or a duplicated block looks small in a diffstat and obvious in the delta.
+- **An insert lands at the anchor, not at the boundary between two items.** An anchor inside a
+  function's body gives the rest of that body to the new `def` (measured: a test inserted that way
+  took over both assertions of the test above it, and both stayed green). An insert directly
+  before a `def` or `class` line lands between that item and its decorator, attribute or doc
+  comment, which then belong to the new item. Find where the neighbour starts (above its
+  decorators, attributes and doc comment) and ends, and insert on the blank line between two
+  items; with the Edit tool, put the line before AND the line after the spot in `old_string`.
+  Then read the diff's context lines, not only the added ones: the damage is to the neighbour, and
+  no gate reports it.
 - **Drive the validity check from the list the writer iterated.** When a script writes several
   files, parse or test every path it wrote, not the one you were worried about.
 - **A survivor assertion is itself unverified code.** `assert "def split_command" in text` never

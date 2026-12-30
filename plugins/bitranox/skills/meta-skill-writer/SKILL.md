@@ -176,6 +176,15 @@ against the skills doc (`https://code.claude.com/docs/en/skills.md`) after a Cla
 before using one. A skill served over MCP ignores `allowed-tools`, `disallowed-tools`, `hooks`,
 `model`, `effort`, `context`, `agent`, `background`, `shell`, `paths` and `metadata`.
 
+**A dollar sign before a digit in the body is an argument placeholder, inside code blocks too.**
+When the skill is invoked with arguments, Claude Code replaces `$N` with the word at index N
+(counted from 0) before the model reads the body, so a shell function or an awk field arrives
+with a word of the caller's request in its place. An index with no word stays as written, and a
+body in which any placeholder was filled gets no `ARGUMENTS:` line. Write `"${1}"` in shell and
+`$(1)` in awk, which are left alone, or keep the code in a bundled script or a reference page. The
+backslash escape in the skills doc is for prose: in code, a reader who opens the file copies the
+backslash too.
+
 ```markdown
 ---
 name: skill-name-with-hyphens
@@ -582,8 +591,8 @@ grep:
 P='(from|before|since|until|starting with|as of|new in) ([A-Za-z_-]+ )?v?[0-9]+\.[0-9]|v?[0-9]+\.[0-9]+(\.[0-9]+)? ((and|or) (later|newer)|onwards)|v?[0-9]+\.[0-9]+(\.[0-9]+)?\+|available from|previously|no longer|used to|as before'
 grep -rniE "$P" <skill-dir> --include='*.md' | grep -v '/.skillwriter/'
 find <skill-dir> -name '*.md' -not -path '*/.skillwriter/*' -exec sh -c '
-  tr -s "[:space:]" " " < "$2" | grep -oiE ".{0,40}($1).{0,40}" |
-    while IFS= read -r hit; do printf "%s: %s\n" "$2" "$hit"; done
+  tr -s "[:space:]" " " < "${2}" | grep -oiE ".{0,40}(${1}).{0,40}" |
+    while IFS= read -r hit; do printf "%s: %s\n" "${2}" "$hit"; done
 ' _ "$P" {} \;
 ```
 

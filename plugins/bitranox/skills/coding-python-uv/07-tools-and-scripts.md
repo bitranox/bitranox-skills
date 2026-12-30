@@ -490,6 +490,13 @@ Measured on uv 0.13.15, as are the two points below.
 - An `install` line without `--exclude-newer` drops a stored cooldown, so repeat it on every
   line (see "A Supply-Chain Cooldown for `uvx` and `uv tool`" above).
 
+**An upgrade replaces the files under every process that runs from the tool.** A service started
+from the installation keeps its old code in memory while its templates, data files and late imports
+are read from the new release, or are gone (measured on uv 0.14.0: a running tool got
+`FileNotFoundError` for its own data file after `uv tool install` of the next version). Restart
+every service that shares the installation right after the upgrade. To try a release beside the
+running one, install it with its own `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR`.
+
 ### Tool Environments
 
 When running a tool with `uvx`, a virtual environment is stored in the uv cache directory and is treated as disposable, i.e., if you run `uv cache clean` the environment will be deleted. (That is the whole-cache clean; a per-package `uv cache clean <pkg>` has been observed to leave the environment in place, and a clean waits while a `uvx`-launched process runs; see `10-configuration.md`, Dependency caching.) The environment is only cached to reduce the overhead of repeated invocations. If the environment is removed, a new one will be created automatically.
@@ -580,6 +587,14 @@ However, there are a couple notable differences when using uv's tool interface:
 - If a tool is already installed, `uv tool run` will use the installed version but `uv run` will not.
 
 If the tool should not be isolated from the project, e.g., when running `pytest` or `mypy`, then `uv run` should be used instead of `uv tool run`. For details on running commands within projects, see `02-projects.md`.
+
+### Gotcha: `uv run` raises the open-files limit
+
+`uv run` starts its command with the soft limit on open files raised to the hard limit (measured on
+uv 0.14.0, Linux: 1024 in the shell, 524288 in the child). A program that leaks descriptors, or
+uses `select()` on a high one, therefore behaves differently under `uv run` than as a service with
+the default soft limit. To test under the service's limit, set it inside:
+`uv run -- prlimit --nofile=1024:524288 <command>`.
 
 ## Scripts
 

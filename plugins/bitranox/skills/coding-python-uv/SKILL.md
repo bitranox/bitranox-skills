@@ -132,6 +132,9 @@ Docker tags and `uv_build` pins name. Each gotcha names the uv it was measured o
 | **"uv tool install ignores the package's own cooldown / build floor"** | `07-tools-and-scripts.md` (A Supply-Chain Cooldown for `uvx` and `uv tool`)                       |
 | **"Installed tool stuck on an old Python / needs a cooldown"**         | `07-tools-and-scripts.md` (Python Versions; A Supply-Chain Cooldown)                              |
 | **"Update uv itself under a cooldown (`uv self update`)"**             | `05-resolution.md` (Updating uv itself under a cooldown)                                          |
+| **"Services on a uv tool or managed Python: upgrade, restart"**        | `07-tools-and-scripts.md` (Upgrading Tools), `06-python-versions.md` (install does not upgrade)   |
+| **"Too many open files as a service, fine under `uv run`"**            | `07-tools-and-scripts.md` (Gotcha: `uv run` raises the open-files limit)                          |
+| **"Script runs on the wrong Python despite `requires-python`"**        | `06-python-versions.md` (Python version files)                                                    |
 | **"pre-commit hooks"**                                                 | `15-integrations.md` (pre-commit section)                                                         |
 | **"Dependency update bots"**                                           | `15-integrations.md` (Dependency Bots section)                                                    |
 | **"Export lockfile (requirements.txt, pylock.toml, CycloneDX)"**       | `04-dependencies.md` (Export section), `09-pip-interface.md`                                      |
@@ -245,7 +248,11 @@ subprocess.run([resolved, *argv[1:]], env=env)
 env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
 ```
 
-No-op on POSIX (execvpe already honours the child PATH); the fix is safe to apply unconditionally.
+On POSIX this changes nothing (execvpe already honours the child PATH). On Windows do NOT use it in
+an elevated process, or where the current directory can hold files you did not put there:
+`shutil.which` looks in the current directory first even when you pass `path=`, so a planted
+`ruff.exe` wins. There, check each ABSOLUTE directory of PATH yourself for the name plus each
+`PATHEXT` suffix, and refuse to start when none matches.
 
 ---
 

@@ -193,8 +193,7 @@ git branch -D <feature-branch>
 ```bash
 MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-toplevel)
 cd "$MAIN_ROOT"
-git worktree remove "$WORKTREE_PATH"
-git worktree prune  # Self-healing: clean up any stale registrations
+git worktree remove "$WORKTREE_PATH"   # also drops its registration, even if the directory is gone
 ```
 
 **Otherwise:** The host environment (harness) owns this workspace. Do NOT remove it. If your platform provides a workspace-exit tool, use it. Otherwise, leave the workspace in place.
@@ -279,6 +278,9 @@ setting, so make the change only on the user's yes.
 - Clean up worktrees you didn't create (provenance check)
 - Delete a remote branch the user did not confirm (Step 7)
 - Run `git worktree remove` from inside the worktree
+- Run `git worktree prune`: it unregisters every worktree whose directory it cannot see at that
+  moment (a sandbox, a container, an unmounted disk), other sessions' live ones included, and git
+  then fails inside them with `not a git repository`
 
 **Always:**
 - Verify tests before offering options
@@ -287,7 +289,7 @@ setting, so make the change only on the user's yes.
 - Get typed confirmation for Option 4
 - Clean up worktree for Options 1 & 4 only
 - `cd` to main repo root before worktree removal
-- Run `git worktree prune` after removal
+- Remove a worktree by its exact path (`git worktree remove <path>`)
 - List remote branches from the remote (`git ls-remote --heads`), never from `git branch -r`
 
 Finishing a branch is the last moment its judgment calls are cheap to revisit. Before the merge or
