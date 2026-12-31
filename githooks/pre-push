@@ -82,6 +82,14 @@ unset GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX GIT_QUARANTINE_PATH
 # itself (parsed from .github/workflows/ci.yml), so it cannot drift from CI. Without uv, fall back
 # to python3 - the gate then names any missing package rather than silently skipping pytest.
 if command -v uv > /dev/null 2>&1; then
+    # The suite creates symbolic links, which Windows refuses an ordinary user until Developer Mode
+    # is on. Ask for it here, once per PC, instead of going red after the whole suite has run.
+    case "$(uname -s)" in
+        MINGW* | MSYS* | CYGWIN*)
+            uv run --no-project --quiet --python 3.14 python \
+                "$root/plugins/bitranox/skills/meta-self-improve/windows_symlinks.py" ensure < /dev/null
+            ;;
+    esac
     deps=$(python3 "$gate" --print-test-deps 2> /dev/null || true)
     with_args=()
     for dep in $deps; do

@@ -235,6 +235,10 @@ one habit wide and a stale `docs/skills.md` shipped through it twice, in 5.166.0
 time missing a skill the README count then contradicted. A git-level hook has the property the
 PreToolUse one cannot: git runs it for every push whatever invoked it.
 
+On Windows the hook first makes sure symbolic links are allowed, because the suite creates them: with
+Developer Mode off it runs `skills/meta-self-improve/windows_symlinks.py ensure`, which turns it on
+through one UAC prompt, and it stops the push when that is declined.
+
 Two things make it silently do nothing, both of which have bitten:
 
 - **A non-executable hook is skipped by git without a word.** `core.fileMode` is `false` in this

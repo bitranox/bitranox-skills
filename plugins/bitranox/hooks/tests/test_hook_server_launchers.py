@@ -118,7 +118,9 @@ def git_layout(tmp_path):
     """tmp/Git is a junction to the installed Git for Windows; tmp/Git/cmd is the only git on PATH."""
     import _winapi  # noqa: PLC0415 - Windows only
 
-    real = Path(shutil.which("git")).resolve().parent.parent
+    # git may be Git/cmd/git.exe or, in a Git Bash, one deeper (Git/ucrt64/bin): the root has cmd/.
+    git = Path(shutil.which("git")).resolve()
+    real = next(root for root in git.parents if (root / "cmd" / "git.exe").is_file())
     layout = tmp_path / "Git"
     _winapi.CreateJunction(str(real), str(layout))
     try:

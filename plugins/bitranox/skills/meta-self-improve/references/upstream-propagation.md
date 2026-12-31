@@ -112,6 +112,26 @@ When you add or change a shared skill or hook:
      **Scope** (shared, applies beyond this setup), **Safety** (diff scanned, no secrets/PII/infra).
    Keep the diff minimal and focused on one skill or hook.
 
+**Running the push gate** (`githooks/pre-push`, which runs the repo's whole test suite before a
+push). Prepare the machine first, since a red gate costs the full run:
+
+- **uv:** the gate takes its Python and the test packages from uv. Is uv missing, install it first
+  (Windows: `winget install --id astral-sh.uv -e`; Linux and macOS: the installer at
+  `https://docs.astral.sh/uv/getting-started/installation/`). Is it there, bring it to the latest
+  version with `uv self update`; a uv that a package manager installed refuses that, so update it
+  through that manager. Let uv fetch Python (`uv python install 3.14`), no other installer.
+- **Windows needs Developer Mode.** The tests create symbolic links, and without it they fail with
+  `OSError: [WinError 1314]`, on the untouched default branch too. The push gate turns it on by
+  itself when it is missing: Windows shows one prompt for `reg.exe`, and the user has to confirm it,
+  so tell them before you start the gate. By hand, from the repo root:
+  `uv run --no-project --python 3.14 python plugins/bitranox/skills/meta-self-improve/windows_symlinks.py ensure`
+  (`check` only reports; `ensure` shows the same prompt). The setting works at once, with no new
+  login: run the gate again. Exit 1 means the prompt was declined, nobody answered it, or a policy
+  blocks the setting; the push then stops, and the user turns it on under `ms-settings:developers`.
+- **A red gate is repaired, not bypassed.** Failures that the default branch shows as well still need
+  their cause fixed on the machine or in the test. `git push --no-verify` is the user's decision,
+  never yours.
+
 **Applying a batch through subagents** (a dream's skill-fit step, a queue sweep): a `SKILL.md`
 edit is refused unless the session holds a skill-writer receipt AND the editing agent itself
 loaded `bitranox:meta-skill-writer`, and a marketplace commit that changes a skill's `SKILL.md` is

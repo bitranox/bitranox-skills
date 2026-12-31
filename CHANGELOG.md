@@ -39,6 +39,12 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   of Git for Windows, looked up like the hook server does: `CLAUDE_CODE_GIT_BASH_PATH`, beside `git`
   on PATH, then the install dirs. With none found, the error says what to install or set.
 
+### Added
+
+- `meta-self-improve`: contributing from Windows works without a hand-made setup. The push gate
+  turns Developer Mode on when symbolic links are refused, through one Windows prompt
+  (`windows_symlinks.py`), and the skill says how to install or update uv before the gate runs.
+
 ## [13.21.1]
 
 ### Fixed
