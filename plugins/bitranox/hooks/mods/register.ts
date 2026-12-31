@@ -1,4 +1,4 @@
-import type { Register } from "claude-code";
+import type { EngineInterface, Register } from "claude-code";
 
 // The tools' rules live in hooks/mod_bridge.py and the Python it calls; this module only relays.
 const TIMEOUT_MS = 60_000;
@@ -120,6 +120,42 @@ function relay(tool: string, run: { exitCode: number; stdout: string; stderr: st
   return ANSWERED.has(run.exitCode) && !unparsed ? answer(envelope) : toolError(envelope);
 }
 
+const NO_GIT_BASH =
+  "no bash.exe of Git for Windows found (beside git on PATH, the Git install dirs); " +
+  "install Git for Windows or set CLAUDE_CODE_GIT_BASH_PATH";
+
+const parentOf = (dir: string) => dir.replace(/[\\/][^\\/]*$/, "");
+
+// The bash that runs the bridge, or undefined when Windows has no Git Bash. A bare "bash" there can
+// be WSL's in System32, which finds no C: path at all, so it is never used. The places searched and
+// their order are those of hooks/hook-server.cmd; keep the two in step.
+async function findBash($: EngineInterface): Promise<string | undefined> {
+  const configured = await $.env.get("CLAUDE_CODE_GIT_BASH_PATH");
+  if (configured) return configured;
+  if ((await $.env.get("OS")) !== "Windows_NT") return "bash";
+
+  // exists() rejects for a network location: such an entry is skipped, it does not end the search.
+  const exists = (path: string) => $.fs.exists(path).catch(() => false);
+  for (const entry of ((await $.env.get("PATH")) ?? "").split(";")) {
+    const dir = entry.trim().replace(/^"|"$/g, "").replace(/[\\/]+$/, "");
+    if (!dir || !(await exists(`${dir}\\git.exe`))) continue;
+    const up = parentOf(dir);
+    for (const base of [up, parentOf(up)]) {
+      if (await exists(`${base}\\bin\\bash.exe`)) return `${base}\\bin\\bash.exe`;
+    }
+  }
+  const local = await $.env.get("LOCALAPPDATA");
+  const bases = [
+    await $.env.get("ProgramFiles"),
+    await $.env.get("ProgramFiles(x86)"),
+    local && `${local}\\Programs`,
+  ];
+  for (const base of bases) {
+    if (base && (await exists(`${base}\\Git\\bin\\bash.exe`))) return `${base}\\Git\\bin\\bash.exe`;
+  }
+  return undefined;
+}
+
 export const register: Register = (on) => {
   on("session.start", async ($, e, next) => {
     for (const spec of TOOLS) await $.tool.register(spec as never);
@@ -131,8 +167,8 @@ export const register: Register = (on) => {
       const input = Object.fromEntries(
         Object.entries(e as Record<string, unknown>).filter(([k]) => !RESERVED.has(k)),
       );
-      // On Windows a bare "bash" can resolve to the WSL stub; Claude Code's own Git Bash setting wins.
-      const bash = (await $.env.get("CLAUDE_CODE_GIT_BASH_PATH")) || "bash";
+      const bash = await findBash($);
+      if (bash === undefined) return toolError(failure(spec.name, "BridgeFailed", NO_GIT_BASH));
       const root = $.plugin.root;
       // The bridge inherits the claude process's environment, which carries no
       // CLAUDE_CODE_SESSION_ID (only Bash-tool children get it), so backlog_add's approval check

@@ -29,6 +29,16 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.21.2]
+
+### Fixed
+
+- The model-callable tools (`memory_add`, `backlog_list`, `backlog_add`, `backlog_close`,
+  `contrib_add`) work on Windows with WSL installed. They started a bare `bash`, which there is WSL's
+  and finds no `C:` path, so every call failed with `BridgeFailed` and exit 127. They now use the bash
+  of Git for Windows, looked up like the hook server does: `CLAUDE_CODE_GIT_BASH_PATH`, beside `git`
+  on PATH, then the install dirs. With none found, the error says what to install or set.
+
 ## [13.21.1]
 
 ### Fixed

@@ -191,7 +191,7 @@ top there, and a level without a pointer block is scaffolded.
 | Requirement          | Detail                                                                                                                                                |
 |----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Claude Code 2.1.259+ | 2.1.242 to 2.1.258 log a load error for the module and skip the tools; older builds ignore the `modules` key. Every classic hook works on all of them |
-| Windows with WSL     | Point `CLAUDE_CODE_GIT_BASH_PATH` at Git Bash so a bare `bash` does not resolve to the WSL one                                                        |
+| Windows              | Needs Git for Windows; the tools find its bash beside `git` on PATH or in the install dirs. Set `CLAUDE_CODE_GIT_BASH_PATH` when it lies elsewhere    |
 
 ## Demo commands
 

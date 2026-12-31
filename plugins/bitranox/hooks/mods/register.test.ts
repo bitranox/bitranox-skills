@@ -130,6 +130,67 @@ test("an empty CLAUDE_CODE_GIT_BASH_PATH falls back to bash", async ($, on) => {
   expect(only(s.runs).argv[0]).toBe("bash");
 });
 
+// The bash.exe a Windows call runs. `present` is every file the stubbed disk holds; a path in
+// `refused` rejects, as $.fs.exists does for a network location.
+async function windowsCall($: any, on: any, env: Record<string, string>, present: string[], refused: string[] = []) {
+  mock.env(on, { OS: "Windows_NT", ...env });
+  on("fs.exists", async (_$: unknown, e: { path: string }) => {
+    if (refused.includes(e.path)) throw new Error("refused");
+    return { value: present.includes(e.path) };
+  });
+  const s = stubs(on, JSON.stringify({ ok: true, tool: "backlog_list", data: {} }));
+  await $.session.start({ source: "startup", cwd: "/tmp" });
+  const r = (await $.tool.call({ tool: "mcp__bitranox__backlog_list" })) as { deny?: string; result?: unknown };
+  return { r, runs: s.runs };
+}
+
+const GIT_BASH = "C:\\Program Files\\Git\\bin\\bash.exe";
+const WSL_BASH = "C:\\Windows\\System32\\bash.exe";
+
+test("Windows: Git Bash beside git on PATH runs, not the WSL bash that PATH reaches first", async ($, on) => {
+  const { runs } = await windowsCall($, on,
+    { PATH: "C:\\Windows\\System32;C:\\Program Files\\Git\\cmd" },
+    [WSL_BASH, "C:\\Program Files\\Git\\cmd\\git.exe", GIT_BASH]);
+  expect(only(runs).argv[0]).toBe(GIT_BASH);
+});
+
+test("Windows: git two levels down (ucrt64\\bin), a quoted entry and a trailing backslash still find Git Bash", async ($, on) => {
+  const { runs } = await windowsCall($, on,
+    { PATH: '"C:\\Program Files\\Git\\ucrt64\\bin\\"' },
+    ["C:\\Program Files\\Git\\ucrt64\\bin\\git.exe", GIT_BASH]);
+  expect(only(runs).argv[0]).toBe(GIT_BASH);
+});
+
+test("Windows: a git with no bash beside it and a refused PATH entry do not end the search", async ($, on) => {
+  const { runs } = await windowsCall($, on,
+    { PATH: "\\\\server\\tools;C:\\shims;;D:\\Git\\cmd" },
+    ["C:\\shims\\git.exe", "D:\\Git\\cmd\\git.exe", "D:\\Git\\bin\\bash.exe"],
+    ["\\\\server\\tools\\git.exe"]);
+  expect(only(runs).argv[0]).toBe("D:\\Git\\bin\\bash.exe");
+});
+
+for (const [name, dir, exe] of [
+  ["ProgramFiles", "C:\\Program Files", GIT_BASH],
+  ["ProgramFiles(x86)", "C:\\Program Files (x86)", "C:\\Program Files (x86)\\Git\\bin\\bash.exe"],
+  ["LOCALAPPDATA", "C:\\Users\\u\\AppData\\Local", "C:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe"],
+] as const) {
+  test(`Windows: with no git on PATH the install dir under ${name} is used`, async ($, on) => {
+    const { runs } = await windowsCall($, on, { PATH: "C:\\Windows\\System32", [name]: dir }, [WSL_BASH, exe]);
+    expect(only(runs).argv[0]).toBe(exe);
+  });
+}
+
+test("Windows: with no Git Bash anywhere nothing runs and the tool error says what to install or set", async ($, on) => {
+  const { r, runs } = await windowsCall($, on,
+    { PATH: "C:\\Windows\\System32", ProgramFiles: "C:\\Program Files" }, [WSL_BASH]);
+  expect(runs.length).toBe(0);
+  expect(r.result).toBeUndefined();
+  const env = JSON.parse(String(r.deny));
+  expect(env.error.kind).toBe("BridgeFailed");
+  expect(env.error.message).toContain("Git for Windows");
+  expect(env.error.message).toContain("CLAUDE_CODE_GIT_BASH_PATH");
+});
+
 test("a hook that throws before it ran anything is refused by the catch handler", async ($, on) => {
   on("env.get", async () => {
     throw new Error("env unavailable");
