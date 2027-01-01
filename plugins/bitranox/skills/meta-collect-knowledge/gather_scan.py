@@ -178,7 +178,10 @@ def _workspace_root(cwd, max_up=8):
     must never be an altitude anchor (HOME itself, the system temp dir, the filesystem root - see
     self_improve_signals.excluded_anchor_dirs) are skipped: a stray CLAUDE.md at /tmp would
     otherwise turn ALL of the temp dir into one "workspace" and pollute recall with unrelated junk
-    (bitten twice on 2026-07-05)."""
+    (bitten twice on 2026-07-05). A drive or share root is skipped even when it is the tree's anchor
+    (`sig.is_barred_root`): recall walks this dir on a prompt, and a whole drive is too much for
+    that. So recall does not search a store at such a root; the pointer lines of the levels above
+    `cwd` are in the session's context anyway."""
     try:
         p = Path(cwd).resolve()
     except OSError:

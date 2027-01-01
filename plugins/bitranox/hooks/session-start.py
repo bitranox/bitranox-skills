@@ -691,6 +691,19 @@ leaves a drained sub-store behind - twice in two months on the tree that motivat
 the gap at a fiftieth of the cost."""
 
 
+_DECOY_WALK_BUDGET_S = 5.0
+"""Seconds the walk over the whole tree may hold up a session start. On a network share a large tree
+takes minutes, and a start killed half-way wrote no stamp, so the next one began the walk again. A
+walk cut short counts as the day's check; `reconcile_memory_index.py --check-tree` has no limit."""
+
+
+def _stores_between(proj, anchor, store_name):
+    """The store dirs from `proj` up to, and without, `anchor`, nearest first."""
+    here, top = Path(os.path.abspath(proj)), Path(anchor)
+    return [str(d / store_name) for d in [here, *here.parents]
+            if top in d.parents and (d / store_name).is_dir()]
+
+
 def decoy_context(proj):
     """Warn when the tree holds a `.claude-memory` BELOW its top - a decoy anchor that silently
     breaks body retrieval for a whole subtree.
@@ -725,7 +738,12 @@ def decoy_context(proj):
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "meta-self-improve"))
         import reconcile_memory_index as rmi
 
-        found = rmi.find_decoy_anchors(anchor)
+        # The stores between this project and the top first: those are the ones that hide bodies
+        # from this session, and a few stats find them whatever the size of the tree.
+        found = _stores_between(proj, anchor, sig.MEMORY_DIRNAME)
+        seen = {os.path.realpath(d) for d in found}
+        found += [d for d in rmi.find_decoy_anchors(anchor, budget_s=_DECOY_WALK_BUDGET_S)
+                  if os.path.realpath(d) not in seen]
         stamp.parent.mkdir(parents=True, exist_ok=True)
         stamp.write_text(time.strftime("%Y-%m-%dT%H:%M:%S"), encoding="utf-8")
         # The pre-5.299.2 machine-wide stamp is dead once the key is per-project, but it is a file

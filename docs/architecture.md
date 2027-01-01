@@ -10,6 +10,12 @@ Knowledge is organized in **knowledge trees**. A tree is any directory subtree w
 `CLAUDE.md`; the topmost such ancestor is the tree's **anchor**. A machine can hold several
 independent trees, discovered by walking the configured `discovery_roots`.
 
+Your home directory, the temp directory and `/` are never an anchor. The root of a Windows drive or
+network share is one only when it holds both a `CLAUDE.md` and a `.claude-memory/` folder. The engine
+makes a tree's first store itself, but not below a folder that already has one: a second store would
+hide the facts in the first, so the write stops and says what to do. Recall does not search a store
+at the root of a drive or share; its index lines are loaded as usual.
+
 Each fact has two parts:
 
 - **A pointer line**, always loaded, inside an engine-managed fenced block in the

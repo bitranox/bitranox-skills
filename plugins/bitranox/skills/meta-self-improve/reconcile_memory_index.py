@@ -857,7 +857,8 @@ def _existing_ancestor_anchor(path: str) -> Path | None:
     return None
 
 
-def find_decoy_anchors(anchor: _StrPath, unreadable: list[str] | None = None) -> list[str]:
+def find_decoy_anchors(anchor: _StrPath, unreadable: list[str] | None = None,
+                       budget_s: float | None = None) -> list[str]:
     """Every `.claude-memory` store dir STRICTLY BELOW the tree top - a DECOY anchor. resolve_anchor
     always returns the TOPMOST ancestor carrying CLAUDE.md + a store, so any store dir deeper in the
     tree is dead to the engine, yet the `CLAUDE.local.md` walk-up retrieval text resolves a
@@ -872,25 +873,23 @@ def find_decoy_anchors(anchor: _StrPath, unreadable: list[str] | None = None) ->
     (exactly one store per tree, at the top).
 
     `unreadable`, when a list, receives the path of every directory the walk could not list: a
-    plain os.walk skips one in silence, so a decoy (or a whole level) behind it reads as absent."""
-    top = Path(anchor).resolve()
-    audit_root = sig.audit_dir().resolve()
+    plain os.walk skips one in silence, so a decoy (or a whole level) behind it reads as absent.
+
+    `budget_s` bounds the walk for a caller that cannot wait for a large tree (the session start):
+    the answer is then what was found by that time, and an empty one proves nothing."""
+    top = str(Path(anchor).resolve())
     found: list[str] = []
 
     def _note(exc: OSError) -> None:
         if unreadable is not None:
             unreadable.append(str(getattr(exc, "filename", None) or exc))
 
-    for root, dirs, _files in os.walk(str(top), onerror=_note):
-        rootp = Path(root)
-        for d in dirs:
-            if d == us.STORE_DIRNAME and rootp.resolve() != top:
-                found.append(str(rootp / d))
-        # never descend into a store, a backup/variant dir (`<store>-*`), a vendored dir, the
-        # dream's own backup root, or a Windows junction (os.walk enters one: islink is False)
-        dirs[:] = [d for d in dirs
-                   if not us.is_non_level_dirname(d) and not os.path.isjunction(rootp / d)
-                   and (rootp / d).resolve() != audit_root]
+    try:
+        for root, dirs, _files in us.walk_levels(top, _note, budget_s):
+            if root != top and us.STORE_DIRNAME in dirs:
+                found.append(os.path.join(root, us.STORE_DIRNAME))
+    except us.WalkBudgetSpent:
+        pass
     return sorted(found)
 
 

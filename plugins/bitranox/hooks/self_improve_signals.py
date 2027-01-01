@@ -25,7 +25,7 @@ import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PurePath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, BinaryIO, Final, Literal, NamedTuple, TypedDict, TypeIs, cast
 
@@ -1905,7 +1905,7 @@ def save_config(updates: Mapping[str, object], strict: bool = False) -> dict[str
 
 def excluded_anchor_dirs() -> set[Path]:
     """Dirs that must NEVER be a memory altitude anchor even if they carry a `CLAUDE.md` + store: the
-    user's HOME and the system temp dir (the filesystem root is handled separately via `d.anchor`).
+    user's HOME and the system temp dir (a filesystem root is handled by `is_barred_root`).
     Walking UP by `.parent` from a real project cwd never reaches these in practice - a project lives
     under a mount like `/media/.../projects`, not directly at `~` or `/tmp` - so this is a safety net,
     not the primary bound: it stops a stray `CLAUDE.md` left at `~` / `/tmp`, or a test/probe running
@@ -1926,6 +1926,31 @@ def excluded_anchor_dirs() -> set[Path]:
     return out
 
 
+def is_barred_root(d: PurePath) -> bool:
+    """True when `d` is a filesystem root that is never a memory altitude. THE one root rule: every
+    resolver of an anchor, a chain or a level asks it.
+
+    `/` always is. The root of a Windows drive or share (`X:\\`, `\\\\server\\share\\`) is an ordinary
+    place to keep a project tree, so it counts as an altitude once it holds BOTH a `CLAUDE.md` and
+    the store; skipped there, the store was never found and the next `add` made a second one below
+    it that hid the first. With only one of the two it stays barred: a stray `CLAUDE.md` at `C:\\`
+    must not bootstrap a tree over the whole drive. A root that is HOME or the temp dir stays barred
+    too, compared by real path, since a home on a mapped drive has a drive and a share spelling.
+
+    False for any dir that is not a root. Takes a pure path, so either flavour is testable anywhere."""
+    if d != type(d)(d.anchor):
+        return False
+    if not d.drive:
+        return True
+    if not (os.path.isfile(d / "CLAUDE.md") and os.path.isdir(d / MEMORY_DIRNAME)):
+        return True
+    return _real_name(d) in {_real_name(e) for e in excluded_anchor_dirs()}
+
+
+def _real_name(d: PurePath) -> str:
+    return os.path.normcase(os.path.realpath(d))
+
+
 def resolve_anchor(proj: _StrPath | None) -> Path | None:
     """THE canonical anchor resolver (single source; `uuid_store.resolve_anchor` delegates here).
 
@@ -1935,7 +1960,8 @@ def resolve_anchor(proj: _StrPath | None) -> Path | None:
     levels) from hijacking the tree top - a real fragility a probe caught. Only at BOOTSTRAP, when no
     dir in the chain has a store yet, fall back to the topmost `CLAUDE.md` (the first write creates the
     store there and thereafter the colocation pins it). Never anchors at `/`, `~`, or the temp dir
-    (see `excluded_anchor_dirs`). Returns a Path, or None when no ancestor has a `CLAUDE.md` at all.
+    (see `excluded_anchor_dirs`); the root of a Windows drive or share is one only when it already
+    holds both (see `is_barred_root`). Returns a Path, or None when no ancestor has a `CLAUDE.md` at all.
     With MULTIPLE independent trees on one machine, each cwd resolves to its OWN tree's anchor."""
     if proj is None:                                 # os.fspath(None) raised the TypeError below
         return None
@@ -1953,7 +1979,7 @@ def resolve_anchor(proj: _StrPath | None) -> Path | None:
     highest_md: Path | None = None                   # topmost dir with a CLAUDE.md (bootstrap fallback)
     for d in ladder:
         try:
-            if d == Path(d.anchor) or d in excluded:  # never anchor at /, ~, or the temp dir
+            if d in excluded or is_barred_root(d):    # never anchor at /, ~, or the temp dir
                 continue
             has_md = (d / "CLAUDE.md").is_file()
             has_store = (d / MEMORY_DIRNAME).is_dir()
@@ -2177,7 +2203,7 @@ def altitude_chain(proj: _StrPath) -> list[Path]:
         # root guard below fired for every relative input and returned an empty chain in silence -
         # callers then saw a level with no ancestors and read that as a clean result.
         here = Path(proj).resolve()
-        if here == Path(here.anchor) or here in excluded_anchor_dirs():
+        if here in excluded_anchor_dirs() or is_barred_root(here):
             return []                             # /, ~, tempdir: never an altitude, never a top
         ladder = [here, *here.parents]            # project dir up toward /
         top = resolve_anchor(str(here))           # the tree's anchor, or None
@@ -2678,7 +2704,7 @@ def nearest_level(path: _StrPath) -> str | None:
         here = here if here.is_dir() else here.parent
         excluded = excluded_anchor_dirs()
         for d in [here, *here.parents]:
-            if d == Path(d.anchor) or d in excluded:
+            if d in excluded or is_barred_root(d):
                 break                              # /, ~, tempdir: never a level
             if claude_md_path(str(d)).is_file():
                 return str(d)

@@ -510,6 +510,7 @@ def _ancestor_chain(tmp_path):
     anchor = tmp_path / "tree"
     project = anchor / "projects" / "thing"
     project.mkdir(parents=True)
+    (anchor / "CLAUDE.md").write_text("# tree top\n", encoding="utf-8")   # what makes it the anchor
     ME.add_or_update_entry(str(anchor), "Broad rule", "the tree-top rule", body="b",
                            scope_default="anchor")
     ME.add_or_update_entry(str(project), "Narrow fact", "defers to [[broad-rule]]", body="b",

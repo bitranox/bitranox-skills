@@ -29,6 +29,30 @@ than the change, so entries reconstructed from them would read like coverage wit
 a hole nobody has drawn a line under is one that gets rediscovered and half-filled - which is how
 two "versions with no entry" notes came to sit in this file disagreeing with it.
 
+## [13.21.3]
+
+### Fixed
+
+- **A memory store at the root of a Windows drive or network share was not found.** The engine never
+  accepted a root as the top of a tree, so it made a second store in a folder below, and that one
+  hid every fact in the first. A root now counts when it holds both `CLAUDE.md` and
+  `.claude-memory/`. `/`, your home directory and the temp directory are still never used. Recall
+  does not search a store at such a root.
+- **Writing a fact no longer makes a second store below an existing one.** When a folder higher up
+  already has a `.claude-memory/` that is not in use, `add`, `ensure-memory-structure`,
+  `topics-set-list` and moving a fact to another tree stop before they write anything and say what
+  to do (exit 2). `ensure-all-trees` skips that tree and gives the reason.
+- **Adding a fact to a large tree on a network share could take many minutes.** Each new fact
+  searched the whole tree twice, the second time after the fact was already stored, so a caller that
+  gave up after 60 seconds reported a failure although the fact was there. Links between facts are
+  now checked against the store's file names, and the one search left stops after 10 seconds and
+  says so. Searching a tree also needs about half the time per folder.
+- **The daily check for stray stores at session start is limited to 5 seconds.** It looks at the
+  folders between the project and the top of the tree first, because those are the ones that matter
+  for the session. `reconcile_memory_index.py --check-tree` still checks the whole tree.
+- **Memory files are always written with LF line ends,** on Windows too. Existing files with CRLF are
+  left alone until their text changes.
+
 ## [13.21.2]
 
 ### Fixed

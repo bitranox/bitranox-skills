@@ -29,8 +29,9 @@ import errno
 import os
 import re
 import stat
+import time
 import uuid as _uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -81,6 +82,64 @@ def is_non_level_dirname(name: str) -> bool:
     of it by resolved path, never by name."""
     return (name in NON_LEVEL_DIRNAMES or name.startswith(VENV_DIR_PREFIXES)
             or name.startswith(STORE_DIRNAME))
+
+
+class WalkBudgetSpent(Exception):
+    """`walk_levels` used up its `budget_s`: what it yielded is right, the rest was not read."""
+
+
+def walk_levels(top: _StrPath, onerror: Callable[[OSError], object] | None = None,
+                budget_s: float | None = None) -> Iterator[tuple[str, list[str], list[str]]]:
+    """Yield (dir, names of its directories, names of its other entries) for `top` and every dir
+    below it that can hold a curated level, in os.walk's top-down order. Never enters what
+    `is_non_level_dirname` names, the dream's backup root, a symlink or a Windows junction; the
+    names of those ARE listed, so a caller can find a store without walking into it.
+
+    One directory listing per dir and nothing else, because on a network share every further call
+    is a round trip: os.walk plus an isjunction and a resolve() per dir managed about 7 dirs a
+    second there. The directory entry already tells a link and a junction apart. The backup root is
+    known by its RESOLVED path (a project may own a dir of that name), so only a dir carrying its
+    name is resolved.
+
+    `onerror` gets the OSError of a dir that cannot be listed, as os.walk's does; without one the
+    dir is skipped. Past `budget_s` seconds `WalkBudgetSpent` is raised, between two listings."""
+    audit_root = sig.audit_dir().resolve()
+    audit_name = os.path.normcase(audit_root.name)
+    started = time.monotonic()
+    todo = [os.fspath(top)]
+    while todo:
+        if budget_s is not None and time.monotonic() - started >= budget_s:
+            raise WalkBudgetSpent
+        here = todo.pop()
+        dirs: list[str] = []
+        files: list[str] = []
+        below: list[str] = []
+        try:
+            with os.scandir(here) as entries:
+                for entry in entries:
+                    if not _entry_is_dir(entry):
+                        files.append(entry.name)
+                        continue
+                    dirs.append(entry.name)
+                    if is_non_level_dirname(entry.name) or entry.is_symlink() or entry.is_junction():
+                        continue
+                    if os.path.normcase(entry.name) == audit_name and Path(entry.path).resolve() == audit_root:
+                        continue
+                    below.append(entry.path)
+        except OSError as exc:
+            if onerror is not None:
+                onerror(exc)
+            continue
+        yield here, dirs, files
+        todo.extend(reversed(below))
+
+
+def _entry_is_dir(entry: os.DirEntry[str]) -> bool:
+    try:
+        return entry.is_dir()
+    except OSError:                              # a link whose target cannot be asked: os.walk's answer
+        return False
+
 
 # The type prefixes a slug may carry (single source; memory_engine aliases this).
 TYPE_PREFIXES = ("project", "feedback", "reference", "user")
@@ -622,15 +681,18 @@ def _umask_mode() -> int:
 
 
 def write_if_changed(path: _StrPath, text: str) -> bool:
-    """Write only when content differs (mtime-neutral). True if written.
+    """Write only when content differs (mtime-neutral). True if written. Always with LF line ends,
+    on Windows too: a store is shared between machines, and text mode wrote CRLF there. A file that
+    holds the same text with CRLF counts as unchanged and is left alone.
 
     The new text goes to a temp file beside the target and is renamed over it, so a write that
     fails part way (a full disk, text the codec refuses) leaves the previous content whole. Writing
     in place truncated first: a failed write left `CLAUDE.local.md` empty, a level with no facts.
-    What the in-place write kept is kept: newline translation (text mode, as before), the target's
-    permission bits (a temp file is created private), a symlinked target written THROUGH the link,
-    and a read-only target refused with PermissionError (a rename over it would succeed on POSIX)."""
+    What the in-place write kept is kept: the target's permission bits (a temp file is created
+    private), a symlinked target written THROUGH the link, and a read-only target refused with
+    PermissionError (a rename over it would succeed on POSIX)."""
     path = Path(path)
+    text = text.replace("\r\n", "\n")
     if _current_text(path) == text:
         return False
     target = Path(os.path.realpath(path))            # write through a symlink, never replace it
@@ -644,7 +706,7 @@ def write_if_changed(path: _StrPath, text: str) -> bool:
             raise PermissionError(errno.EACCES, "the file is read-only", str(target))
     fd, tmp = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=str(target.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
         os.chmod(tmp, mode)
         sig.retry_while_shared(os.replace, tmp, str(target))

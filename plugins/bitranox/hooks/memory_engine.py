@@ -256,7 +256,7 @@ class HealReport:
 
 class TreeStatus(StrEnum):
     """Whether ensure-all-trees may scaffold a tree: `ambiguous` is a store-less top CLAUDE.md
-    sitting above other trees, which scaffolding would merge."""
+    sitting above other trees, which scaffolding would merge, or below a store it would hide."""
 
     OK = "ok"
     AMBIGUOUS = "ambiguous"
@@ -519,9 +519,9 @@ class PinnedEntry(ValueError):
 
 class ExcludedLevel(ValueError):
     """Raised when a write targets HOME, the system temp dir or the filesystem root: those dirs are
-    never a memory level (see `ensure_level`). A ValueError subclass, so an in-process caller that
-    catches ValueError still does; the CLI maps it to exit 2 rather than letting it escape as a
-    traceback."""
+    never a memory level (see `ensure_level`; `sig.is_barred_root` names the one kind of root that
+    is). A ValueError subclass, so an in-process caller that catches ValueError still does; the CLI
+    maps it to exit 2 rather than letting it escape as a traceback."""
 
     def __init__(self, proj: _StrPath) -> None:
         self.proj = proj
@@ -601,6 +601,44 @@ def _move_route_level(anchor: _StrPath, outside: _StrPath, src: _StrPath) -> str
             return None
         d = d.parent
     return None
+
+
+class StoreAbove(ExcludedLevel):
+    """Raised, before any write, when a write would make a tree's first store although a dir ABOVE
+    that tree already holds one: the new store would be the nearer one, so it would hide every fact
+    in the other, and nothing would report it. The store above is out of use only because no
+    `CLAUDE.md` lies beside it (with one it would be the anchor), so that is the repair named. An
+    ExcludedLevel, so every caller that reports an excluded altitude reports this."""
+
+    def __init__(self, anchor: _StrPath, store: _StrPath) -> None:
+        ValueError.__init__(self, "the tree at %s has no memory store yet, but there is one above it "
+                                  "at %s. A second store would hide the facts in that one, so nothing "
+                                  "was written. That store is not used now because its folder has no "
+                                  "CLAUDE.md: create %s to use it. If the tree at %s is meant to have "
+                                  "a store of its own, create the empty folder %s first"
+                            % (anchor, store, Path(store).parent / "CLAUDE.md", anchor,
+                               Path(anchor) / us.STORE_DIRNAME))
+        self.proj, self.store = anchor, store
+
+
+def _store_above(anchor: _StrPath) -> Path | None:
+    """The nearest `.claude-memory/` above `anchor` when `anchor` holds none itself, else None: what
+    a write making the tree's first store would hide. A store in a dir that is never an altitude
+    (HOME, the temp dir, `/`) is nobody's and does not count."""
+    top = Path(os.path.abspath(anchor))
+    if (top / us.STORE_DIRNAME).is_dir():
+        return None
+    for d in top.parents:
+        store = d / us.STORE_DIRNAME
+        if store.is_dir() and not (_is_home_or_temp(d) or (d == Path(d.anchor) and not d.drive)):
+            return store
+    return None
+
+
+def _refuse_second_store(anchor: _StrPath) -> None:
+    store = _store_above(anchor)
+    if store is not None:
+        raise StoreAbove(anchor, store)
 
 
 class UnknownSlug(ValueError):
@@ -1036,9 +1074,9 @@ def upsert_entry(proj: _StrPath, title: str, hook: str | None, body: str = "", t
     A fact placed by topic (see `_placed_slugs`) is written only from a level holding one of its
     lines, else `PlacedElsewhere`; the write then refreshes its other lines too. Pinning one raises
     TopicRefusal. A level whose path below the anchor crosses a directory the level walk prunes
-    raises `NonLevelDir`. All three before any write. A slug whose pointer another level of the
-    tree holds (a sibling, an ancestor or a child of the owner), while this level holds none,
-    raises `SlugOwnedElsewhere` naming the owning level(s), before any write; a body no level
+    raises `NonLevelDir`, and a tree with no store below a dir that has one raises `StoreAbove`.
+    All four before any write. A slug whose pointer another level of the tree holds (a sibling, an
+    ancestor or a child of the owner), while this level holds none, raises `SlugOwnedElsewhere` naming the owning level(s), before any write; a body no level
     points at is adopted, except one a rename or relocate retired and could not archive (its
     record in `.retiring/`, see `_retire_body`): that body is archived first, and while it still
     cannot be, RetiredBodyHeld is raised before any write. A fact whose body is bound to a topic is
@@ -1086,6 +1124,7 @@ def upsert_entry(proj: _StrPath, title: str, hook: str | None, body: str = "", t
     pruned = _pruned_part(anchor, proj)
     if pruned is not None:
         raise NonLevelDir(proj, *pruned)
+    _refuse_second_store(anchor)
     # A body a rename or relocate retired but could not archive is the OLD fact: archived here,
     # before any check below reads it as this slug's body, or RetiredBodyHeld while still held.
     _finish_retirement(anchor, slug)
@@ -1369,39 +1408,61 @@ def _slug_owned_elsewhere(anchor: _StrPath, proj: _StrPath, slug: str) -> list[s
 
     When the body exists, a level that cannot be read raises TreeWalkError (from `_copies_of`):
     whether it owns the slug is unknown, and "not owned" is the answer that lets add adopt a body
-    another level points at. When no body exists the walk is best effort (`_readable_copies_of`):
+    another level points at. When no body exists the walk is best effort (`_readable_pointers`):
     an unreadable level is skipped, because refusing there would stop every new add in the tree
-    over one damaged level unrelated to the slug, and a new slug was never refused that way."""
+    over one damaged level unrelated to the slug, and a new slug was never refused that way. It
+    also stops after SEARCH_BUDGET_S, saying so on stderr: what it can miss is a line whose body
+    is gone, and on a large tree on a network share the whole walk took minutes."""
     _s, here = us.parse_pointer_index(read_store_text(sig.claude_local_md_path(proj)))
     if any(p.slug == slug for p in here):
         return []
     pnorm = Path(proj).resolve()
-    walk = _copies_of if us.body_path(anchor, slug).is_file() else _readable_copies_of
-    return [level for level, _ptr in walk(anchor, slug) if Path(level).resolve() != pnorm]
+    if us.body_path(anchor, slug).is_file():
+        copies = _copies_of(anchor, slug)
+    else:
+        pointers, complete = _readable_pointers(anchor)
+        copies = [(level, ptr) for level, ptr in pointers if ptr.slug == slug]
+        if not complete and not copies:
+            sys.stderr.write("~ warning: the search for another level that already has a line for %s "
+                             "stopped after %g s; the levels it did not reach were not checked\n"
+                             % (slug, SEARCH_BUDGET_S))
+    return [level for level, _ptr in copies if Path(level).resolve() != pnorm]
 
 
-def _readable_copies_of(anchor: _StrPath, slug: str) -> list[_Copy]:
-    """`_copies_of` over the levels that can be read: a level whose `CLAUDE.local.md` cannot be
-    read, or a tree whose level walk fails, contributes no line instead of raising TreeWalkError.
-    Only for a question where a missed line costs less than a refused write (see
-    `_slug_owned_elsewhere`)."""
-    return [(level, ptr) for level, ptr in _readable_pointers(anchor) if ptr.slug == slug]
+SEARCH_BUDGET_S = 10.0
+"""Seconds a best-effort walk over the tree's levels may take in a write. The write waits for it,
+and a caller through the bridge gives up after 60 s although the fact is then stored."""
 
 
-def _readable_pointers(anchor: _StrPath) -> Iterator[_Copy]:
-    """Yield (level, pointer) for every line of every level under `anchor` that can be read; a
-    level that cannot, or a tree whose level walk fails, yields nothing for it."""
+def _levels_in_budget(anchor: _StrPath) -> tuple[list[str], bool]:
+    """(the curated levels found within SEARCH_BUDGET_S, whether that is all of them). Raises
+    TreeWalkError like `curated_levels_under`."""
+    levels: list[str] = []
     try:
-        levels = list(curated_levels_under(anchor))
+        for level in _iter_curated_levels(anchor, None, SEARCH_BUDGET_S):
+            levels.append(level)
+    except us.WalkBudgetSpent:
+        return levels, False
+    return levels, True
+
+
+def _readable_pointers(anchor: _StrPath) -> tuple[list[_Copy], bool]:
+    """([(level, pointer)], complete) for every line of every level under `anchor` that can be read
+    within SEARCH_BUDGET_S. A level that cannot be read, or a tree whose level walk fails,
+    contributes no line and does not make the answer incomplete. Only for a question where a missed
+    line costs less than a refused write (see `_slug_owned_elsewhere`)."""
+    try:
+        levels, complete = _levels_in_budget(anchor)
     except TreeWalkError:
-        return
+        return [], True
+    out: list[_Copy] = []
     for level in levels:
         try:
             text = read_store_text(sig.claude_local_md_path(level))
         except TreeWalkError:
             continue
-        for ptr in us.parse_pointer_index(text)[1]:
-            yield level, ptr
+        out += [(level, ptr) for ptr in us.parse_pointer_index(text)[1]]
+    return out, complete
 
 
 def body_description(text: str | None) -> str:
@@ -1795,7 +1856,7 @@ def _free_slug(anchor: _StrPath, slug: str) -> str:
     holds it and no level points at it. A line whose body is gone still owns its slug (see
     `_slug_owned_elsewhere`), so a suggestion checked against body files alone was refused in turn.
     The line walk is best effort, like the one a new slug gets: an unreadable level holds none."""
-    pointed = {ptr.slug for _level, ptr in _readable_pointers(anchor)}
+    pointed = {ptr.slug for _level, ptr in _readable_pointers(anchor)[0]}
     n = 2
     while ("%s-%d" % (slug, n)) in pointed or us.body_path(anchor, "%s-%d" % (slug, n)).is_file():
         n += 1
@@ -1923,21 +1984,46 @@ def dangling_wikilinks(text: str | None, existing: Iterable[str]) -> list[tuple[
     return out
 
 
-def _existing_slugs(anchor: _StrPath) -> set[str]:
-    """Every slug pointed at anywhere in the tree (pointer blocks only - cheap, no body reads)."""
+def _stored_body_slugs(anchor: _StrPath) -> set[str]:
+    """The slug of every body file in the tree's store, from one directory listing."""
+    try:
+        names = os.listdir(us.central_facts_dir(anchor))
+    except OSError:
+        return set()
+    return {name[:-3] for name in names if name.endswith(".md")}
+
+
+def _existing_slugs(anchor: _StrPath) -> tuple[set[str], bool]:
+    """(every slug pointed at in the tree, whether the walk reached all of it within
+    SEARCH_BUDGET_S). Pointer blocks only, no body reads."""
     slugs: set[str] = set()
-    for lvl in curated_levels_under(anchor):
+    levels, complete = _levels_in_budget(anchor)
+    for lvl in levels:
         _scope, pointers = us.parse_pointer_index(read_store_text(sig.claude_local_md_path(lvl)))
         slugs.update(p.slug for p in pointers)
-    return slugs
+    return slugs, complete
 
 
 def _warn_dangling_wikilinks(anchor: _StrPath, text: str, self_slug: str) -> None:
     """Best-effort stderr warning (never raises) for each `[[ref]]` in a just-added fact that resolves
     to no slug in the tree - the write-time catch for invented-phrase links (the root cause of a
-    dream's orphan refs)."""
+    dream's orphan refs). The store's file names answer for nearly every ref, so the tree is walked
+    only for one they do not hold (a line whose body is gone, a `uuid:` line); a fact with no ref
+    reads nothing. This runs after the fact is written, so every second here is a caller waiting
+    for a write that is already done."""
     try:
-        for target, near in dangling_wikilinks(text, _existing_slugs(anchor) | {self_slug}):
+        known = {self_slug}
+        if not dangling_wikilinks(text, known):
+            return
+        known |= _stored_body_slugs(anchor)
+        if not dangling_wikilinks(text, known):
+            return
+        pointed, complete = _existing_slugs(anchor)
+        for target, near in dangling_wikilinks(text, known | pointed):
+            if not complete:
+                sys.stderr.write("~ warning: wikilink [[%s]] names no stored body, and the search of "
+                                 "the tree's levels for it stopped after %g s\n" % (target, SEARCH_BUDGET_S))
+                continue
             hint = " (did you mean [[%s]]?)" % near if near else ""
             sys.stderr.write("~ warning: wikilink [[%s]] resolves to no slug in the tree%s\n" % (target, hint))
     except Exception:                                    # noqa: BLE001 - a warning must never break add
@@ -2462,14 +2548,21 @@ def ensure_level(proj: _StrPath, scope_default: str = "", _held: _HeldLevel | No
 
 
 def _is_excluded_level(proj: _StrPath) -> bool:
-    """True when `proj` is the filesystem root, HOME or the temp dir. Compared on RESOLVED paths, so
+    """True when `proj` is a barred filesystem root (`sig.is_barred_root`), HOME or the temp dir. Compared on RESOLVED paths, so
     `.` means the cwd (unresolved, `Path('.')` equals its own empty anchor and read as the root) and
     a symlink to HOME is refused like HOME itself instead of scaffolding a store into it."""
     try:
         real = Path(proj).resolve()
     except (OSError, RuntimeError):
         return True
-    if real == Path(real.anchor):
+    return sig.is_barred_root(real) or _is_home_or_temp(proj)
+
+
+def _is_home_or_temp(proj: _StrPath) -> bool:
+    """True when `proj` is a dir of `sig.excluded_anchor_dirs`, as given or resolved."""
+    try:
+        real = Path(proj).resolve()
+    except (OSError, RuntimeError):
         return True
     excluded: set[Path] = set()
     for d in sig.excluded_anchor_dirs():
@@ -2509,7 +2602,7 @@ def _ensure_claude_md(proj: _StrPath) -> str | None:
         return None
     try:
         md.parent.mkdir(parents=True, exist_ok=True)
-        md.write_text(_ALTITUDE_MARKER, encoding="utf-8")
+        md.write_text(_ALTITUDE_MARKER, encoding="utf-8", newline="\n")
         return str(md)
     except OSError:
         return None
@@ -2716,8 +2809,10 @@ def scaffold(proj: _StrPath, refused_levels: list[LevelReason] | None = None) ->
     is and the rest of the chain is still scaffolded; when `refused_levels` is a list, each such
     level is appended to it as a `LevelReason`, the refusal naming the file to fix by hand.
     Refuses first under BITRANOX_MEMORY_WRITES=off: it writes the CLAUDE.md marker
-    (`_ensure_claude_md`) before `ensure_level`'s own guard is reached."""
+    (`_ensure_claude_md`) before `ensure_level`'s own guard is reached. Then raises `StoreAbove`,
+    before any write, when the store it would make lies below another one."""
     sig.refuse_if_memory_writes_off()
+    _refuse_second_store(anchor_dir(os.path.abspath(str(proj))))
     created: list[str] = []
     try:
         levels = sig.altitude_chain(proj)            # level dirs, narrowest -> the tree's anchor
@@ -2797,7 +2892,7 @@ def relocate_entry(from_level: _StrPath, to_level: _StrPath, slug: str, force: b
     A target level whose path below its anchor crosses a directory the level walk prunes is
     refused (see `NonLevelDir`), and a cross-tree line that would leave the target's block past
     MAX_RENDER_BLOCK_BYTES is refused as `move` refuses it (see `_move_cap_refusal`); both before
-    any write.
+    any write. So is a target tree with no store below a dir that has one (see `StoreAbove`).
     Returns a `RelocateReport`.
     """
     sig.refuse_if_memory_writes_off()
@@ -2811,6 +2906,10 @@ def relocate_entry(from_level: _StrPath, to_level: _StrPath, slug: str, force: b
                              % (_ENGINE_ROUTE, src, slug), src)
     if pruned:
         rep.refused = pruned
+        return rep
+    above = _store_above(a_to)
+    if above is not None:
+        rep.refused = str(StoreAbove(a_to, above))
         return rep
     if Path(a_from).resolve() == Path(a_to).resolve():
         m = move_entry(from_level, to_level, slug, force=force)
@@ -3391,7 +3490,7 @@ def _rename_locked(anchor: _StrPath, lvl: Path, *, others: Sequence[str], slug: 
         if src_body.is_file():
             dst_body.parent.mkdir(parents=True, exist_ok=True)
             dst_body.write_text(_retarget_body_name(read_store_text(src_body), to_slug),
-                                encoding="utf-8")
+                                encoding="utf-8", newline="\n")
         else:
             warnings.append("no body file at the old slug; renaming the pointer only")
     except OSError as exc:
@@ -3634,11 +3733,29 @@ def carries_pointer_block(path: _StrPath) -> bool:
     return us.INDEX_BEGIN in text or us.LEGACY_INDEX_BEGIN in text
 
 
+def _iter_curated_levels(anchor: _StrPath, unreadable: list[str] | None,
+                         budget_s: float | None = None) -> Iterator[str]:
+    """`curated_levels_under` one level at a time, in walk order; past `budget_s` seconds it raises
+    `us.WalkBudgetSpent`, with every level yielded so far right."""
+    for root, _dirs, files in us.walk_levels(anchor, _walk_error_sink(unreadable), budget_s):
+        if "CLAUDE.local.md" not in files:
+            continue
+        try:
+            carries = carries_pointer_block(sig.claude_local_md_path(root))
+        except TreeWalkError as exc:
+            if unreadable is None:
+                raise
+            unreadable.append(exc.path)
+            continue
+        if carries:
+            yield root
+
+
 def curated_levels_under(anchor: _StrPath, unreadable: list[str] | None = None) -> list[str]:
     """Every curated level dir under `anchor` (a `CLAUDE.local.md` carrying a managed pointer block),
     pruning what `us.is_non_level_dirname` names (vendored/build/cache dirs, the store and a
-    migration's backup beside it) and the dream's own backup root - a bounded os.walk of the
-    whole subtree, SIBLINGS included.
+    migration's backup beside it) and the dream's own backup root (`us.walk_levels`) - the whole
+    subtree, SIBLINGS included.
     THE single tree-walk (reconcile's `_all_curated_levels` delegates here) so the two never drift.
 
     Backups go under `~/.claude/self-improve-audit/` so a snapshot is never re-read as live memory.
@@ -3653,24 +3770,7 @@ def curated_levels_under(anchor: _StrPath, unreadable: list[str] | None = None) 
     the answer every caller would trust, so the walk refuses instead of undercounting. A caller
     that REPORTS rather than acts (check-tree) passes a list as `unreadable` instead: it receives
     the path of each directory or level file that could not be read, and the walk goes on."""
-    audit_root = sig.audit_dir().resolve()
-    out: list[str] = []
-    for root, dirs, files in os.walk(str(anchor), onerror=_walk_error_sink(unreadable)):
-        # A junction is a directory to os.walk on Windows (followlinks=False does not stop it), so
-        # one pointing at an ancestor repeats the tree: never enter one.
-        dirs[:] = [d for d in dirs if not us.is_non_level_dirname(d)
-                   and not os.path.isjunction(os.path.join(root, d))
-                   and Path(root, d).resolve() != audit_root]
-        if "CLAUDE.local.md" not in files:
-            continue
-        try:
-            if carries_pointer_block(sig.claude_local_md_path(root)):
-                out.append(root)
-        except TreeWalkError as exc:
-            if unreadable is None:
-                raise
-            unreadable.append(exc.path)
-    return out
+    return list(_iter_curated_levels(anchor, unreadable))
 
 
 def _body_unlabelled(body: str | None) -> bool:
@@ -4291,7 +4391,8 @@ def set_topic_list(proj: _StrPath, topics: Mapping[str, str], tagger: str) -> bo
     sig.refuse_if_memory_writes_off()
     if not topics:
         raise TopicRefusal(["an empty topic list: a tree's list names at least one topic"])
-    anchor = anchor_dir(proj)
+    anchor = anchor_dir(os.path.abspath(str(proj)))
+    _refuse_second_store(anchor)
     with placement_lock(anchor, "topics-set-list"):
         return _set_topic_list_held(anchor, topics, tagger)
 
@@ -5397,6 +5498,9 @@ def ensure_all_trees(roots: Iterable[_StrPath] | None = None, apply: bool = Fals
                 entry.status = TreeStatus.AMBIGUOUS
                 entry.why = ("stray top CLAUDE.md above %d store-bearing tree(s) (%s); "
                              "scaffolding would merge them" % (len(beneath), ", ".join(sorted(beneath))))
+            above = _store_above(top)
+            if above is not None:
+                entry.status, entry.why = TreeStatus.AMBIGUOUS, str(StoreAbove(top, above))
         if entry.status == TreeStatus.OK and apply:
             for m in members:
                 entry.created += [str(c) for c in scaffold(str(m),
