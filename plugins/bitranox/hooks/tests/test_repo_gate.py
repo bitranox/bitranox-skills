@@ -420,13 +420,14 @@ def test_the_pre_push_hook_hands_the_gate_no_git_environment(tmp_path):
     variables itself instead of staging a worktree push, so it pins what the hook must GUARANTEE
     however the push was made.
 
-    The gate is stubbed and `uv` hidden from PATH, which forces the python3 branch: this asserts
+    The gate is stubbed and `uv` hidden from PATH, which forces the run-python.sh branch: this asserts
     the ENVIRONMENT handed over, not which interpreter runs.
     """
     root = Path(RG.__file__).resolve().parents[3]
     repo = tmp_path / "repo"
     (repo / "plugins/bitranox/hooks").mkdir(parents=True)
     shutil.copy(root / "githooks" / "pre-push", repo / "pre-push")
+    shutil.copy(root / "plugins/bitranox/hooks/run-python.sh", repo / "plugins/bitranox/hooks")
     seen = tmp_path / "seen.txt"
     (repo / "plugins/bitranox/hooks/repo-gate.py").write_text(
         "import os\n"
@@ -485,7 +486,7 @@ def test_the_pre_push_hook_runs_the_gate_off_the_project_on_the_plugin_floor(tmp
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for tool in ("git", "python3"):
+    for tool in ("git", "tr"):
         os.symlink(shutil.which(tool), bin_dir / tool)
     seen = tmp_path / "uv-argv.txt"
     uv_stub = bin_dir / "uv"
@@ -502,6 +503,91 @@ def test_the_pre_push_hook_runs_the_gate_off_the_project_on_the_plugin_floor(tmp
     assert "--python" in argv, "uv picks its own interpreter: " + " ".join(argv)
     assert argv[argv.index("--python") + 1] == floor, " ".join(argv)
     assert argv[-2:] == [str(repo / "plugins/bitranox/hooks/repo-gate.py"), "--pre-push"], argv
+
+
+def _hook_bash():
+    """The bash git runs its hooks with. On Windows a bare `bash` can be WSL's, so take Git's own."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    exec_path = subprocess.run(["git", "--exec-path"], capture_output=True, text=True, check=True).stdout
+    for parent in Path(exec_path.strip()).parents:
+        if (parent / "usr/bin/bash.exe").is_file():
+            return str(parent / "usr/bin/bash.exe")
+    return pytest.skip("no Git for Windows bash beside git")
+
+
+def _run_hook_without_a_working_python3(tmp_path, *, uv, gate_rc=0):
+    """Run the real hook where `python3` is the Microsoft Store placeholder: it prints and exits 49.
+
+    The gate is a stub that lists two packages with CRLF, as Windows Python prints them. ``uv`` puts
+    a stub uv on PATH that records each call and runs the gate; without it `python` is the one
+    interpreter left. Returns (the finished hook, the recorded uv calls, the gate's own argv lines).
+    """
+    root = Path(RG.__file__).resolve().parents[3]
+    repo, bin_dir = tmp_path / "repo", tmp_path / "bin"
+    hooks = repo / "plugins/bitranox/hooks"
+    hooks.mkdir(parents=True)
+    bin_dir.mkdir()
+    shutil.copy(root / "githooks" / "pre-push", repo / "pre-push")
+    shutil.copy(root / "plugins/bitranox/hooks/run-python.sh", hooks / "run-python.sh")
+    skill = repo / "plugins/bitranox/skills/meta-self-improve"
+    skill.mkdir(parents=True)
+    (skill / "windows_symlinks.py").write_text("", encoding="utf-8")
+    calls, ran = tmp_path / "uv-calls.txt", tmp_path / "gate-argv.txt"
+    (hooks / "repo-gate.py").write_text(
+        "import sys\n"
+        f"open({str(ran)!r}, 'a', encoding='utf-8').write(' '.join(sys.argv[1:]) + '\\n')\n"
+        "if '--print-test-deps' in sys.argv:\n"
+        "    sys.stdout.buffer.write(b'pytest\\r\\nPyYAML\\r\\n')\n"
+        f"    sys.exit({gate_rc})\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+
+    bash = _hook_bash()
+    python = shlex.quote(Path(sys.executable).as_posix())
+    stubs = {"python3": "echo 'Python was not found; run without arguments to install' >&2\nexit 49\n",
+             "python": f'exec {python} "$@"\n',
+             "git": f'exec {shlex.quote(Path(shutil.which("git")).as_posix())} "$@"\n'}
+    if uv:
+        stubs["uv"] = (f"printf '%s\\n' \"$*\" >> {shlex.quote(calls.as_posix())}\n"
+                       'while [ "$1" != python ]; do shift; done\nshift\n'
+                       f'exec {python} "$@"\n')
+    for name, body in stubs.items():
+        (bin_dir / name).write_bytes(f"#!/bin/sh\n{body}".encode("utf-8"))
+        (bin_dir / name).chmod(0o755)
+    # Only the stubs and the shell's own tools: a uv or python3 of this machine must not be found.
+    tools = os.pathsep.join([str(bin_dir), str(Path(bash).parent)])
+    if os.name != "nt":
+        for tool in ("bash", "sh", "tr", "uname"):
+            os.symlink(shutil.which(tool), bin_dir / tool)
+        tools = str(bin_dir)
+    proc = subprocess.run([bash, str(repo / "pre-push")], cwd=repo, env={**os.environ, "PATH": tools},
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=60)
+    recorded = [p.read_text(encoding="utf-8").splitlines() if p.exists() else [] for p in (calls, ran)]
+    return proc, recorded[0], recorded[1]
+
+
+def test_the_pre_push_hook_hands_uv_the_test_packages_without_a_working_python3(tmp_path):
+    """Without the packages in its own interpreter a green gate records no verdict, so the push after a
+    45-minute run ran everything again. The list came from `python3`, a placeholder on many Windows PCs."""
+    proc, calls, ran = _run_hook_without_a_working_python3(tmp_path, uv=True)
+    assert proc.returncode == 0, proc.stderr
+    assert ran == ["--print-test-deps", "--pre-push"], proc.stderr
+    assert "--with pytest --with PyYAML python " in calls[-1], calls
+
+
+def test_the_pre_push_hook_stops_when_it_cannot_read_the_test_packages(tmp_path):
+    """Going on would run the whole suite and then record nothing."""
+    proc, _calls, ran = _run_hook_without_a_working_python3(tmp_path, uv=True, gate_rc=2)
+    assert proc.returncode == 2, proc.stderr
+    assert "could not read the test packages" in proc.stderr
+    assert ran == ["--print-test-deps"]
+
+
+def test_the_pre_push_hook_without_uv_finds_an_interpreter_other_than_python3(tmp_path):
+    proc, _calls, ran = _run_hook_without_a_working_python3(tmp_path, uv=False)
+    assert proc.returncode == 0, proc.stderr
+    assert ran == ["--pre-push"], proc.stderr
 
 
 _ZERO = "0" * 40
@@ -524,6 +610,7 @@ def test_the_pre_push_hook_skips_only_a_delete_only_push(tmp_path, lines, runs):
     repo = tmp_path / "repo"
     (repo / "plugins/bitranox/hooks").mkdir(parents=True)
     shutil.copy(root / "githooks" / "pre-push", repo / "pre-push")
+    shutil.copy(root / "plugins/bitranox/hooks/run-python.sh", repo / "plugins/bitranox/hooks")
     ran = tmp_path / "ran.txt"
     (repo / "plugins/bitranox/hooks/repo-gate.py").write_text(
         f"import sys\nif '--pre-push' in sys.argv:\n    open({str(ran)!r}, 'w').write('x')\n",

@@ -80,7 +80,8 @@ unset GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX GIT_QUARANTINE_PATH
 # uv resolves the CI dependency set on demand, so the gate runs the SAME suite CI runs without the
 # maintainer having to keep those packages in an ambient python. The list comes from the gate
 # itself (parsed from .github/workflows/ci.yml), so it cannot drift from CI. Without uv, fall back
-# to python3 - the gate then names any missing package rather than silently skipping pytest.
+# to run-python.sh - the gate then names any missing package rather than silently skipping pytest.
+# Never call a bare `python3` here: on Windows that is usually the Microsoft Store placeholder.
 if command -v uv > /dev/null 2>&1; then
     # The suite creates symbolic links, which Windows refuses an ordinary user until Developer Mode
     # is on. Ask for it here, once per PC, instead of going red after the whole suite has run.
@@ -90,7 +91,14 @@ if command -v uv > /dev/null 2>&1; then
                 "$root/plugins/bitranox/skills/meta-self-improve/windows_symlinks.py" ensure < /dev/null
             ;;
     esac
-    deps=$(python3 "$gate" --print-test-deps 2> /dev/null || true)
+    # The same interpreter as the gate below. Without this list the gate would still pass, in an
+    # environment of its own, but record no verdict, and the push would run the whole suite again;
+    # so a list that cannot be read stops the push here. Windows Python ends its lines with CRLF.
+    if ! deps=$(uv run --no-project --quiet --python 3.14 python "$gate" --print-test-deps \
+        < /dev/null | tr -d '\r'); then
+        echo "pre-push: could not read the test packages from $gate - nothing was checked" >&2
+        exit 2
+    fi
     with_args=()
     for dep in $deps; do
         with_args+=(--with "$dep")
@@ -106,5 +114,6 @@ if command -v uv > /dev/null 2>&1; then
     exec uv run --no-project --quiet --python 3.14 "${with_args[@]}" python "$gate" --pre-push < /dev/null
 fi
 
-echo "pre-push: uv not found - running the gate with python3, which may lack the CI test set" >&2
-exec python3 "$gate" --pre-push < /dev/null
+echo "pre-push: uv not found - running the gate with this machine's Python, which may lack the CI test set" >&2
+# "$BASH", not `bash`: on Windows a bare one can be WSL's.
+exec "$BASH" "$root/plugins/bitranox/hooks/run-python.sh" "$gate" --pre-push < /dev/null

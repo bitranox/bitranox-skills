@@ -52,6 +52,10 @@ two "versions with no entry" notes came to sit in this file disagreeing with it.
   for the session. `reconcile_memory_index.py --check-tree` still checks the whole tree.
 - **Memory files are always written with LF line ends,** on Windows too. Existing files with CRLF are
   left alone until their text changes.
+- **The pre-push check's result is reused on Windows PCs where `python3` is the Microsoft Store
+  placeholder.** `githooks/pre-push` called `python3` and ignored its failure, so a passed run was not
+  recorded and the push ran the whole suite again. It no longer calls `python3`, and it stops with a
+  message when it cannot read the list of test packages.
 
 ## [13.21.2]
 
